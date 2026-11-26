@@ -569,6 +569,12 @@ impl Npc {
 		Self::from_stats(npc::ORCA, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.PirateGhost` (`type 662`, `aiStyle 122`).
+	#[must_use]
+	pub fn pirate_ghost(position: Vec2) -> Self {
+		Self::from_stats(npc::PIRATE_GHOST, position)
+	}
+
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
 	fn from_stats(npc_type: i16, position: Vec2) -> Self {
 		let stats = crate::data::npc(npc_type as u16).expect("ported NPC stats exist");
@@ -1368,6 +1374,7 @@ impl Npc {
 			91 => self.ai_091_granite_flyer(world),
 			102 => self.ai_102_sand_elemental(world),
 			103 => self.ai_103_sand_shark(world),
+			122 => self.ai_122_pirate_ghost(world),
 			123 => self.ai_123_deerclops(world),
 			_ => {}
 		}
@@ -13278,6 +13285,66 @@ impl Npc {
 		}
 	}
 
+	/// `AI_122_PirateGhost` (`NPC type 662`).
+	///
+	/// The ghost has `noGravity` and `noTileCollide`, so the shared update tail
+	/// only advances `position` by `velocity`. The `SoundID.NPCHit6` cue on the
+	/// first tick is not modelled.
+	fn ai_122_pirate_ghost(&mut self, world: &mut World) {
+		if self.local_ai[0] == 0.0 {
+			self.local_ai[0] = 1.0;
+		}
+
+		let mut target_data = self.target_rect(world);
+		if target_data.is_none() {
+			self.target_closest(world);
+			target_data = self.target_rect(world);
+		}
+		if target_data.is_none() {
+			self.velocity = Vec2::new(self.velocity.x * 0.9, self.velocity.y * 0.9);
+			self.alpha = (self.alpha + 5.0).clamp(0.0, 255.0);
+			if self.alpha >= 255.0 {
+				self.strike_internal(None, 9999, 0.0, 0);
+			}
+			return;
+		}
+
+		self.alpha = (self.alpha - 5.0).clamp(0.0, 255.0);
+		let center = self.center();
+		let target_center = Vec2::new(
+			world.player_position.x + world.player_width as f32 / 2.0,
+			world.player_position.y + world.player_height as f32 / 2.0,
+		);
+		let delta = Vec2::new(
+			target_center.x - center.x,
+			target_center.y - center.y,
+		);
+		let target_position = move_towards(Vec2::ZERO, delta, 4.0);
+		self.velocity = move_towards(self.velocity, target_position, 2.0 / 15.0);
+
+		for (index, other) in world.npcs.iter().enumerate() {
+			if other.active
+				&& other.npc_type == self.npc_type
+				&& index as i32 != world.current_npc
+			{
+				let other_center = other.center();
+				let mut vector = Vec2::new(
+					other_center.x - center.x,
+					other_center.y - center.y,
+				);
+				if vector_length(vector) < 50.0 {
+					vector = normalize(vector);
+					vector = multiply(vector, 0.1);
+					self.velocity = Vec2::new(
+						self.velocity.x - vector.x,
+						self.velocity.y - vector.y,
+					);
+					self.velocity.x -= vector.x;
+				}
+			}
+		}
+	}
+
 	/// `AI_123_Deerclops` and its movement helper (`NPC type 668`).
 	///
 	/// The boss has `noGravity` and `noTileCollide`, so the shared update tail
@@ -14020,6 +14087,20 @@ fn normalize(vector: Vec2) -> Vec2 {
 /// `Vector2 * float`.
 fn multiply(vector: Vec2, scale: f32) -> Vec2 {
 	Vec2::new(vector.x * scale, vector.y * scale)
+}
+
+/// `Vector2.MoveTowards`: steps at most `max_amount` from `current` toward
+/// `target`, snapping to `target` when it is closer.
+fn move_towards(current: Vec2, target: Vec2, max_amount: f32) -> Vec2 {
+	let v = Vec2::new(target.x - current.x, target.y - current.y);
+	if vector_length(v) < max_amount {
+		return target;
+	}
+	let step = normalize(v);
+	Vec2::new(
+		current.x + step.x * max_amount,
+		current.y + step.y * max_amount,
+	)
 }
 
 /// `Vector2.RotatedBy`: `(x cos - y sin, x sin + y cos)`.
