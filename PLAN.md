@@ -134,8 +134,26 @@ Global static state maps to one `World` struct passed by `&mut`. This is decided
 | `opencode-go/glm-5.3-flash` | Docs, simple AI/projectile first passes |
 | `opencode-go/hy4-flash-free` | Mechanical docs edits only; free tier, no sensitive code |
 
+GLM gets a code task only when **all** of these are true:
+
+1. The task names an existing, already-ported AI/projectile function to copy.
+2. It adds no fields to `Npc`, `ProjectileBody`, `World`, `TileGrid`, or `GenVars`.
+3. It changes no shared helper signature or shared collision/RNG code.
+4. It touches one source file and one test file.
+5. A deterministic oracle dump already exists for the scenario.
+
+Anything else goes to 1017. Bosses, multi-part entities, new subsystems, merge
+resolution and parity debugging never go to GLM. HY4 never writes code.
+
+Observed on the first 15 cheap-model code tasks: GLM merged about half on the
+first pass; the failures were partial branches (Sand Shark: test but no
+implementation; Wall Creeper: dispatch but no method; Herpling/Mushroom: no
+code) and cost a 1017 resume plus merge surgery. The checklist exists to keep
+the cheap wins without those retries.
+
 Recorded cases gate every tier: a cheaper model's branch merges only when all
-of its oracle tests pass.
+of its oracle tests pass. After every worker, check `git show --stat` to confirm
+it stayed inside the task's files.
 
 `opencode run` flags used:
 

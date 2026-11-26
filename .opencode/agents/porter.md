@@ -34,3 +34,15 @@ Work rules:
 
 Report: files changed, tests run and their result, remaining mismatches with
 tick and field, and any place where the C# was ambiguous.
+
+Model routing:
+
+- You are normally run on `deepseek-v4.1-flash`. If you are run on GLM, the
+  task must satisfy the checklist in PLAN.md: copy an existing ported AI,
+  no new struct fields, no shared helper changes, one source + one test file,
+  and a deterministic oracle dump. If any is false, stop and say which one,
+  rather than producing a partial branch.
+- Never leave a dispatch arm pointing at a missing method. Never exit with a
+  test that does not compile. A partial branch is worse than no branch.
+- Do not edit the oracle under `~/terraria-oracle` or the harness patch unless
+  the task explicitly says to.
