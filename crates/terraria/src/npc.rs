@@ -127,6 +127,8 @@ pub struct World {
 	/// `Main.pumpkinMoon`; the Headless Horseman only chases players during
 	/// the Pumpkin Moon, otherwise it is encouraged to despawn.
 	pub pumpkin_moon: bool,
+	/// `Main.bloodMoon`; the Blood Nautilus only aims at the player during it.
+	pub blood_moon: bool,
 	/// `Main.player[target].ZoneGraveyard`; the single tracked player.
 	pub player_zone_graveyard: bool,
 	/// `Main.player[target].ZoneSnow`; Deerclops keeps chasing a player in the
@@ -188,6 +190,7 @@ impl World {
 			eclipse: false,
 			slime_rain: false,
 			pumpkin_moon: false,
+			blood_moon: false,
 			player_zone_graveyard: false,
 			player_zone_snow: false,
 			player_active_buffs: 0,
@@ -576,6 +579,12 @@ impl Npc {
 	#[must_use]
 	pub fn pirate_ghost(position: Vec2) -> Self {
 		Self::from_stats(npc::PIRATE_GHOST, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.BloodNautilus` (`type 618`, `aiStyle 117`).
+	#[must_use]
+	pub fn blood_nautilus(position: Vec2) -> Self {
+		Self::from_stats(npc::BLOOD_NAUTILUS, position)
 	}
 
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
@@ -1391,6 +1400,7 @@ impl Npc {
 			91 => self.ai_091_granite_flyer(world),
 			102 => self.ai_102_sand_elemental(world),
 			103 => self.ai_103_sand_shark(world),
+			117 => self.ai_117_blood_nautilus(world),
 			122 => self.ai_122_pirate_ghost(world),
 			123 => self.ai_123_deerclops(world),
 			_ => {}
@@ -14019,6 +14029,222 @@ impl Npc {
 		}
 	}
 
+
+	/// `AI_117_BloodNautilus` (`NPC type 618`).
+	///
+	/// Dust, sound, light, the projectile volley and `CallForHelp` only spawn
+	/// other entities; they do not feed back into this NPC's state and are not
+	/// modelled.
+	fn ai_117_blood_nautilus(&mut self, world: &mut World) {
+		let move_speed = 0.15_f32;
+		let num = 7.5_f32;
+		let num2 = 60_f32;
+		let num3 = 90_f32;
+		let num4 = 180_f32;
+		let num5 = 90_f32;
+		let num6 = 90_f32;
+		let num7 = 3_i32;
+		let num8 = 180_f32;
+		let mut num9 = -1_i32;
+
+		if self.local_ai[0] == 0.0 {
+			self.local_ai[0] = 1.0;
+			self.alpha = 255.0;
+			if world.net_mode != 1 {
+				self.ai[0] = -1.0;
+			}
+		}
+		// The per-tick dust roll (`Main.rand.Next(4)`) has no state effect.
+
+		if self.target == 255 {
+			self.target_closest(world);
+			self.ai[2] = self.direction as f32;
+		}
+		if world.player_dead
+			|| distance(player_center(world), self.center()) > 2000.0
+		{
+			self.target_closest(world);
+		}
+		let mut aimed_center = Vec2::ZERO;
+		if !world.day_time && world.blood_moon {
+			aimed_center = player_center(world);
+		}
+
+		match self.ai[0] as i32 {
+			-1 => {
+				self.velocity = multiply(self.velocity, 0.98);
+				let num17 = math_sign(aimed_center.x - self.center().x);
+				if num17 != 0 {
+					self.direction = num17;
+					self.sprite_direction = -self.direction;
+				}
+				if self.local_ai[1] == 0.0 && self.alpha < 100.0 {
+					self.local_ai[1] = 1.0;
+				}
+				if self.ai[2] > 5.0 {
+					self.velocity.y = -2.5;
+					self.alpha -= 10.0;
+					if solid_collision(&world.tiles, self.position, self.width, self.height) {
+						self.alpha += 15.0;
+						if self.alpha > 150.0 {
+							self.alpha = 150.0;
+						}
+					}
+					if self.alpha < 0.0 {
+						self.alpha = 0.0;
+					}
+				}
+				self.ai[2] += 1.0;
+				if self.ai[2] >= 50.0 {
+					self.ai[0] = 0.0;
+					self.ai[1] = 0.0;
+					self.ai[2] = 0.0;
+					self.ai[3] = 0.0;
+				}
+			}
+			0 => {
+				let center = self.center();
+				let destination = Vec2::new(
+					aimed_center.x + (0.0 - self.ai[2]) * 300.0,
+					aimed_center.y - 200.0,
+				);
+				if distance(center, destination) > 50.0 {
+					let desired_velocity = multiply(direction_to(center, destination), num);
+					steer_axis(&mut self.velocity.x, desired_velocity.x, move_speed);
+					steer_axis(&mut self.velocity.y, desired_velocity.y, move_speed);
+				}
+				self.direction = if center.x < aimed_center.x { 1 } else { -1 };
+				let mut num15 = to_rotation(direction_to(center, aimed_center))
+					- 0.471_238_94 * self.sprite_direction as f32;
+				if self.sprite_direction == -1 {
+					num15 += std::f32::consts::PI;
+				}
+				if self.sprite_direction != self.direction {
+					self.sprite_direction = self.direction;
+					self.rotation = 0.0 - self.rotation;
+					num15 = 0.0 - num15;
+				}
+				self.rotation = angle_towards(self.rotation, num15, 0.02);
+				self.ai[1] += 1.0;
+				if self.ai[1] > num2 {
+					num9 = 1;
+					let num16 = self.ai[3] as i32;
+					if num16 % 7 == 3 {
+						num9 = 3;
+					} else if num16 % 2 == 0 {
+						num9 = 2;
+					} else {
+						num9 = 1;
+					}
+				}
+			}
+			1 => {
+				let center = self.center();
+				self.direction = if center.x < aimed_center.x { -1 } else { 1 };
+				let mut num20 = to_rotation(direction_from(center, aimed_center))
+					- 0.471_238_94 * self.sprite_direction as f32;
+				if self.sprite_direction == -1 {
+					num20 += std::f32::consts::PI;
+				}
+				let flag2 = self.ai[1] < num3;
+				if (self.sprite_direction != self.direction) && flag2 {
+					self.sprite_direction = self.direction;
+					self.rotation = 0.0 - self.rotation;
+					num20 = 0.0 - num20;
+				}
+				if self.ai[1] < num3 {
+					self.velocity = multiply(self.velocity, 0.95);
+					self.rotation = angle_lerp(self.rotation, num20, 0.02);
+				} else if self.ai[1] < num3 + num4 {
+					self.rotation = angle_lerp(self.rotation, num20, 0.05);
+					let mouth_direction = self.mouth_direction();
+					if distance(center, aimed_center) > 150.0 {
+						let a = multiply(mouth_direction, -16.0);
+						let b = multiply(direction_to(center, aimed_center), 1.5);
+						self.velocity = Vec2::new(a.x + b.x, a.y + b.y);
+					}
+				}
+				self.ai[1] += 1.0;
+				if self.ai[1] >= num3 + num4 {
+					num9 = 0;
+				}
+			}
+			2 => {
+				let center = self.center();
+				self.direction = if center.x < aimed_center.x { 1 } else { -1 };
+				let mut num12 = to_rotation(direction_to(center, aimed_center))
+					- 0.471_238_94 * self.sprite_direction as f32;
+				if self.sprite_direction == -1 {
+					num12 += std::f32::consts::PI;
+				}
+				if self.sprite_direction != self.direction {
+					self.sprite_direction = self.direction;
+					self.rotation = 0.0 - self.rotation;
+					num12 = 0.0 - num12;
+				}
+				self.rotation = angle_lerp(self.rotation, num12, 0.2);
+				if self.ai[1] < num5 {
+					self.velocity = multiply(self.velocity, 0.95);
+				} else if self.ai[1] < num5 + num6 {
+					self.velocity = multiply(self.velocity, 0.9);
+					let num13 = (self.ai[1] - num5) % (num6 / num7 as f32);
+					let mouth_direction = self.mouth_direction();
+					if (num13 as i32) == 0 {
+						let blast = multiply(mouth_direction, -8.0);
+						self.velocity = Vec2::new(
+							self.velocity.x + blast.x,
+							self.velocity.y + blast.y,
+						);
+						// `Projectile.NewProjectile(..., 814, ...)` volley.
+					}
+				}
+				self.ai[1] += 1.0;
+				if self.ai[1] >= num5 + num6 {
+					num9 = 0;
+				}
+			}
+			3 => {
+				let center = self.center();
+				self.direction = if center.x < aimed_center.x { 1 } else { -1 };
+				let target_angle = 0.0_f32;
+				self.sprite_direction = self.direction;
+				if self.ai[1] < num8 {
+					self.velocity = Vec2::ZERO;
+					self.rotation = angle_lerp(self.rotation, target_angle, 0.02);
+				}
+				if self.ai[1] == 10.0 || self.ai[1] == 20.0 || self.ai[1] == 30.0 {
+					// `BloodNautilus_CallForHelp` spawns type 619 only.
+				}
+				self.ai[1] += 1.0;
+				if self.ai[1] >= num8 {
+					num9 = 0;
+				}
+			}
+			_ => {}
+		}
+
+		if num9 != -1 {
+			self.ai[0] = num9 as f32;
+			self.ai[1] = 0.0;
+			self.ai[2] = 0.0;
+			self.target_closest(world);
+			if num9 == 0 {
+				self.ai[2] = self.direction as f32;
+			} else {
+				self.ai[3] += 1.0;
+			}
+		}
+	}
+
+	/// `BloodNautilus_GetMouthPositionAndRotation` direction half.
+	fn mouth_direction(&self) -> Vec2 {
+		let mut angle = self.rotation + 0.471_238_94 * self.sprite_direction as f32;
+		if self.sprite_direction == -1 {
+			angle += std::f32::consts::PI;
+		}
+		Vec2::new(angle.cos(), angle.sin())
+	}
+
 	/// `AI_123_Deerclops` and its movement helper (`NPC type 668`).
 	///
 	/// The boss has `noGravity` and `noTileCollide`, so the shared update tail
@@ -15120,6 +15346,66 @@ fn direction_to(from: Vec2, to: Vec2) -> Vec2 {
 	let dy = to.y - from.y;
 	let length = (dx * dx + dy * dy).sqrt();
 	Vec2::new(dx / length, dy / length)
+}
+
+/// `Vector2.DirectionFrom`: the unit vector from `to` to `from`.
+fn direction_from(from: Vec2, to: Vec2) -> Vec2 {
+	direction_to(to, from)
+}
+
+/// `Vector2.ToRotation`: `Atan2` widened before the cast like XNA.
+fn to_rotation(vector: Vec2) -> f32 {
+	f64::from(vector.y).atan2(f64::from(vector.x)) as f32
+}
+
+/// `MathHelper.WrapAngle`.
+fn wrap_angle(mut angle: f32) -> f32 {
+	let two_pi = std::f32::consts::PI * 2.0;
+	angle -= (angle / two_pi).round() * two_pi;
+	if angle <= -std::f32::consts::PI {
+		angle += two_pi;
+	} else if angle > std::f32::consts::PI {
+		angle -= two_pi;
+	}
+	angle
+}
+
+/// `MathHelper.AngleLerp` (`Utils.AngleLerp`).
+fn angle_lerp(cur_angle: f32, target_angle: f32, amount: f32) -> f32 {
+	let angle;
+	if target_angle < cur_angle {
+		let num = target_angle + std::f32::consts::PI * 2.0;
+		angle = if num - cur_angle > cur_angle - target_angle {
+			lerp_scalar(cur_angle, target_angle, amount)
+		} else {
+			lerp_scalar(cur_angle, num, amount)
+		};
+	} else if target_angle > cur_angle {
+		let num = target_angle - std::f32::consts::PI * 2.0;
+		angle = if target_angle - cur_angle > cur_angle - num {
+			lerp_scalar(cur_angle, num, amount)
+		} else {
+			lerp_scalar(cur_angle, target_angle, amount)
+		};
+	} else {
+		return cur_angle;
+	}
+	wrap_angle(angle)
+}
+
+/// `MathHelper.AngleTowards` (`Utils.AngleTowards`).
+fn angle_towards(mut cur_angle: f32, mut target_angle: f32, max_change: f32) -> f32 {
+	cur_angle = wrap_angle(cur_angle);
+	target_angle = wrap_angle(target_angle);
+	if cur_angle < target_angle {
+		if target_angle - cur_angle > std::f32::consts::PI {
+			cur_angle += std::f32::consts::PI * 2.0;
+		}
+	} else if cur_angle - target_angle > std::f32::consts::PI {
+		cur_angle -= std::f32::consts::PI * 2.0;
+	}
+	cur_angle += (target_angle - cur_angle).clamp(-max_change, max_change);
+	wrap_angle(cur_angle)
 }
 
 /// `UnifiedRandom.NextVector2Circular` advances the stream by two
