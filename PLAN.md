@@ -126,6 +126,17 @@ Global static state maps to one `World` struct passed by `&mut`. This is decided
 - Every worker that writes files gets its own git worktree (`scripts/fanout.sh`)
 - Read-only workers may share the main checkout
 
+### Model routing
+
+| Model | Use |
+|---|---|
+| `opencode-go/deepseek-v4.1-flash` | Parity-critical ports, harness/physics, merge conflicts |
+| `opencode-go/glm-5.3-flash` | Docs, simple AI/projectile first passes |
+| `opencode-go/hy4-flash-free` | Mechanical docs edits only; free tier, no sensitive code |
+
+Recorded cases gate every tier: a cheaper model's branch merges only when all
+of its oracle tests pass.
+
 `opencode run` flags used:
 
 | Flag | Purpose |
