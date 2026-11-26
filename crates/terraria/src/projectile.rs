@@ -544,6 +544,36 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Mushroom (type 131, `aiStyle 30`).
+    ///
+    /// `SetDefaults` leaves `alpha` at 0 and disables tile collision; the
+    /// common aiStyle 30 body only damps the velocity and fades it out.
+    #[must_use]
+    pub fn mushroom(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(131).expect("projectile 131 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
@@ -684,6 +714,11 @@ impl ProjectileBody {
                 return;
             }
             self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 30 {
+            self.step_ai_030();
             return;
         }
 
@@ -1631,6 +1666,31 @@ impl ProjectileBody {
         if self.time_left <= 0 {
             self.active = false;
         }
+    }
+
+    /// The `aiStyle == 30` else branch shared by type 131 and other plain
+    /// projectiles: damp the velocity, fade out, and die once fully opaque.
+    fn step_ai_030(&mut self) {
+        self.velocity.x *= 0.8;
+        self.velocity.y *= 0.8;
+        self.alpha += 4;
+        if self.alpha >= 255 {
+            // `Kill()` zeroes the lifetime and only leaves the AI; `Update`
+            // still runs `HandleMovement`/`UpdatePosition` before returning on
+            // the inactive projectile, so the last velocity step is applied.
+            self.active = false;
+            self.time_left = 0;
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            return;
+        }
+
+        // UpdatePosition: type 131 has `tileCollide` false, so `HandleMovement`
+        // does no collision work.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        self.finish_lifetime();
     }
 
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
