@@ -26,6 +26,10 @@ hash. `-tiles` writes the 4200x1200 TRTL grid. Snapshots are deterministic:
 | 3 | Ocean Sand | `8a0633546aa6a86f` |
 | 4 | Sand Patches | `f2b15cb6de88d509` |
 | 5 | Tunnels | `78def6ec572a20b4` (`/tmp/wg5-a.trtl`) |
+| 6 | Mount Caves | `a09116923193360b` |
+| 7 | Dirt Wall Backgrounds | `c9254a46c23b360b` |
+| 8 | Rocks In Dirt | `0776cc77033710bd` |
+| 9 | Dirt In Rocks | `134c1a620e2c8735` |
 
 A snapshot is raw tiles only: `WorldGen.Finish` has not run, so spawn point,
 chests and metadata are not meaningful. Compare tiles, not saved worlds.
