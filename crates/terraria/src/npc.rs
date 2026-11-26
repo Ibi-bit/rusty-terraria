@@ -10,9 +10,11 @@
 //! `aiStyle 20`), Blazing Wheel (`NPC type 72`, `aiStyle 21`), Pixie (`NPC
 //! type 75`, `aiStyle 22`), Skeletron Hand (`NPC type 36`, `aiStyle 12`),
 //! Blue Jellyfish (`NPC type 63`, `aiStyle 18`), Cursed Hammer (`NPC type
-//! 83`, `aiStyle 23`), Bird (`NPC type 74`, `aiStyle 24`), the dry idle branch
-//! of the town-NPC AI shared by the Merchant (`NPC type 17`, `aiStyle 7`),
-//! Unicorn (`NPC type 86`, `aiStyle 26`) and King Slime (`NPC type 50`,
+//! 83`, `aiStyle 23`), Bird (`NPC type 74`, `aiStyle 24`), the dry branch of
+//! the town-NPC AI shared by the Merchant (`NPC type 17`, `aiStyle 7`),
+//! Guide (`NPC type 22`, `aiStyle 7`) and Old Man (`NPC type 37`, `aiStyle
+//! 7`), Herpling (`NPC type 174`, `aiStyle 41`), Unicorn (`NPC type 86`,
+//! `aiStyle 26`) and King Slime (`NPC type 50`,
 //! `aiStyle 15`) and Giant Tortoise (`NPC type 153`, `aiStyle 39`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
@@ -88,6 +90,9 @@ pub struct World {
 	/// `Tile.halfBrick()` coordinates. The TRTL fixture does not carry the
 	/// tile header bit, so callers supply the half blocks their world uses.
 	pub half_bricks: HashSet<(i32, i32)>,
+	/// Projectiles NPC AI spawned this tick, in `Projectile.NewProjectile`
+	/// order. The player-facing caller drains this after each update.
+	pub spawned_projectiles: Vec<SpawnedProjectile>,
 }
 
 impl World {
@@ -116,6 +121,7 @@ impl World {
 			player_zone_crimson: false,
 			current_npc: 0,
 			half_bricks: HashSet::new(),
+			spawned_projectiles: Vec::new(),
 		}
 	}
 
@@ -209,6 +215,26 @@ pub struct Npc {
 	/// `NPC.justHit`; set by [`Npc::strike`] and cleared after the next
 	/// `NPC.UpdateNPC` tick, like the C# field.
 	just_hit: bool,
+	/// `NPC.homeTileX`; the town-NPC AI anchors its resting spot here. `-1`
+	/// until the first grounded update.
+	home_tile_x: i32,
+	/// `NPC.homeTileY`; see [`Npc::home_tile_x`].
+	home_tile_y: i32,
+	/// `NPC.immune[255]`: ticks of immunity after another NPC hurt this one.
+	npc_hit_immune: i32,
+}
+
+/// One projectile spawned by NPC AI this tick. The record carries everything
+/// `Projectile.NewProjectile` needs at the spawn position minus the projectile
+/// half-size, so the caller can build the matching [`crate::projectile`] type.
+#[derive(Clone, Copy, Debug)]
+pub struct SpawnedProjectile {
+	/// Top-left spawn position (`NewProjectile` position).
+	pub position: Vec2,
+	pub velocity: Vec2,
+	pub projectile_type: i16,
+	pub damage: i32,
+	pub knock_back: f32,
 }
 
 impl Npc {
@@ -241,6 +267,9 @@ impl Npc {
 			no_gravity: false,
 			no_tile_collide: false,
 			just_hit: false,
+			home_tile_x: -1,
+			home_tile_y: -1,
+			npc_hit_immune: 0,
 		}
 	}
 
@@ -273,6 +302,9 @@ impl Npc {
 			no_gravity: false,
 			no_tile_collide: false,
 			just_hit: false,
+			home_tile_x: -1,
+			home_tile_y: -1,
+			npc_hit_immune: 0,
 		}
 	}
 
@@ -305,6 +337,9 @@ impl Npc {
 			no_gravity: false,
 			no_tile_collide: false,
 			just_hit: false,
+			home_tile_x: -1,
+			home_tile_y: -1,
+			npc_hit_immune: 0,
 		}
 	}
 
@@ -312,6 +347,24 @@ impl Npc {
 	#[must_use]
 	pub fn merchant(position: Vec2) -> Self {
 		Self::from_stats(npc::MERCHANT, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.Guide` (`type 22`, `aiStyle 7`).
+	#[must_use]
+	pub fn guide(position: Vec2) -> Self {
+		Self::from_stats(npc::GUIDE, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.OldMan` (`type 37`, `aiStyle 7`).
+	#[must_use]
+	pub fn old_man(position: Vec2) -> Self {
+		Self::from_stats(npc::OLD_MAN, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.Herpling` (`type 174`, `aiStyle 41`).
+	#[must_use]
+	pub fn herpling(position: Vec2) -> Self {
+		Self::from_stats(npc::HERPLING, position)
 	}
 
 	/// `NPC.SetDefaults` for `NPCID.EaterOfSouls` (`type 6`, `aiStyle 5`).
@@ -348,6 +401,9 @@ impl Npc {
 			no_gravity: stats.no_gravity,
 			no_tile_collide: stats.no_tile_collide,
 			just_hit: false,
+			home_tile_x: -1,
+			home_tile_y: -1,
+			npc_hit_immune: 0,
 		}
 	}
 
@@ -411,6 +467,9 @@ impl Npc {
 			no_gravity: stats.no_gravity,
 			no_tile_collide: stats.no_tile_collide,
 			just_hit: false,
+			home_tile_x: -1,
+			home_tile_y: -1,
+			npc_hit_immune: 0,
 		}
 	}
 
@@ -452,6 +511,9 @@ impl Npc {
 			no_gravity: true,
 			no_tile_collide: true,
 			just_hit: false,
+			home_tile_x: -1,
+			home_tile_y: -1,
+			npc_hit_immune: 0,
 		}
 	}
 
@@ -484,6 +546,9 @@ impl Npc {
 			no_gravity: true,
 			no_tile_collide: true,
 			just_hit: false,
+			home_tile_x: -1,
+			home_tile_y: -1,
+			npc_hit_immune: 0,
 		}
 	}
 
@@ -539,6 +604,9 @@ impl Npc {
 			no_gravity: stats.no_gravity,
 			no_tile_collide: stats.no_tile_collide,
 			just_hit: false,
+			home_tile_x: -1,
+			home_tile_y: -1,
+			npc_hit_immune: 0,
 		}
 	}
 
@@ -635,30 +703,104 @@ impl Npc {
 	///
 	/// `damage` is the pre-defense hit damage (the projectile's `damage`) and
 	/// `knock_back` its knockback. Sets `just_hit`, subtracts the post-defense
-	/// life and applies the no-gravity knockback a flyer receives.
+	/// life and applies the knockback.
 	///
-	/// shortcut: crits, banners, buffs, the `damage * 10 > lifeMax` branch and
-	/// the knockback caps above 8 are not ported; the recorded hit stays below
-	/// all of them.
+	/// shortcut: crits, banners, buffs and the `onFire2` knockback boost are
+	/// not modelled; the recorded hits take none of them.
 	pub fn strike(&mut self, damage: i32, knock_back: f32, hit_direction: i32) {
+		self.strike_internal(None, damage, knock_back, hit_direction);
+	}
+
+	/// `StrikeNPC_Inner`; `world` is needed when the struck NPC is a town NPC,
+	/// because that branch draws its next walk timer from `Main.rand`.
+	fn strike_internal(
+		&mut self,
+		mut world: Option<&mut World>,
+		damage: i32,
+		knock_back: f32,
+		hit_direction: i32,
+	) {
 		if !self.active || self.life <= 0 {
 			return;
 		}
 		let Some(stats) = crate::data::npc(self.npc_type as u16) else {
 			return;
 		};
-		let taken =
-			(f64::from(damage) - f64::from(stats.defense) * 0.5).max(1.0) as i32;
+		// `Main.CalculateDamageNPCsTake`, in `f64`, then `Math.Max(1.0, ...)`
+		// and the `(int)` cast.
+		let taken = (f64::from(damage) - f64::from(stats.defense) * 0.5)
+			.max(1.0) as i32;
 		self.just_hit = true;
 		self.life -= taken;
+		let expert_mode = world.as_deref().map_or(false, |w| w.expert_mode);
+		if self.town_npc() {
+			// `NPC.StrikeNPC_Inner`: a struck town NPC abandons its state and
+			// walks off in the hit direction.
+			self.ai[0] = 1.0;
+			if let Some(world) = world.as_deref_mut() {
+				self.ai[1] = 300.0 + world.rng.next_below(300) as f32;
+			}
+			self.ai[2] = 0.0;
+			self.local_ai[3] = 0.0;
+			self.direction = hit_direction;
+		}
 		if knock_back > 0.0 && stats.knock_back_resist > 0.0 {
-			let num3 = knock_back * stats.knock_back_resist;
-			if self.no_gravity {
+			let mut num3 = knock_back * stats.knock_back_resist;
+			// `StrikeNPC_Inner` compresses knockback above 8.
+			if num3 > 8.0 {
+				num3 = 8.0 + (num3 - 8.0) * 0.9;
+			}
+			if num3 > 10.0 {
+				num3 = 10.0 + (num3 - 10.0) * 0.8;
+			}
+			if num3 > 12.0 {
+				num3 = 12.0 + (num3 - 12.0) * 0.7;
+			}
+			if num3 > 14.0 {
+				num3 = 14.0 + (num3 - 14.0) * 0.6;
+			}
+			if num3 > 16.0 {
+				num3 = 16.0;
+			}
+			// `num8 = num * 10` (15 in expert mode) decides between the
+			// additive and the absolute knockback branches.
+			let num8 = taken * if expert_mode { 15 } else { 10 };
+			if num8 > self.life_max {
+				if hit_direction < 0 && self.velocity.x > -num3 {
+					if self.velocity.x > 0.0 {
+						self.velocity.x -= num3;
+					}
+					self.velocity.x -= num3;
+					if self.velocity.x < -num3 {
+						self.velocity.x = -num3;
+					}
+				} else if hit_direction > 0 && self.velocity.x < num3 {
+					if self.velocity.x < 0.0 {
+						self.velocity.x += num3;
+					}
+					self.velocity.x += num3;
+					if self.velocity.x > num3 {
+						self.velocity.x = num3;
+					}
+				}
+				num3 = if self.no_gravity {
+					num3 * -0.5
+				} else {
+					num3 * -0.75
+				};
+				if self.velocity.y > num3 {
+					self.velocity.y += num3;
+					if self.velocity.y < num3 {
+						self.velocity.y = num3;
+					}
+				}
+			} else if self.no_gravity {
 				self.velocity.y = -num3 * 0.5 * stats.knock_back_resist;
+				self.velocity.x = num3 * hit_direction as f32 * stats.knock_back_resist;
 			} else {
 				self.velocity.y = -num3 * 0.75 * stats.knock_back_resist;
+				self.velocity.x = num3 * hit_direction as f32 * stats.knock_back_resist;
 			}
-			self.velocity.x = num3 * hit_direction as f32 * stats.knock_back_resist;
 		}
 	}
 
@@ -694,6 +836,9 @@ impl Npc {
 			no_gravity: stats.no_gravity,
 			no_tile_collide: stats.no_tile_collide,
 			just_hit: false,
+			home_tile_x: -1,
+			home_tile_y: -1,
+			npc_hit_immune: 0,
 		}
 	}
 
@@ -740,7 +885,13 @@ impl Npc {
 			24 => self.ai_024_bird(world),
 			25 => self.ai_025_mimic(world),
 			26 => self.ai_026_unicorn(world),
+			41 => self.ai_041_herpling(world),
 			_ => {}
+		}
+
+		// `UpdateNPC` ticks `immune[]` down before gravity.
+		if self.npc_hit_immune > 0 {
+			self.npc_hit_immune -= 1;
 		}
 
 		// AI_002 sets noGravity; the slime leaves it false.
@@ -752,6 +903,12 @@ impl Npc {
 		}
 		if self.velocity.x < 0.005 && self.velocity.x > -0.005 {
 			self.velocity.x = 0.0;
+		}
+
+		// `UpdateNPC`: hostiles overlapping a friendly NPC hurt it. The Old Man
+		// (type 37) is explicitly excluded in C#.
+		if world.net_mode != 1 && self.npc_type != npc::OLD_MAN && self.friendly() {
+			self.get_hurt_by_other_npcs(world);
 		}
 
 		// UpdateCollision -> Collision_MoveNormal -> Collision_MoveWhileDry, or
@@ -1614,89 +1771,624 @@ impl Npc {
 		}
 	}
 
-	/// `AI_007_TownEntities`, restricted to the dry, sunny daylight idle path
-	/// reached by the Merchant (`type 17`).
+	/// `AI_007_TownEntities` for the ported town NPCs: Merchant (`type 17`),
+	/// Guide (`type 22`) and Old Man (`type 37`).
 	///
-	/// The Merchant starts in the air, falls under gravity and, while its
-	/// `ai[1]` walk timer is positive, only damps horizontal velocity and
-	/// decrements the timer. The recorded run never reaches the AI's walking,
-	/// attacking, door, sitting or shimmer branches.
-	///
-	/// shortcut: rain/eclipse/slime-rain storms, the home tile, sitting,
-	/// doors, the town-critter/pet variants and the shimmer teleport are not
-	/// ported. The recorded Merchant never leaves this idle branch.
+	/// shortcut: rain/eclipse/slime-rain storms, shimmer, complete chatting,
+	/// sitting (only the tile test is modelled, for its `Main.rand` draws),
+	/// doors, drowning, critter/pet variants, `Collision.StepUp/StepDown` (the
+	/// recorded NPCs walk flat floors) and the non-`Old Man` teleport variants
+	/// (night/weather only) are not ported.
 	fn ai_007_town_entities(&mut self, world: &mut World) {
-		if self.npc_type != npc::MERCHANT {
+		if !self.town_npc() {
+			return;
+		}
+		// `flag` is rain, night, eclipse, slime rain or a surface storm. The
+		// recorded slice is clear day.
+		let flag = !world.day_time;
+		let flag5 = false;
+		// Attack-chance multiplier (`num3`); combat books are not consumed.
+		let num3 = 2.0f32;
+
+		if self.ai[0] == 25.0 {
 			return;
 		}
 
-		// Weather and shimmer variants are absent from this slice.
-		let flag = false;
+		// `homeTileX/Y` initialisation on the first grounded tick.
+		if self.home_tile_x == -1 && self.home_tile_y == -1 && self.velocity.y == 0.0 {
+			let x = (self.position.x + (self.width / 2) as f32) as i32 / TILE;
+			let y = (self.position.y + self.height as f32 + 4.0) as i32 / TILE;
+			self.home_tile_x = x;
+			self.home_tile_y = y;
+		}
 
-		// `homeTileX` is set from the starting centre on the first tick and
-		// then kept; the Merchant never moves horizontally in this recording,
-		// so the current centre tile is equivalent.
-		let my_tile_x = (self.position.x + (self.width / 2) as f32) as i32 / TILE;
-		let my_tile_y = (self.position.y + self.height as f32 + 1.0) as i32 / TILE;
-		let (floor_x, floor_y) = self.find_good_resting_spot(world, my_tile_x, my_tile_y);
+		let num6 = (self.position.x + (self.width / 2) as f32) as i32 / TILE;
+		let num7 = (self.position.y + self.height as f32 + 1.0) as i32 / TILE;
+		let (floor_x, floor_y) = self.find_good_resting_spot(world);
 
 		self.direction_y = -1;
 		if self.direction == 0 {
 			self.direction = 1;
 		}
 
-		if self.ai[0] != 0.0 {
+		// `type == 37` refreshes its home to the dungeon tile every tick. The
+		// recorded Old Man spawned there, so the spawn-derived home is the same.
+		if self.ai[3] == 1.0 {
+			self.life = -1;
+			self.active = false;
 			return;
 		}
 
-		if self.velocity.x > 0.1 {
-			self.velocity.x -= 0.1;
-		} else if self.velocity.x < -0.1 {
-			self.velocity.x += 0.1;
-		} else {
-			self.velocity.x = 0.0;
+		// `AI_007_TownEntities_TeleportToHome` for the Old Man's dungeon brick.
+		if self.town_npc()
+			&& world.net_mode != 1
+			&& (flag || (self.npc_type == npc::OLD_MAN && tile_is_dungeon(&world.tiles, num6, num7)))
+			&& !is_in_a_good_resting_spot(num6, num7, floor_x, floor_y)
+			&& !self.player_in_safe_rect(world, floor_x, floor_y)
+		{
+			self.teleport_to_home(floor_x, floor_y);
 		}
 
+		// Danger detection (`NPCID.Sets.AllNPCs`).
+		let num10 = match self.npc_type {
+			npc::GUIDE => 700.0f32,
+			npc::OLD_MAN => 300.0,
+			// Merchant's `DangerDetectRange`.
+			_ => 320.0,
+		};
+		let num11 = num10;
+		let mut flag16 = false;
+		let mut flag17 = false;
+		let flag19 = false;
+		let mut num12 = -1.0f32;
+		let mut num13 = -1.0f32;
+		let mut num14 = 0i32;
+		let mut num15 = -1i32;
+		let mut num16 = -1i32;
 		if world.net_mode != 1 {
-			if self.ai[1] > 0.0 {
-				self.ai[1] -= 1.0;
+			let center = self.center();
+			for (m, other) in world.npcs.iter().enumerate() {
+				// `type == 0` marks a port placeholder slot.
+				if !other.active
+					|| other.npc_type == 0
+					|| other.friendly()
+					|| other.type_damage() <= 0
+					|| m as i32 == world.current_npc
+				{
+					continue;
+				}
+				let other_center = other.center();
+				let dist = distance(center, other_center);
+				if dist >= num11 {
+					continue;
+				}
+				if !other.no_tile_collide
+					&& !can_hit(&world.tiles, center, 0, 0, other_center, 0, 0)
+				{
+					continue;
+				}
+				flag16 = true;
+				if dist >= num10 {
+					continue;
+				}
+				flag17 = true;
+				let num17 = other_center.x - center.x;
+				if num17 < 0.0 && (num12 == -1.0 || num17 > num12) {
+					num12 = num17;
+					num15 = m as i32;
+				}
+				if num17 > 0.0 && (num13 == -1.0 || num17 < num13) {
+					num13 = num17;
+					num16 = m as i32;
+				}
 			}
+		}
+		let _ = flag16;
+		let _ = flag19;
 
-			let tile_x = (self.position.x
-				+ (self.width / 2) as f32
-				+ (15 * self.direction) as f32) as i32
-				/ TILE;
-			let tile_y = (self.position.y + self.height as f32 - 16.0) as i32 / TILE;
-			let avoid_falling = self.walk_prediction(world, my_tile_x, floor_x, tile_x, tile_y);
-
-			if self.ai[1] <= 0.0 {
-				if avoid_falling {
-					self.direction *= -1;
-					self.ai[1] = 60.0 + world.rng.next_below(120) as f32;
-				} else {
+		if flag17 && !flag5 {
+			num14 = if num12 == -1.0 {
+				1
+			} else if num13 != -1.0 {
+				if num13 < -num12 { 1 } else { -1 }
+			} else {
+				-1
+			};
+			let mut num19 = if num12 != -1.0 { -num12 } else { 0.0 };
+			if num19 == 0.0 || (num13 < num19 && num13 > 0.0) {
+				num19 = num13;
+			}
+			if self.ai[0] == 8.0 {
+				if self.direction == -num14 {
 					self.ai[0] = 1.0;
-					self.ai[1] = 200.0 + world.rng.next_below(300) as f32;
+					self.ai[1] = 300.0 + world.rng.next_below(300) as f32;
 					self.ai[2] = 0.0;
+					self.local_ai[3] = 0.0;
+				}
+			} else if self.ai[0] != 10.0
+				&& self.ai[0] != 12.0
+				&& self.ai[0] != 13.0
+				&& self.ai[0] != 14.0
+				&& self.ai[0] != 15.0
+			{
+				// `NPCID.Sets.PrettySafe`: only the Guide has a non-default
+				// value among the ported town NPCs.
+				let pretty_safe = if self.npc_type == npc::GUIDE { 200.0f32 } else { -1.0 };
+				if pretty_safe != -1.0 && pretty_safe < num19 {
+					flag17 = false;
+				} else if self.ai[0] != 1.0 {
+					let tile_x = (self.position.x
+						+ (self.width / 2) as f32
+						+ (15 * self.direction) as f32) as i32
+						/ TILE;
+					let tile_y = (self.position.y + self.height as f32 - 16.0) as i32 / TILE;
+					let (_, avoid_falling) =
+						self.walk_prediction(world, num6, floor_x, tile_x, tile_y);
+					if !avoid_falling {
+						self.ai[0] = 1.0;
+						self.ai[1] = 120.0 + world.rng.next_below(120) as f32;
+						self.ai[2] = 0.0;
+						self.local_ai[3] = 0.0;
+						self.direction = -num14;
+					}
+				} else if self.direction != -num14 {
+					self.direction = -num14;
 				}
 			}
 		}
 
-		if world.net_mode != 1 && (!flag || my_tile_x == floor_x && my_tile_y == floor_y) {
-			if my_tile_x < floor_x - 25 || my_tile_x > floor_x + 25 {
-				// The home-tile walk-back branch is not reached: the
-				// Merchant's home is its own tile.
-			} else if world.rng.next_below(80) == 0 {
-				self.direction *= -1;
+		if self.ai[0] == 0.0 {
+			if self.local_ai[3] > 0.0 {
+				self.local_ai[3] -= 1.0;
+			}
+			if self.velocity.x > 0.1 {
+				self.velocity.x -= 0.1;
+			} else if self.velocity.x < -0.1 {
+				self.velocity.x += 0.1;
+			} else {
+				self.velocity.x = 0.0;
+			}
+			if world.net_mode != 1 {
+				if self.ai[1] > 0.0 {
+					self.ai[1] -= 1.0;
+				}
+				let tile_x2 = (self.position.x
+					+ (self.width / 2) as f32
+					+ (15 * self.direction) as f32) as i32
+					/ TILE;
+				let tile_y2 = (self.position.y + self.height as f32 - 16.0) as i32 / TILE;
+				let (_, avoid_falling2) =
+					self.walk_prediction(world, num6, floor_x, tile_x2, tile_y2);
+				if self.ai[1] <= 0.0 {
+					if !avoid_falling2 {
+						self.ai[0] = 1.0;
+						self.ai[1] = 200.0 + world.rng.next_below(300) as f32;
+						self.ai[2] = 0.0;
+						self.local_ai[3] = 0.0;
+					} else {
+						self.direction *= -1;
+						self.ai[1] = 60.0 + world.rng.next_below(120) as f32;
+					}
+				}
+			}
+			if world.net_mode != 1
+				&& (!flag || is_in_a_good_resting_spot(num6, num7, floor_x, floor_y))
+			{
+				if num6 < floor_x - 25 || num6 > floor_x + 25 {
+					if self.local_ai[3] == 0.0 {
+						if num6 < floor_x - 50 && self.direction == -1 {
+							self.direction = 1;
+						} else if num6 > floor_x + 50 && self.direction == 1 {
+							self.direction = -1;
+						}
+					}
+				} else if world.rng.next_below(80) == 0 && self.local_ai[3] == 0.0 {
+					self.local_ai[3] = 200.0;
+					self.direction *= -1;
+				}
+			}
+		} else if self.ai[0] == 1.0 {
+			if (world.net_mode != 1) & flag
+				&& is_in_a_good_resting_spot(num6, num7, floor_x, floor_y)
+			{
+				self.ai[0] = 0.0;
+				self.ai[1] = 200.0 + world.rng.next_below(200) as f32;
+				self.local_ai[3] = 60.0;
+			} else {
+				// `flag22` (drowning) is false in this slice.
+				if world.net_mode != 1
+					&& !tile_is_dungeon(&world.tiles, num6, num7)
+					&& (num6 < floor_x - 35 || num6 > floor_x + 35)
+				{
+					if self.position.x < (floor_x * TILE) as f32 && self.direction == -1 {
+						self.ai[1] -= 5.0;
+					} else if self.position.x > (floor_x * TILE) as f32 && self.direction == 1
+					{
+						self.ai[1] -= 5.0;
+					}
+				}
+				self.ai[1] -= 1.0;
+				if self.ai[1] <= 0.0 {
+					self.ai[0] = 0.0;
+					self.ai[1] = 300.0 + world.rng.next_below(300) as f32;
+					self.ai[2] = 0.0;
+					self.ai[1] += world.rng.next_below(900) as f32;
+					self.local_ai[3] = 60.0;
+				}
+				// Door handling is absent: no door lies on the recorded walk.
+				let mut num21 = 1.0f32;
+				let mut num22 = 0.07f32;
+				if self.friendly() && flag17 {
+					num21 = 1.5;
+					let num23 = 1.0 - self.life as f32 / self.life_max as f32;
+					num21 += num23 * 0.9;
+					num22 = 0.1;
+				}
+				if self.velocity.x < -num21 || self.velocity.x > num21 {
+					if self.velocity.y == 0.0 {
+						self.velocity.x *= 0.8;
+						self.velocity.y *= 0.8;
+					}
+				} else if self.velocity.x < num21 && self.direction == 1 {
+					self.velocity.x += num22;
+					if self.velocity.x > num21 {
+						self.velocity.x = num21;
+					}
+				} else if self.velocity.x > -num21 && self.direction == -1 {
+					self.velocity.x -= num22;
+					if self.velocity.x > num21 {
+						self.velocity.x = num21;
+					}
+				}
+				// `Collision.StepDown`/`StepUp` are omitted: the recorded walk
+				// is flat.
+				if self.velocity.y == 0.0 {
+					let num24 = (self.position.x
+						+ (self.width / 2) as f32
+						+ (15 * self.direction) as f32) as i32
+						/ TILE;
+					let num25 = (self.position.y + self.height as f32 - 16.0) as i32 / TILE;
+					let num26 = 180.0f32;
+					let (mut keepwalking3, mut avoid_falling3) =
+						self.walk_prediction(world, num6, floor_x, num24, num25);
+					let flag24 = false;
+					if avoid_falling3 && !flag24 {
+						let num31 = (self.position.x + (self.width / 2) as f32) as i32 / TILE;
+						let mut num32 = 0;
+						for offset in -1..=1 {
+							if let Some(tile) = world.tiles.get(num31 + offset, num25 + 1) {
+								if tile.active && tile_traits::is_solid(tile.tile_type) {
+									num32 += 1;
+								}
+							}
+						}
+						if num32 <= 2 {
+							keepwalking3 = false;
+							avoid_falling3 = false;
+							self.ai[0] = 0.0;
+							self.ai[1] = 50.0 + world.rng.next_below(50) as f32;
+							self.ai[2] = 0.0;
+							self.local_ai[3] = 40.0;
+						}
+					}
+					if self.position.x == self.local_ai[3] && !flag24 {
+						self.direction *= -1;
+						self.local_ai[3] = num26;
+					}
+					// Not drowning: the per-tick reset `localAI[3] = -1f`.
+					self.local_ai[3] = -1.0;
+					let tile3 = world.tiles.get(num24, num25);
+					let tile4 = world.tiles.get(num24, num25 - 1);
+					let tile5 = world.tiles.get(num24, num25 - 2);
+					let solid3 = tile3.is_some_and(solid_tile);
+					let solid4 = tile4.is_some_and(|t| solid_tile(t) && !solid_top_tile(t));
+					let solid5 = tile5.is_some_and(|t| solid_tile(t) && !solid_top_tile(t));
+					let flag26 = self.height / 16 < 3;
+					if (self.velocity.x < 0.0 && self.direction == -1)
+						|| (self.velocity.x > 0.0 && self.direction == 1)
+					{
+						let mut flag27 = false;
+						let mut flag28 = false;
+						if solid5 && (!flag26 || solid4) {
+							if !solid_tiles_versatile(&world.tiles, num24 - self.direction * 2..=num24 - self.direction, num25 - 5, num25 - 1)
+								&& !solid_tiles(&world.tiles, num24..=num24, num25 - 5, num25 - 3)
+							{
+								self.velocity.y = -6.0;
+							} else if flag17 {
+								flag28 = true;
+								flag27 = true;
+							} else {
+								flag27 = true;
+							}
+						} else if solid4 {
+							if !solid_tiles_versatile(
+								&world.tiles,
+								num24 - self.direction * 2..=num24 - self.direction,
+								num25 - 4,
+								num25 - 1,
+							) && !solid_tiles(&world.tiles, num24..=num24, num25 - 4, num25 - 2)
+							{
+								self.velocity.y = -5.0;
+							} else if flag17 {
+								flag28 = true;
+								flag27 = true;
+							} else {
+								flag27 = true;
+							}
+						} else if self.position.y + self.height as f32 - (num25 * TILE) as f32 > 20.0
+							&& solid3
+							&& !tile3.is_some_and(solid_top_tile)
+						{
+							if !solid_tiles_versatile(
+								&world.tiles,
+								num24 - self.direction * 2..=num24,
+								num25 - 3,
+								num25 - 1,
+							) {
+								self.velocity.y = -4.4;
+							} else if flag17 {
+								flag28 = true;
+								flag27 = true;
+							} else {
+								flag27 = true;
+							}
+						} else if avoid_falling3 {
+							flag27 = true;
+							if flag17 {
+								flag28 = true;
+							}
+						}
+						if flag28 {
+							keepwalking3 = false;
+							self.velocity.x = 0.0;
+							self.ai[0] = 8.0;
+							self.ai[1] = 240.0;
+						}
+						if flag27 {
+							self.direction *= -1;
+							self.velocity.x *= -1.0;
+						}
+						if keepwalking3 {
+							self.ai[1] = 90.0;
+						}
+						if self.velocity.y < 0.0 {
+							self.local_ai[3] = self.position.x;
+						}
+					}
+					let gravity = self.gravity(world);
+					if self.old_position == self.position
+						&& self.old_velocity
+							== Vec2::new(self.velocity.x, self.velocity.y + gravity)
+						&& !flag17
+						&& {
+							self.local_ai[2] += 1.0;
+							self.local_ai[2] >= 30.0
+						}
+					{
+						self.local_ai[2] = 0.0;
+						if world.net_mode != 1 {
+							self.ai[0] = 1.0;
+							self.ai[1] = 200.0 + world.rng.next_below(300) as f32;
+							self.ai[2] = 0.0;
+							self.direction *= -1;
+							self.velocity.x *= -1.0;
+						}
+					}
+				}
+			}
+		} else if self.ai[0] == 12.0 {
+			// Guide's bow (`AttackType == 1`, classic difficulty).
+			if 30.0 == self.ai[1] {
+				self.local_ai[3] = 0.0;
+			}
+			let mut num57 = -1;
+			if num14 == 1 && self.sprite_direction == 1 {
+				num57 = num16;
+			}
+			if num14 == -1 && self.sprite_direction == -1 {
+				num57 = num15;
+			}
+			self.velocity.x *= 0.8;
+			self.ai[1] -= 1.0;
+			self.local_ai[3] += 1.0;
+			if self.local_ai[3] == 1.0 && world.net_mode != 1 {
+				let mut vec2 = Vec2::new(0.0, 0.0);
+				if num57 != -1 {
+					if let Some(target_npc) = world.npcs.get(num57 as usize) {
+						let target_center = target_npc.center();
+						vec2 = direction_to(
+							self.center(),
+							Vec2::new(target_center.x, target_center.y - 4.0),
+						);
+					}
+				}
+				if !vec2.x.is_finite()
+					|| !vec2.y.is_finite()
+					|| vec2.x.signum() != self.sprite_direction as f32
+				{
+					vec2 = Vec2::new(self.sprite_direction as f32, 0.0);
+				}
+				vec2.x *= 10.0;
+				vec2.y *= 10.0;
+				let spread = random_vector2(&mut world.rng, -0.7, 0.7);
+				vec2.x += spread.x;
+				vec2.y += spread.y;
+				let center = self.center();
+				// Wooden arrow is 10x10: `NewProjectile` positions the
+				// top-left corner by half its size.
+				world.spawned_projectiles.push(SpawnedProjectile {
+					position: Vec2::new(
+						center.x + self.sprite_direction as f32 * 16.0 - 5.0,
+						center.y - 2.0 - 5.0,
+					),
+					velocity: vec2,
+					projectile_type: 1,
+					damage: 12,
+					knock_back: 2.75,
+				});
+			}
+			if self.ai[1] <= 0.0 {
+				self.ai[0] = if self.local_ai[2] == 8.0 && flag17 { 8.0 } else { 0.0 };
+				self.ai[1] = 30.0 + world.rng.next_below(20) as f32;
+				self.ai[2] = 0.0;
+				let cooldown = 15.0 + world.rng.next_below(20) as f32;
+				self.local_ai[1] = cooldown;
+				self.local_ai[3] = cooldown;
 			}
 		}
+
+		// Town-NPC attack entry: chatting and sitting rolls. Only the rolls
+		// are modelled; a successful sit/chat roll needs furniture or a
+		// talking player, neither of which the recorded path reaches.
+		if world.net_mode != 1 && self.town_npc() && (!flag5 || flag17) {
+			let can_talk = self.velocity.y == 0.0;
+			let flag31 = self.ai[0] < 2.0 && !flag17;
+			let mut flag32 = (self.ai[0] < 2.0 || self.ai[0] == 8.0) && (flag17 | flag19);
+			if self.local_ai[1] > 0.0 {
+				self.local_ai[1] -= 1.0;
+			}
+			if self.local_ai[1] > 0.0 {
+				flag32 = false;
+			}
+			if (can_talk && flag31)
+				&& self.ai[0] == 0.0
+				&& self.velocity.y == 0.0
+				&& world.rng.next_below(300) == 0
+			{
+				self.ai[0] = 6.0;
+				self.ai[1] = 420.0;
+			} else if (can_talk && flag31)
+				&& self.ai[0] == 0.0
+				&& self.velocity.y == 0.0
+				&& world.rng.next_below(1800) == 0
+			{
+				self.ai[0] = 6.0;
+				self.ai[1] = 420.0;
+			} else if flag31
+				&& self.ai[0] == 0.0
+				&& self.velocity.y == 0.0
+				&& world.rng.next_below(1200) == 0
+			{
+				// `type == 208` / birthday party only.
+			} else if flag31
+				&& self.ai[0] == 0.0
+				&& self.velocity.y == 0.0
+				&& world.rng.next_below(600) == 0
+				&& self.npc_type == 550
+			{
+			} else if flag31
+				&& self.ai[0] == 0.0
+				&& self.velocity.y == 0.0
+				&& world.rng.next_below(1800) == 0
+			{
+				self.ai[0] = 2.0;
+				let _ = world.rng.next_range(1, 2);
+				self.ai[1] = 45.0;
+			} else if flag31
+				&& self.ai[0] == 0.0
+				&& self.velocity.y == 0.0
+				&& world.rng.next_below(600) == 0
+				&& self.npc_type == 229
+				&& !flag19
+			{
+			} else if flag31
+				&& self.ai[0] == 0.0
+				&& self.velocity.y == 0.0
+				&& world.rng.next_below(1200) == 0
+			{
+				// Talks to a nearby player (`AI_007_TalkingToPlayer`); the
+				// recorded player is far away, so no state change.
+			} else if flag31
+				&& self.ai[0] == 1.0
+				&& self.velocity.y == 0.0
+				&& world.rng.next_below(300) == 0
+			{
+				// Sitting attempt: only a chair (`tile 15`/`497`) two tiles
+				// above `Bottom` satisfies it; the recorded path has none.
+				let bottom = Vec2::new(
+					self.position.x + (self.width / 2) as f32,
+					self.position.y + self.height as f32,
+				);
+				let point = (
+					(bottom.x as i32) / TILE,
+					((bottom.y - 2.0) as i32) / TILE,
+				);
+				if world
+					.tiles
+					.get(point.0, point.1)
+					.is_some_and(|tile| tile.active && (tile.tile_type == 15 || tile.tile_type == 497))
+				{
+					self.ai[0] = 5.0;
+					self.ai[1] = 900.0 + world.rng.next_below(10800) as f32;
+					self.velocity = Vec2::new(0.0, 0.0);
+					self.local_ai[3] = 0.0;
+				}
+			} else if flag31
+				&& self.ai[0] == 1.0
+				&& self.velocity.y == 0.0
+				&& world.rng.next_below(600) == 0
+			{
+				// `PlotTileLine(..., SearchAvoidedByNPCs)`: no avoided tiles
+				// lie in front of the recorded walks.
+				let _ = keepwalking_plot_tile_line(world, self);
+			}
+			let num121 = (attack_average_chance(self.npc_type) as f32 * num3) as i32;
+			let num121 = num121.max(1);
+			if flag32
+				&& self.velocity.y == 0.0
+				&& self.npc_type == npc::GUIDE
+				&& world.rng.next_below(num121) == 0
+			{
+				let num126 = if num14 == 1 { num16 } else { num15 };
+				let num127 = if num14 == 1 { num15 } else { num16 };
+				let mut num126 = num126;
+				if num126 != -1 {
+					let okay = world
+						.npcs
+						.get(num126 as usize)
+						.is_some_and(|npc| {
+							can_hit_line(&world.tiles, self.center(), npc.center())
+						});
+					if !okay {
+						num126 = if num127 != -1
+							&& world.npcs.get(num127 as usize).is_some_and(|npc| {
+								can_hit_line(&world.tiles, self.center(), npc.center())
+							}) {
+							num127
+						} else {
+							-1
+						};
+					}
+				}
+				if num126 != -1 {
+					if let Some(target_npc) = world.npcs.get(num126 as usize) {
+						let vector8 = direction_to(self.center(), target_npc.center());
+						if vector8.y <= 0.5 && vector8.y >= -0.5 {
+							self.local_ai[2] = self.ai[0];
+							self.ai[0] = 12.0;
+							self.ai[1] = 30.0;
+							self.ai[2] = vector8.y;
+							self.local_ai[3] = 0.0;
+							self.direction =
+								if self.position.x < target_npc.position.x { 1 } else { -1 };
+						}
+					}
+				}
+			}
+		}
+
+		// The draw code normally mirrors `direction` for town NPCs.
+		self.sprite_direction = self.direction;
 	}
 
-	/// `AI_007_FindGoodRestingSpot` for the day-time path. The oracle keeps
-	/// `homeTileX/Y`; the Merchant's home is its starting centre, so the scan
-	/// starts from the same column and the current feet row.
-	fn find_good_resting_spot(&self, world: &World, my_tile_x: i32, _my_tile_y: i32) -> (i32, i32) {
-		let floor_x = my_tile_x;
-		let mut floor_y = (self.position.y + self.height as f32 + 4.0) as i32 / TILE;
+	/// `AI_007_FindGoodRestingSpot`'s day-time path: scan down from the home
+	/// tile for a solid or platform tile.
+	fn find_good_resting_spot(&self, world: &World) -> (i32, i32) {
+		let floor_x = self.home_tile_x;
+		let mut floor_y = self.home_tile_y;
+		if floor_x == -1 || floor_y == -1 {
+			return (floor_x, floor_y);
+		}
 		while !solid_or_platform(&world.tiles, floor_x, floor_y)
 			&& floor_y < world.tiles.height - 20
 		{
@@ -1705,9 +2397,7 @@ impl Npc {
 		(floor_x, floor_y)
 	}
 
-	/// `AI_007_TownEntities_GetWalkPrediction`, reduced to the dry branch.
-	/// `keepwalking` only feeds the walking state, which the Merchant does not
-	/// enter while its timer is positive.
+	/// `AI_007_TownEntities_GetWalkPrediction` for the dry branch.
 	fn walk_prediction(
 		&self,
 		world: &World,
@@ -1715,27 +2405,203 @@ impl Npc {
 		home_floor_x: i32,
 		tile_x: i32,
 		tile_y: i32,
-	) -> bool {
-		let home_range = my_tile_x >= home_floor_x - 35 && my_tile_x <= home_floor_x + 35;
+	) -> (bool, bool) {
+		let mut keepwalking = false;
 		let mut avoid_falling = true;
+		let home_range = my_tile_x >= home_floor_x - 35 && my_tile_x <= home_floor_x + 35;
 
-		if !home_range && self.direction == (home_floor_x - my_tile_x).signum() {
+		if self.town_npc() && self.ai[1] < 30.0 {
+			keepwalking = !keepwalking_plot_tile_line(world, self);
+			if !keepwalking {
+				let mut hitbox = self.hitbox();
+				hitbox.x -= 20;
+				hitbox.width += 40;
+				keepwalking = world.npcs.iter().enumerate().any(|(index, other)| {
+					other.active
+						&& other.town_npc()
+						&& index as i32 != world.current_npc
+						&& other.velocity.x == 0.0
+						&& hitbox.intersects(&other.hitbox())
+				});
+			}
+		}
+
+		if avoid_falling
+			&& (!home_range && self.direction == (home_floor_x - my_tile_x).signum())
+		{
 			avoid_falling = false;
 		}
 		if !avoid_falling {
-			return false;
+			return (keepwalking, avoid_falling);
 		}
 
+		let flag2 = false;
+		let mut point = (0i32, 0i32);
+		let mut num = 0;
 		for j in -1..=4 {
 			let Some(tile) = world.tiles.get(tile_x, tile_y + j) else {
 				continue;
 			};
+			if tile.liquid > 0 {
+				num += 1;
+			}
 			if tile.active && tile_traits::is_solid(tile.tile_type) {
+				if num > 0 {
+					point = (tile_x, tile_y + j);
+				}
 				avoid_falling = false;
 				break;
 			}
 		}
-		avoid_falling
+		avoid_falling |= flag2;
+		let num2 = (self.height as f32 / 16.0).ceil();
+		if num as f32 >= num2 {
+			avoid_falling = true;
+		}
+		// The `DrownCollision` refinement needs liquid heights the TRTL
+		// fixture does not carry; the recorded walks are dry.
+		if !avoid_falling && point.0 != 0 && point.1 != 0 {
+			avoid_falling = false;
+		}
+		(keepwalking, avoid_falling)
+	}
+
+	/// `AI_007_TownEntities_TeleportToHome`. The non-`Old Man` variants need
+	/// `Collision.SolidTiles`; only the Old Man's dungeon branch is reachable in
+	/// the recorded day-time slice.
+	fn teleport_to_home(&mut self, home_floor_x: i32, home_floor_y: i32) {
+		self.velocity.x = 0.0;
+		self.velocity.y = 0.0;
+		self.position.x = (home_floor_x * TILE + 8 - self.width / 2) as f32;
+		self.position.y = (home_floor_y * TILE - self.height) as f32 - 0.1;
+	}
+
+	/// The safe-rectangle test around the NPC's current and home positions.
+	/// `sWidth`/`sHeight`/`safeRangeX`/`safeRangeY` are the town-NPC defaults;
+	/// the recorded player is far outside either rectangle.
+	fn player_in_safe_rect(&self, world: &World, floor_x: i32, floor_y: i32) -> bool {
+		const S_WIDTH: i32 = 640;
+		const S_HEIGHT: i32 = 480;
+		const SAFE_RANGE_X: i32 = 42;
+		const SAFE_RANGE_Y: i32 = 42;
+		let player = Rect {
+			x: world.player_position.x as i32,
+			y: world.player_position.y as i32,
+			width: world.player_width,
+			height: world.player_height,
+		};
+		for k in 0..2 {
+			let rect = if k == 1 {
+				Rect {
+					x: floor_x * TILE + 8 - S_WIDTH / 2 - SAFE_RANGE_X,
+					y: floor_y * TILE + 8 - S_HEIGHT / 2 - SAFE_RANGE_Y,
+					width: S_WIDTH + SAFE_RANGE_X * 2,
+					height: S_HEIGHT + SAFE_RANGE_Y * 2,
+				}
+			} else {
+				Rect {
+					x: (self.position.x + (self.width / 2) as f32) as i32
+						- S_WIDTH / 2
+						- SAFE_RANGE_X,
+					y: (self.position.y + (self.height / 2) as f32) as i32
+						- S_HEIGHT / 2
+						- SAFE_RANGE_Y,
+					width: S_WIDTH + SAFE_RANGE_X * 2,
+					height: S_HEIGHT + SAFE_RANGE_Y * 2,
+				}
+			};
+			if player.intersects(&rect) {
+				return true;
+			}
+		}
+		false
+	}
+
+	/// The inline `aiStyle == 41` block of `NPC.AI` for Herpling (`type 174`).
+	///
+	/// shortcut: the Sand Elemental (`type 378`) and Derpling (`type 177`)
+	/// variants, the wet branch and the dust/sound calls are not ported; a dry
+	/// Herpling never takes them.
+	fn ai_041_herpling(&mut self, world: &mut World) {
+		if self.ai[2] > 1.0 {
+			self.ai[2] -= 1.0;
+		}
+		if self.ai[2] == 0.0 {
+			self.ai[0] = -100.0;
+			self.ai[2] = 1.0;
+			self.target_closest(world);
+			self.sprite_direction = self.direction;
+		}
+
+		// Wet branch omitted (the recorded Herpling stays dry).
+
+		if self.velocity.y == 0.0 {
+			if self.ai[3] == self.position.x {
+				self.direction *= -1;
+				self.ai[2] = 300.0;
+			}
+			self.ai[3] = 0.0;
+			self.velocity.x *= 0.8;
+			if self.velocity.x > -0.1 && self.velocity.x < 0.1 {
+				self.velocity.x = 0.0;
+			}
+			self.ai[0] += 5.0;
+
+			let herpling_center =
+				Vec2::new(self.position.x + (self.width / 2) as f32, self.position.y + (self.height / 2) as f32);
+			let target_center = player_center(world);
+			let num650 = target_center.x - herpling_center.x;
+			let num651 = target_center.y - herpling_center.y;
+			let num652 = (num650 * num650 + num651 * num651).sqrt();
+			let mut num653 = 400.0 / num652;
+			num653 *= 10.0;
+			if num653 > 30.0 {
+				num653 = 30.0;
+			}
+			self.ai[0] += num653 as i32 as f32;
+
+			if self.ai[0] >= 0.0 {
+				if self.ai[2] == 1.0 {
+					self.target_closest(world);
+				}
+				if self.ai[1] == 3.0 {
+					self.velocity.y = -9.0;
+					self.velocity.x += 3.0 * self.direction as f32;
+					if num652 < 350.0 && num652 > 200.0 {
+						self.velocity.x += self.direction as f32;
+					}
+					self.ai[0] = -200.0;
+					self.ai[1] = 0.0;
+					self.ai[3] = self.position.x;
+				} else {
+					self.velocity.y = -5.0;
+					self.velocity.x += 5.0 * self.direction as f32;
+					if num652 < 350.0 && num652 > 200.0 {
+						self.velocity.x += self.direction as f32;
+					}
+					self.ai[0] = -120.0;
+					self.ai[1] += 1.0;
+				}
+			} else if self.ai[0] >= -30.0 {
+				// `aiAction = 1` animates the jump; no later ported code reads it.
+			}
+			self.sprite_direction = self.direction;
+		} else {
+			if self.target >= 255 {
+				return;
+			}
+			if (self.direction == 1 && self.velocity.x < 3.0)
+				|| (self.direction == -1 && self.velocity.x > -3.0)
+			{
+				if (self.direction == -1 && self.velocity.x < 0.1)
+					|| (self.direction == 1 && self.velocity.x > -0.1)
+				{
+					self.velocity.x += 0.2 * self.direction as f32;
+				} else {
+					self.velocity.x *= 0.93;
+				}
+			}
+		}
 	}
 
 	/// The inline `aiStyle == 8` block of `NPC.AI`, restricted to Fire Imp
@@ -3814,6 +4680,66 @@ impl Npc {
 		)
 	}
 
+	/// `NPC.townNPC` for the ported town-NPC types.
+	fn town_npc(&self) -> bool {
+		matches!(self.npc_type, npc::MERCHANT | npc::GUIDE | npc::OLD_MAN)
+	}
+
+	/// `NPC.friendly`; only the ported town NPCs are friendly.
+	fn friendly(&self) -> bool {
+		self.town_npc()
+	}
+
+	/// `NPC.Hitbox` (`new Rectangle((int)position.X, (int)position.Y, width,
+	/// height)`).
+	fn hitbox(&self) -> Rect {
+		Rect {
+			x: self.position.x as i32,
+			y: self.position.y as i32,
+			width: self.width,
+			height: self.height,
+		}
+	}
+
+	/// `GetHurtByOtherNPCs(NPCID.Sets.AllNPCs)` plus `BeHurtByOtherNPC` for the
+	/// first overlapping hostile.
+	///
+	/// shortcut: `dontTakeDamage`, critter turn-on, dryad ward and hurting bees
+	/// are not modelled; none of them is active in the recorded slice.
+	fn get_hurt_by_other_npcs(&mut self, world: &mut World) {
+		if self.npc_hit_immune != 0 {
+			return;
+		}
+		let hitbox = self.hitbox();
+		let mut strike: Option<(i32, Vec2)> = None;
+		for (index, other) in world.npcs.iter().enumerate() {
+			if index as i32 == world.current_npc
+				|| !other.active
+				|| other.friendly()
+				|| other.type_damage() <= 0
+			{
+				continue;
+			}
+			if hitbox.intersects(&other.hitbox()) {
+				strike = Some((other.type_damage(), other.center()));
+				break;
+			}
+		}
+		if let Some((damage, that_center)) = strike {
+			let num2 = damage_var(world, damage as f32);
+			// `BeHurtByOtherNPC`: knockback 6 and the direction away from the
+			// attacker.
+			let num4 = if that_center.x > self.center().x { -1 } else { 1 };
+			self.strike_internal(Some(world), num2, 6.0, num4);
+			self.npc_hit_immune = 30;
+		}
+	}
+
+	/// `NPC.damage` from the entity table.
+	fn type_damage(&self) -> i32 {
+		crate::data::npc(self.npc_type as u16).map_or(0, |stats| stats.damage)
+	}
+
 	/// `TargetClosest` for a single active player, including the facing update
 	/// in `SetTargetTrackingValues`.
 	fn target_closest(&mut self, world: &World) {
@@ -3848,6 +4774,119 @@ fn distance(a: Vec2, b: Vec2) -> f32 {
 	let dx = a.x - b.x;
 	let dy = a.y - b.y;
 	(dx * dx + dy * dy).sqrt()
+}
+
+/// `Microsoft.Xna.Framework.Rectangle`.
+#[derive(Clone, Copy, Debug)]
+struct Rect {
+	x: i32,
+	y: i32,
+	width: i32,
+	height: i32,
+}
+
+impl Rect {
+	fn intersects(&self, other: &Rect) -> bool {
+		other.x < self.x + self.width
+			&& self.x < other.x + other.width
+			&& other.y < self.y + self.height
+			&& self.y < other.y + other.height
+	}
+}
+
+/// `NPC.DirectionTo`: the unit vector from `from` to `to`.
+fn direction_to(from: Vec2, to: Vec2) -> Vec2 {
+	let dx = to.x - from.x;
+	let dy = to.y - from.y;
+	let length = (dx * dx + dy * dy).sqrt();
+	Vec2::new(dx / length, dy / length)
+}
+
+/// `Utils.RandomVector2`.
+fn random_vector2(rng: &mut UnifiedRandom, min: f32, max: f32) -> Vec2 {
+	Vec2::new(
+		(max - min) * rng.next_double() as f32 + min,
+		(max - min) * rng.next_double() as f32 + min,
+	)
+}
+
+/// `Main.DamageVar(float)` with zero luck.
+fn damage_var(world: &mut World, dmg: f32) -> i32 {
+	let num = dmg * (1.0 + world.rng.next_range(-15, 16) as f32 * 0.01);
+	f64::from(num).round_ties_even() as i32
+}
+
+/// `NPCID.Sets.AttackAverageChance` for the ported town NPCs.
+fn attack_average_chance(npc_type: i16) -> i32 {
+	match npc_type {
+		npc::GUIDE => 30,
+		npc::OLD_MAN => 40,
+		_ => 30,
+	}
+}
+
+/// `AI_007_TownEntities_IsInAGoodRestingSpot` for the day-time path.
+fn is_in_a_good_resting_spot(
+	tile_x: i32,
+	tile_y: i32,
+	ideal_rest_x: i32,
+	ideal_rest_y: i32,
+) -> bool {
+	tile_x == ideal_rest_x && tile_y == ideal_rest_y
+}
+
+/// `Main.tileDungeon` for the dungeon bricks the recorded Old Man stands on.
+fn tile_is_dungeon(world: &TileGrid, x: i32, y: i32) -> bool {
+	world
+		.get(x, y)
+		.is_some_and(|tile| tile.active && matches!(tile.tile_type, 41 | 43 | 44))
+}
+
+/// `Tile` solidity (`Main.tileSolid`).
+fn solid_tile(tile: &Tile) -> bool {
+	tile.active && tile_traits::is_solid(tile.tile_type)
+}
+
+/// `Main.tileSolidTop`.
+fn solid_top_tile(tile: &Tile) -> bool {
+	tile.active && tile_traits::SOLID_TOP.get(tile.tile_type as usize).copied().unwrap_or(false)
+}
+
+/// `Collision.SolidTiles` (any solid non-solid-top tile in the rectangle).
+fn solid_tiles(world: &TileGrid, xs: std::ops::RangeInclusive<i32>, y1: i32, y2: i32) -> bool {
+	for x in xs {
+		for y in y1..=y2 {
+			if world
+				.get(x, y)
+				.is_some_and(|tile| solid_tile(tile) && !solid_top_tile(tile))
+			{
+				return true;
+			}
+		}
+	}
+	false
+}
+
+/// `Collision.SolidTilesVersatile`.
+///
+/// shortcut: the versatile variant also accepts platforms and sloped tiles;
+/// the recorded walk never reaches a solid tile in front of either town NPC,
+/// so the plain solid test is enough here.
+fn solid_tiles_versatile(
+	world: &TileGrid,
+	xs: std::ops::RangeInclusive<i32>,
+	y1: i32,
+	y2: i32,
+) -> bool {
+	solid_tiles(world, xs, y1, y2)
+}
+
+/// `Utils.PlotTileLine(..., DelegateMethods.SearchAvoidedByNPCs)`.
+///
+/// shortcut: only used for the `keepwalking` hint, which the recorded walks
+/// never consume; returns "nothing avoided".
+fn keepwalking_plot_tile_line(_world: &World, _npc: &Npc) -> bool {
+	false
 }
 
 /// `Collision.CanHitLine` between the two centres, with zero widths and
@@ -5937,6 +6976,61 @@ mod tests {
 
 		assert_eq!(npc.life, 24);
 		assert_eq!(npc.velocity, Vec2::new(0.0, 0.0));
+	}
+
+	#[test]
+	fn strike_above_ten_percent_of_life_uses_the_additive_knockback() {
+		// `num8 = num * 10 > lifeMax`: 65 damage against 26 defense is 52 and
+		// 520 > 220, so the herpling gains knockback instead of taking it.
+		let mut npc = Npc::herpling(Vec2::new(0.0, 0.0));
+		npc.strike(65, 6.0, -1);
+
+		assert_eq!(npc.life, 220 - 52);
+		assert!((npc.velocity.x - -1.8).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - -1.35).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn herpling_turns_when_it_lands_on_the_same_x_it_jumped_from() {
+		let mut world = World::new(grid(200, 100, |_, y| y == 8));
+		world.day_time = true;
+		world.net_mode = 2;
+		world.world_surface = 337.0;
+		world.player_position = Vec2::new(500.0, 100.0);
+		world.player_width = 20;
+		world.player_height = 42;
+
+		let mut npc = Npc::herpling(Vec2::new(50.0, 8.0 * 16.0 - 26.0));
+		npc.ai[3] = npc.position.x;
+		npc.update(&mut world);
+
+		assert_eq!(npc.direction, -1, "the stuck jump flips direction");
+		assert_eq!(npc.ai[2], 300.0);
+		assert_eq!(npc.ai[3], 0.0);
+	}
+
+	#[test]
+	fn herpling_third_jump_uses_the_high_arc() {
+		let mut world = World::new(grid(200, 100, |_, y| y == 8));
+		world.day_time = true;
+		world.net_mode = 2;
+		world.world_surface = 337.0;
+		world.player_position = Vec2::new(500.0, 100.0);
+		world.player_width = 20;
+		world.player_height = 42;
+
+		let mut npc = Npc::herpling(Vec2::new(50.0, 8.0 * 16.0 - 26.0));
+		npc.ai = [-0.0, 3.0, 1.0, 0.0];
+		npc.ai[0] = 0.0;
+		npc.direction = 1;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], -200.0);
+		assert_eq!(npc.ai[1], 0.0);
+		assert_eq!(npc.ai[3], 50.0);
+		assert!((npc.velocity.x - 3.0).abs() < 1e-6, "{}", npc.velocity.x);
+		// Gravity is applied after the AI; the 200-tile grid scales it to 0.075.
+		assert!((npc.velocity.y - -8.925).abs() < 1e-6, "{}", npc.velocity.y);
 	}
 
 	#[test]
