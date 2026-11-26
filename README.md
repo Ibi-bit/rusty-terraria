@@ -42,9 +42,10 @@ Updated from [progress.tsv](progress.tsv): `scripts/progress.sh --write`, checke
 ```bash
 ./scripts/acquire-oracle.sh          # decompile your own install into ~/terraria-oracle
 ./scripts/fanout.sh tasks/map-core.tsv  # run mapping workers in parallel worktrees
+./scripts/agents-tui.py              # live dashboard of running agents (click to inspect)
 ```
 
-Requires `git`, `gh`, `cargo`, and OpenCode 2.4.2 or newer. The model is pinned in [versions.lock](versions.lock).
+Requires `git`, `gh`, `cargo`, and OpenCode 2.4.2 or newer. The model is pinned in [versions.lock](versions.lock). The dashboard needs Python 3 (standard library only).
 
 ## Layout
 
