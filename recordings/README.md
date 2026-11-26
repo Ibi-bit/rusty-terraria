@@ -10,6 +10,7 @@ outside the repository and are never committed; only the scripts are.
 | Walk, turn, jump | `scripts/run-oracle.sh /tmp/dumps/walk recordings/walk-left.csv` |
 | Blue Slime AI | `scripts/run-oracle.sh /tmp/dumps/npc --npc` |
 | Wooden arrow | `scripts/run-oracle.sh /tmp/dumps/projectile --projectile` |
+| Arrow hitting ground | `scripts/run-oracle.sh /tmp/dumps/projground --projground` |
 
 `scripts/verify-recordings.sh` runs every scenario twice and diffs the dumps.
 
