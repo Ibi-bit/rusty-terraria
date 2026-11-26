@@ -20,7 +20,8 @@
 //! Martian Probe (`NPC type 399`, `aiStyle 80`), Lost Girl (`NPC type 195`,
 //! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Angry Nimbus
 //! (`NPC type 250`, `aiStyle 49`), Granite Flyer (`NPC type 483`, `aiStyle
-//! 91`) and Herpling (`NPC type 174`, `aiStyle 41`) AIs.
+//! 91`), Herpling (`NPC type 174`, `aiStyle 41`), Pumpking (`NPC type 327`,
+//! `aiStyle 58`) and its blades (`NPC type 328`, `aiStyle 59`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -254,6 +255,8 @@ pub struct SpawnedProjectile {
 	pub projectile_type: i16,
 	pub damage: i32,
 	pub knock_back: f32,
+	/// `Projectile.NewProjectile` `ai0`/`ai1` arguments.
+	pub ai: [f32; 2],
 }
 
 impl Npc {
@@ -793,6 +796,18 @@ impl Npc {
 		Self::from_stats(npc::DUNGEON_SPIRIT, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Pumpking` (`type 327`, `aiStyle 58`).
+	#[must_use]
+	pub fn pumpking(position: Vec2) -> Self {
+		Self::from_stats(npc::PUMPKING, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.PumpkingBlade` (`type 328`, `aiStyle 59`).
+	#[must_use]
+	pub fn pumpking_blade(position: Vec2) -> Self {
+		Self::from_stats(npc::PUMPKING_BLADE, position)
+	}
+
 	/// `NPC.StrikeNPC`'s damage and knockback for one incoming hit.
 	///
 	/// `damage` is the pre-defense hit damage (the projectile's `damage`) and
@@ -1002,6 +1017,8 @@ impl Npc {
 			44 => self.ai_044_flying_fish(world),
 			49 => self.ai_049_angry_nimbus(world),
 			56 => self.ai_056_dungeon_spirit(world),
+			58 => self.ai_058_pumpking(world),
+			59 => self.ai_059_pumpking_blade(world),
 			80 => self.ai_080_martian_probe(world),
 			91 => self.ai_091_granite_flyer(world),
 			_ => {}
@@ -2486,6 +2503,7 @@ impl Npc {
 					projectile_type: 1,
 					damage: 12,
 					knock_back: 2.75,
+					ai: [0.0, 0.0],
 				});
 			}
 			if self.ai[1] <= 0.0 {
@@ -5501,6 +5519,7 @@ impl Npc {
 					projectile_type: 264,
 					damage: 20,
 					knock_back: 0.0,
+					ai: [0.0, 0.0],
 				});
 			}
 		}
@@ -6638,6 +6657,7 @@ impl Npc {
 						projectile_type: 719,
 						damage: 11,
 						knock_back: 0.0,
+						ai: [0.0, 0.0],
 					});
 				}
 			}
@@ -6693,6 +6713,379 @@ impl Npc {
 				self.ai[0] = -1.0;
 				self.local_ai[0] = 0.0;
 			}
+		}
+	}
+
+	/// The inline `aiStyle == 58` Pumpking AI: daytime fall, the night chase
+	/// states in `ai[1]`, the two blades spawned once through `ai[0]`, and the
+	/// native-server projectile roll in `localAI[2]`.
+	///
+	/// `Lighting.AddLight` and `netUpdate` only affect presentation/network and
+	/// are not modelled.
+	fn ai_058_pumpking(&mut self, world: &mut World) {
+		self.local_ai[0] += 1.0;
+		if self.local_ai[0] > 6.0 {
+			self.local_ai[0] = 0.0;
+			self.local_ai[1] += 1.0;
+			if self.local_ai[1] > 4.0 {
+				self.local_ai[1] = 0.0;
+			}
+		}
+
+		if world.net_mode != 1 {
+			self.local_ai[2] += 1.0;
+			if self.local_ai[2] > 300.0 {
+				self.local_ai[2] = 0.0;
+				self.ai[3] = world.rng.next_below(3) as f32;
+			} else if self.ai[3] == 0.0
+				&& self.local_ai[2] % 30.0 == 0.0
+				&& self.local_ai[2] > 30.0
+			{
+				let center = self.center();
+				let spawn = Vec2::new(center.x, center.y + 30.0);
+				// `WorldGen.SolidTile((int)X / 16, (int)Y / 16)`.
+				if !solid_tile_at(world, spawn.x as i32 / 16, spawn.y as i32 / 16) {
+					let player_center = player_center(world);
+					let mut num926 = player_center.x - spawn.x;
+					let mut num927 = world.player_position.y - spawn.y;
+					num926 += world.rng.next_range(-50, 51) as f32;
+					num927 += world.rng.next_range(50, 201) as f32;
+					num927 *= 0.2;
+					let mut num928 =
+						(f64::from(num926 * num926 + num927 * num927)).sqrt() as f32;
+					num928 = 5.0 / num928;
+					num926 *= num928;
+					num927 *= num928;
+					num926 *= 1.0 + world.rng.next_range(-30, 31) as f32 * 0.01;
+					num927 *= 1.0 + world.rng.next_range(-30, 31) as f32 * 0.01;
+					let projectile_type = world.rng.next_range(326, 329) as i16;
+					if let Some(stats) =
+						crate::data::projectile(projectile_type as u16)
+					{
+						world.spawned_projectiles.push(SpawnedProjectile {
+							position: Vec2::new(
+								spawn.x - stats.width as f32 * 0.5,
+								spawn.y - stats.height as f32 * 0.5,
+							),
+							velocity: Vec2::new(num926, num927),
+							projectile_type,
+							damage: 40,
+							knock_back: 0.0,
+							ai: [0.0, 0.0],
+						});
+					}
+				}
+			}
+		}
+
+		if self.ai[0] == 0.0 && world.net_mode != 1 {
+			self.target_closest(world);
+			self.ai[0] = 1.0;
+			let center = self.center();
+			let spawn_x = center.x as i32;
+			let spawn_y = center.y as i32;
+			let target = self.target;
+			let first = world.spawn_npc(
+				world.current_npc,
+				npc::PUMPKING_BLADE,
+				spawn_x,
+				spawn_y,
+			);
+			if first < MAX_NPCS {
+				if let Some(blade) = world.npcs.get_mut(first as usize) {
+					blade.ai[0] = -1.0;
+					blade.ai[1] = world.current_npc as f32;
+					blade.target = target;
+				}
+			}
+			let second = world.spawn_npc(
+				world.current_npc,
+				npc::PUMPKING_BLADE,
+				spawn_x,
+				spawn_y,
+			);
+			if second < MAX_NPCS {
+				if let Some(blade) = world.npcs.get_mut(second as usize) {
+					blade.ai[0] = 1.0;
+					blade.ai[1] = world.current_npc as f32;
+					blade.ai[3] = 150.0;
+					blade.target = target;
+				}
+			}
+		}
+
+		let player_position = world.player_position;
+		if world.player_dead
+			|| (self.position.x - player_position.x).abs() > 2000.0
+			|| (self.position.y - player_position.y).abs() > 2000.0
+		{
+			self.target_closest(world);
+			if world.player_dead
+				|| (self.position.x - world.player_position.x).abs() > 2000.0
+				|| (self.position.y - world.player_position.y).abs() > 2000.0
+			{
+				self.ai[1] = 2.0;
+			}
+		}
+
+		if world.day_time {
+			self.velocity.y += 0.3;
+			self.velocity.x *= 0.9;
+		} else if self.ai[1] == 0.0 {
+			self.ai[2] += 1.0;
+			if self.ai[2] >= 300.0 {
+				if self.ai[3] != 1.0 {
+					self.ai[1] = 0.0;
+					self.ai[2] = 0.0;
+				} else {
+					self.ai[1] = 1.0;
+					self.ai[2] = 0.0;
+					self.target_closest(world);
+				}
+			}
+			let center11 = self.center();
+			let player_center = player_center(world);
+			let num930 = player_center.x - center11.x;
+			let num931 = player_center.y - 200.0 - center11.y;
+			let mut num932 =
+				(f64::from(num930 * num930 + num931 * num931)).sqrt() as f32;
+			let mut num933 = 6;
+			if self.ai[3] == 1.0 {
+				if num932 > 900.0 {
+					num933 = 12;
+				} else if num932 > 600.0 {
+					num933 = 10;
+				} else if num932 > 300.0 {
+					num933 = 8;
+				}
+			}
+			if num932 > 50.0 {
+				num932 = num933 as f32 / num932;
+				self.velocity.x = (self.velocity.x * 14.0 + num930 * num932) / 15.0;
+				self.velocity.y = (self.velocity.y * 14.0 + num931 * num932) / 15.0;
+			}
+		} else if self.ai[1] == 1.0 {
+			self.ai[2] += 1.0;
+			if self.ai[2] >= 600.0 || self.ai[3] != 1.0 {
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+			}
+			let center12 = self.center();
+			let player_center = player_center(world);
+			let num934 = player_center.x - center12.x;
+			let num935 = player_center.y - center12.y;
+			let mut num936 =
+				(f64::from(num934 * num934 + num935 * num935)).sqrt() as f32;
+			num936 = 16.0 / num936;
+			self.velocity.x = (self.velocity.x * 49.0 + num934 * num936) / 50.0;
+			self.velocity.y = (self.velocity.y * 49.0 + num935 * num936) / 50.0;
+		} else if self.ai[1] == 2.0 {
+			self.velocity.y += 0.1;
+			if self.velocity.y < 0.0 {
+				self.velocity.y *= 0.95;
+			}
+			self.velocity.x *= 0.95;
+		}
+		self.rotation = self.velocity.x * -0.02;
+	}
+
+	/// The inline `aiStyle == 59` Pumpking Blade AI. The blade follows the
+	/// `aiStyle == 58` NPC at `ai[1]`, cycling through the `ai[2]` attack
+	/// states at night and despawning when the parent is gone.
+	///
+	/// `HitEffect`, `checkDead`, `EncourageDespawn`, `netUpdate` and the
+	/// sprite-facing field only affect presentation/network here.
+	fn ai_059_pumpking_blade(&mut self, world: &mut World) {
+		let direction = self.ai[0] as i32;
+		let parent_index = self.ai[1].clamp(0.0, (MAX_NPCS - 1) as f32) as usize;
+		self.sprite_direction = -direction;
+
+		let parent = world.npcs.get(parent_index).cloned();
+		let Some(parent) = parent else {
+			self.despawn_blade(world);
+			return;
+		};
+		if !parent.active || parent.ai_style != 58 {
+			self.despawn_blade(world);
+			return;
+		}
+
+		if world.net_mode != 1 && parent.ai[3] == 2.0 {
+			self.local_ai[1] += 1.0;
+			if self.local_ai[1] > 90.0 {
+				self.local_ai[1] = 0.0;
+				let center = self.center();
+				let vector111 = Vec2::new(center.x, center.y + 30.0);
+				let player_center = player_center(world);
+				let mut num939 = player_center.x - vector111.x;
+				let mut num940 = world.player_position.y - vector111.y;
+				let mut num941 =
+					(f64::from(num939 * num939 + num940 * num940)).sqrt() as f32;
+				num941 = num941.max(1.0);
+				num941 = 0.01 / num941;
+				num939 *= num941;
+				num940 *= num941;
+				if let Some(stats) = crate::data::projectile(329) {
+					world.spawned_projectiles.push(SpawnedProjectile {
+						position: Vec2::new(
+							center.x - stats.width as f32 * 0.5,
+							center.y - stats.height as f32 * 0.5,
+						),
+						velocity: Vec2::new(num939, num940),
+						projectile_type: 329,
+						damage: 60,
+						knock_back: 0.0,
+						ai: [self.rotation, self.sprite_direction as f32],
+					});
+				}
+			}
+		}
+
+		if world.day_time {
+			self.velocity.y += 0.3;
+			self.velocity.x *= 0.9;
+		} else if self.ai[2] == 0.0 || self.ai[2] == 3.0 {
+			if parent.ai[1] == 2.0 {
+				// EncourageDespawn(10) only touches network bookkeeping.
+			}
+			self.ai[3] += 1.0;
+			if self.ai[3] >= 180.0 {
+				self.ai[2] += 1.0;
+				self.ai[3] = 0.0;
+			}
+			let center13 = self.center();
+			let player_center = player_center(world);
+			let parent_center = parent.center();
+			let mut num943 = (player_center.x + parent_center.x) / 2.0;
+			let mut num944 = (player_center.y + parent_center.y) / 2.0;
+			num943 += (-170 * direction) as f32 - center13.x;
+			num944 += 90.0 - center13.y;
+			let num945 = (player_center.x - parent_center.x).abs()
+				+ (player_center.y - parent_center.y).abs();
+			if num945 > 700.0 {
+				num943 = parent_center.x - (170 * direction) as f32 - center13.x;
+				num944 = parent_center.y + 90.0 - center13.y;
+			}
+			let mut num946 =
+				(f64::from(num943 * num943 + num944 * num944)).sqrt() as f32;
+			num946 = num946.max(1.0);
+			let num947 = if num946 > 1000.0 {
+				21
+			} else if num946 > 800.0 {
+				18
+			} else if num946 > 600.0 {
+				15
+			} else if num946 > 400.0 {
+				12
+			} else if num946 > 200.0 {
+				9
+			} else {
+				6
+			};
+			if direction < 0 && center13.x > parent_center.x {
+				num943 -= 4.0;
+			}
+			if direction > 0 && center13.x < parent_center.x {
+				num943 += 4.0;
+			}
+			num946 = num947 as f32 / num946;
+			self.velocity.x = (self.velocity.x * 14.0 + num943 * num946) / 15.0;
+			self.velocity.y = (self.velocity.y * 14.0 + num944 * num946) / 15.0;
+			num946 =
+				(f64::from(num943 * num943 + num944 * num944)).sqrt() as f32;
+			num946 = num946.max(1.0);
+			if num946 > 20.0 {
+				self.rotation =
+					(f64::from(num944).atan2(f64::from(num943)) as f32) + 1.57;
+			}
+		} else if self.ai[2] == 1.0 {
+			let center14 = self.center();
+			let parent_center = parent.center();
+			let mut num948 = parent_center.x - (200 * direction) as f32 - center14.x;
+			let mut num949 = parent.position.y + 230.0 - center14.y;
+			self.rotation = (f64::from(num949).atan2(f64::from(num948)) as f32) + 1.57;
+			self.velocity.x *= 0.95;
+			self.velocity.y -= 0.3;
+			if self.velocity.y < -14.0 {
+				self.velocity.y = -14.0;
+			}
+			if self.position.y < parent.position.y - 200.0 {
+				self.target_closest(world);
+				self.ai[2] = 2.0;
+				let center14 = self.center();
+				let player_center = player_center(world);
+				num948 = player_center.x - center14.x;
+				num949 = player_center.y - center14.y;
+				let mut num950 =
+					(f64::from(num948 * num948 + num949 * num949)).sqrt() as f32;
+				num950 = num950.max(1.0);
+				let num950 = 18.0 / num950;
+				self.velocity.x = num948 * num950;
+				self.velocity.y = num949 * num950;
+			}
+		} else if self.ai[2] == 2.0 {
+			let center = self.center();
+			let parent_center = parent.center();
+			let num951 = (center.x - parent_center.x).abs()
+				+ (center.y - parent_center.y).abs();
+			if self.position.y > world.player_position.y
+				|| self.velocity.y < 0.0
+				|| num951 > 800.0
+			{
+				self.ai[2] = 3.0;
+			}
+		} else if self.ai[2] == 4.0 {
+			let center15 = self.center();
+			let parent_center = parent.center();
+			let mut num952 = parent_center.x - (200 * direction) as f32 - center15.x;
+			let mut num953 = parent.position.y + 230.0 - center15.y;
+			self.rotation = (f64::from(num953).atan2(f64::from(num952)) as f32) + 1.57;
+			self.velocity.y *= 0.95;
+			self.velocity.x += 0.3 * (-direction) as f32;
+			if self.velocity.x < -14.0 {
+				self.velocity.x = -14.0;
+			}
+			if self.velocity.x > 14.0 {
+				self.velocity.x = 14.0;
+			}
+			if center15.x < parent_center.x - 500.0
+				|| center15.x > parent_center.x + 500.0
+			{
+				self.target_closest(world);
+				self.ai[2] = 5.0;
+				let center15 = self.center();
+				let player_center = player_center(world);
+				num952 = player_center.x - center15.x;
+				num953 = player_center.y - center15.y;
+				let mut num954 =
+					(f64::from(num952 * num952 + num953 * num953)).sqrt() as f32;
+				num954 = num954.max(1.0);
+				let num954 = 17.0 / num954;
+				self.velocity.x = num952 * num954;
+				self.velocity.y = num953 * num954;
+			}
+		} else if self.ai[2] == 5.0 {
+			let center = self.center();
+			let parent_center = parent.center();
+			let num955 = (center.x - parent_center.x).abs()
+				+ (center.y - parent_center.y).abs();
+			let player_center = player_center(world);
+			if (self.velocity.x > 0.0 && center.x > player_center.x)
+				|| (self.velocity.x < 0.0 && center.x < player_center.x)
+				|| num955 > 800.0
+			{
+				self.ai[2] = 0.0;
+			}
+		}
+	}
+
+	/// The blade despawn branch of `aiStyle == 59`.
+	fn despawn_blade(&mut self, world: &World) {
+		self.velocity.x *= 0.9;
+		self.velocity.y *= 0.9;
+		if world.net_mode != 1 {
+			self.life = -1;
+			self.active = false;
 		}
 	}
 
@@ -6862,6 +7255,18 @@ fn solid_tile(tile: &Tile) -> bool {
 /// `Main.tileSolidTop`.
 fn solid_top_tile(tile: &Tile) -> bool {
 	tile.active && tile_traits::SOLID_TOP.get(tile.tile_type as usize).copied().unwrap_or(false)
+}
+
+/// `WorldGen.SolidTile` at a tile coordinate. XNA's `Main.tile` is null out of
+/// bounds, which `SolidTile` reports as solid.
+fn solid_tile_at(world: &World, x: i32, y: i32) -> bool {
+	let Some(tile) = world.tiles.get(x, y) else {
+		return true;
+	};
+	solid_tile(tile)
+		&& !solid_top_tile(tile)
+		&& world.tiles.slope(x, y) == 0
+		&& !world.half_bricks.contains(&(x, y))
 }
 
 /// `Collision.SolidTiles` (any solid non-solid-top tile in the rectangle).
@@ -10180,5 +10585,157 @@ mod tests {
 		assert_eq!(projectile.projectile_type, 719);
 		assert_eq!(projectile.damage, 11);
 		assert!(vector_length(projectile.velocity) > 0.0);
+	}
+
+	#[test]
+	fn pumpking_defaults() {
+		let npc = Npc::pumpking(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::PUMPKING);
+		assert_eq!(npc.ai_style, 58);
+		assert_eq!((npc.width, npc.height), (100, 100));
+		assert_eq!((npc.life, npc.life_max), (26000, 26000));
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn pumpking_spawns_two_blades_and_falls_in_daytime() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(100.0, 100.0);
+		let mut npc = Npc::pumpking(Vec2::new(100.0, 100.0));
+		npc.target = 0;
+		world.npcs.push(npc);
+
+		world.update_npcs();
+
+		assert_eq!(world.npcs.len(), 3, "the boss appends two blade slots");
+		let boss = &world.npcs[0];
+		assert_eq!(boss.ai[0], 1.0);
+		assert!((boss.velocity.y - 0.3).abs() < 1e-6);
+		assert!((boss.position.y - 100.3).abs() < 1e-4);
+		assert_eq!(world.npcs[1].npc_type, npc::PUMPKING_BLADE);
+		assert_eq!(world.npcs[2].npc_type, npc::PUMPKING_BLADE);
+		assert_eq!(world.npcs[1].ai[0], -1.0);
+		assert_eq!(world.npcs[2].ai[0], 1.0);
+		assert_eq!(world.npcs[1].ai[1], 0.0);
+		assert_eq!(world.npcs[2].ai[3], 150.0);
+	}
+
+	#[test]
+	fn pumpking_fires_a_greek_fire_projectile_on_the_thirtieth_server_tick() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(100.0, 100.0);
+		let mut npc = Npc::pumpking(Vec2::new(100.0, 100.0));
+		npc.target = 0;
+		npc.ai[0] = 1.0;
+		npc.local_ai[2] = 59.0;
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.local_ai[2], 60.0);
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		let projectile = world.spawned_projectiles[0];
+		assert!((326..=328).contains(&projectile.projectile_type));
+		assert!(projectile.velocity.x.abs() > 0.0);
+	}
+
+	#[test]
+	fn pumpking_night_chase_steps_towards_the_player() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::pumpking(Vec2::new(500.0, 500.0));
+		npc.target = 0;
+		npc.ai[0] = 1.0;
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], 1.0);
+		assert!(npc.velocity.x < 0.0);
+		assert!(npc.velocity.y < 0.0);
+	}
+
+	#[test]
+	fn pumpking_descending_state_switches_to_homing_state() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::pumpking(Vec2::new(500.0, 500.0));
+		npc.target = 0;
+		npc.ai = [1.0, 1.0, 599.0, 1.0];
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[1], 0.0);
+		assert_eq!(npc.ai[2], 0.0);
+		assert!(npc.velocity.x != 0.0 || npc.velocity.y != 0.0);
+	}
+
+	#[test]
+	fn pumpking_vertical_descent_damps_and_encourages_despawn() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(500.0, 500.0);
+		let mut npc = Npc::pumpking(Vec2::new(500.0, 500.0));
+		npc.target = 0;
+		npc.ai[1] = 2.0;
+		npc.velocity = Vec2::new(4.0, -2.0);
+
+		npc.update(&mut world);
+
+		assert!((npc.velocity.x - 3.8).abs() < 1e-6);
+		assert!((npc.velocity.y + 1.805).abs() < 1e-6);
+	}
+
+	#[test]
+	fn pumpking_blade_despawns_without_a_live_parent() {
+		let mut world = open_world();
+		let mut blade = Npc::pumpking_blade(Vec2::new(100.0, 100.0));
+		blade.ai[1] = 7.0;
+		blade.velocity = Vec2::new(2.0, 4.0);
+
+		blade.update(&mut world);
+
+		assert!(!blade.active);
+		assert_eq!(blade.life, -1);
+		assert!((blade.velocity.x - 1.8).abs() < 1e-6);
+		assert!((blade.velocity.y - 3.6).abs() < 1e-6);
+	}
+
+	#[test]
+	fn pumpking_blade_fires_a_flaming_scythe_when_the_boss_is_angry() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut parent = Npc::pumpking(Vec2::new(500.0, 500.0));
+		parent.target = 0;
+		parent.ai[3] = 2.0;
+		world.npcs.push(parent);
+		let mut blade = Npc::pumpking_blade(Vec2::new(300.0, 500.0));
+		blade.target = 0;
+		blade.ai[0] = 1.0;
+		blade.ai[1] = 0.0;
+		blade.local_ai[1] = 90.0;
+
+		blade.update(&mut world);
+
+		assert_eq!(blade.local_ai[1], 0.0);
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		assert_eq!(world.spawned_projectiles[0].projectile_type, 329);
+	}
+
+	#[test]
+	fn pumpking_blade_night_orbit_wraps_to_the_next_state() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(500.0, 500.0);
+		world.npcs.push(Npc::pumpking(Vec2::new(500.0, 500.0)));
+		let mut blade = Npc::pumpking_blade(Vec2::new(300.0, 500.0));
+		blade.target = 0;
+		blade.ai = [1.0, 0.0, 0.0, 179.0];
+
+		blade.update(&mut world);
+
+		assert_eq!(blade.ai[2], 1.0);
+		assert_eq!(blade.ai[3], 0.0);
 	}
 }
