@@ -33,6 +33,9 @@
 //! steering, `Collision.TileCollision`, the slime jump thresholds and the
 //! small-hit path of `NPC.StrikeNPC`.
 //!
+//! Also the Brain of Cthulhu (`NPC type 266`, `aiStyle 54`) and the Creepers
+//! it spawns (`NPC type 267`, `aiStyle 55`).
+//!
 //! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
 //! `NPCID.EaterOfSouls`; the Devourer head is type 7.
 //!
@@ -92,6 +95,9 @@ pub struct World {
 	pub player_zone_crimson: bool,
 	/// Slot currently being updated, i.e. `whoAmI` inside `AI_006_Worms`.
 	current_npc: i32,
+	/// `NPC.crimsonBoss`: the slot of the live Brain of Cthulhu. `-1` until a
+	/// Brain spawns/sets it; `AI_055` uses it to home on the Brain.
+	pub crimson_boss: i32,
 	/// `Tile.halfBrick()` coordinates. The TRTL fixture does not carry the
 	/// tile header bit, so callers supply the half blocks their world uses.
 	pub half_bricks: HashSet<(i32, i32)>,
@@ -125,6 +131,7 @@ impl World {
 			player_zone_corrupt: false,
 			player_zone_crimson: false,
 			current_npc: 0,
+			crimson_boss: -1,
 			half_bricks: HashSet::new(),
 			spawned_projectiles: Vec::new(),
 		}
@@ -889,6 +896,18 @@ impl Npc {
 		}
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.BrainofCthulhu` (`type 266`, `aiStyle 54`).
+	#[must_use]
+	pub fn brain_of_cthulhu(position: Vec2) -> Self {
+		Self::from_stats(npc::BRAINOF_CTHULHU, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.Creeper` (`type 267`, `aiStyle 55`).
+	#[must_use]
+	pub fn creeper(position: Vec2) -> Self {
+		Self::from_stats(npc::CREEPER, position)
+	}
+
 	/// One `NPC.UpdateNPC` tick for the ported dry slice.
 	pub fn update(&mut self, world: &mut World) {
 		if !self.active {
@@ -921,6 +940,8 @@ impl Npc {
 			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
 			15 => self.ai_015_king_slime(world),
+			54 => self.ai_054_brain_of_cthulhu(world),
+			55 => self.ai_055_creeper(world),
 			39 => self.ai_039_giant_tortoise(world),
 			40 => self.ai_040_wall_creeper(world),
 			41 => self.ai_041_herpling(world),
@@ -4633,6 +4654,192 @@ impl Npc {
 		if self.velocity.x < -num586 && self.direction < 0 {
 			self.velocity.x = -num586;
 		}
+	}
+
+	/// The inline `aiStyle == 54` block of `NPC.AI` for the Brain of Cthulhu
+	/// (`NPCID.BrainofCthulhu`, `type 266`).
+	///
+	/// The Brain spawns its creeper ring once (`localAI[0]` latch), drifts at
+	/// speed 1 toward the player, and sinks faster once the player dies or
+	/// leaves the Crimson (`localAI[3]`). It switches to its hurt/teleport state
+	/// when no creeper remains and re-targets on a timer.
+	///
+	/// shortcut: the `ai[0] < 0` hurt/teleport/fade phases, the `ai[0] == 0`
+	/// teleport scan (its `localAI[1]` timer never reaches the threshold in the
+	/// recording), `alpha`/`dontTakeDamage`, and dust/gore/sound draws are not
+	/// ported. The recorded Brain is never hit, so `ai[0]` only goes 0 -> 2.
+	fn ai_054_brain_of_cthulhu(&mut self, world: &mut World) {
+		world.crimson_boss = world.current_npc;
+
+		if world.net_mode != 1 && self.local_ai[0] == 0.0 {
+			self.local_ai[0] = 1.0;
+			let creeper_count = if world.get_good_world { 40 } else { 20 };
+			for _ in 0..creeper_count {
+				let center = self.center();
+				let x = center.x + world.rng.next_range(-self.width, self.width) as f32;
+				let y = center.y + world.rng.next_range(-self.height, self.height) as f32;
+				let slot = world.spawn_npc(0, npc::CREEPER, x as i32, y as i32);
+				let velocity_x = world.rng.next_range(-30, 31) as f32 * 0.1;
+				let velocity_y = world.rng.next_range(-30, 31) as f32 * 0.1;
+				if slot < MAX_NPCS {
+					world.npcs[slot as usize].velocity =
+						Vec2::new(velocity_x, velocity_y);
+				}
+			}
+		}
+
+		if world.net_mode != 1 {
+			self.target_closest(world);
+			let center = self.center();
+			let player_center = Vec2::new(
+				world.player_position.x + (world.player_width / 2) as f32,
+				world.player_position.y + (world.player_height / 2) as f32,
+			);
+			if (center.x - player_center.x).abs() + (center.y - player_center.y).abs() > 6000.0 {
+				self.active = false;
+				self.life = 0;
+			}
+		}
+
+		if self.ai[0] >= 0.0 {
+			self.target_closest(world);
+			let center = self.center();
+			let player_center = Vec2::new(
+				world.player_position.x + (world.player_width / 2) as f32,
+				world.player_position.y + (world.player_height / 2) as f32,
+			);
+			let mut delta_x = player_center.x - center.x;
+			let mut delta_y = player_center.y - center.y;
+			let mut distance = (delta_x * delta_x + delta_y * delta_y).sqrt();
+			let mut speed = 1.0f32;
+			if world.get_good_world {
+				speed *= 3.0;
+			}
+			if distance < speed {
+				self.velocity.x = delta_x;
+				self.velocity.y = delta_y;
+			} else {
+				distance = speed / distance;
+				delta_x *= distance;
+				delta_y *= distance;
+				self.velocity.x = delta_x;
+				self.velocity.y = delta_y;
+			}
+
+			if self.ai[0] == 0.0 && world.net_mode != 1 {
+				let mut live_creepers = 0;
+				for other in &world.npcs {
+					if other.active && other.npc_type == npc::CREEPER {
+						live_creepers += 1;
+					}
+				}
+				if live_creepers == 0 {
+					self.ai[0] = -1.0;
+					self.local_ai[1] = 0.0;
+				}
+				self.local_ai[1] += 1.0;
+				let threshold = 120 + world.rng.next_below(300);
+				if self.local_ai[1] >= threshold as f32 {
+					// shortcut: the teleport scan (lines 32943-32979) is not
+					// ported; the recorded timer never reaches this threshold.
+					self.local_ai[1] = 0.0;
+					self.target_closest(world);
+				}
+			}
+			// `ai[0] == 1/2` only fade `alpha`; with `alpha == 10` from the
+			// previous end block the fade never reaches 0, so `ai[0]` stays 2
+			// and no simulated field changes. `alpha` is not dumped.
+		} else {
+			// shortcut: the `ai[0] < 0` hurt, death and teleport phases are not
+			// ported; the recorded Brain is never hit.
+		}
+
+		if world.player_dead || !world.player_zone_crimson {
+			if self.local_ai[3] < 120.0 {
+				self.local_ai[3] += 1.0;
+			}
+			if self.local_ai[3] > 60.0 {
+				self.velocity.y += (self.local_ai[3] - 60.0) * 0.25;
+			}
+			self.ai[0] = 2.0;
+		} else if self.local_ai[3] > 0.0 {
+			self.local_ai[3] -= 1.0;
+		}
+	}
+
+	/// The inline `aiStyle == 55` block of `NPC.AI` for the Creeper
+	/// (`NPCID.Creeper`, `type 267`) on the classic, unhit path.
+	///
+	/// State 0 circles the Brain and may roll a straight dash at the player;
+	/// state 1 keeps the dash velocity until it drifts more than 700 pixels from
+	/// the Brain.
+	///
+	/// shortcut: the expert steering and the `justHit`/`knockBackResist`
+	/// branches are not ported. The recorded game mode is classic and no
+	/// projectile hits a creeper.
+	fn ai_055_creeper(&mut self, world: &mut World) {
+		if world.crimson_boss < 0 {
+			self.active = false;
+			return;
+		}
+
+		if self.ai[0] == 0.0 {
+			self.ai[1] = 0.0;
+			let center = self.center();
+			if let Some(brain) = world.npcs.get(world.crimson_boss as usize) {
+				let brain_center = brain.center();
+				let mut delta_x = brain_center.x - center.x;
+				let mut delta_y = brain_center.y - center.y;
+				let mut distance = (delta_x * delta_x + delta_y * delta_y).sqrt();
+				if distance > 90.0 {
+					distance = 8.0 / distance;
+					delta_x *= distance;
+					delta_y *= distance;
+					self.velocity.x = (self.velocity.x * 15.0 + delta_x) / 16.0;
+					self.velocity.y = (self.velocity.y * 15.0 + delta_y) / 16.0;
+					return;
+				}
+			}
+
+			if self.velocity.x.abs() + self.velocity.y.abs() < 8.0 {
+				self.velocity.y *= 1.05;
+				self.velocity.x *= 1.05;
+			}
+
+			if world.net_mode != 1 {
+				let dash = (world.expert_mode && world.rng.next_below(100) == 0)
+					|| world.rng.next_below(200) == 0;
+				if dash {
+					self.target_closest(world);
+					let center = self.center();
+					let player_center = Vec2::new(
+						world.player_position.x + (world.player_width / 2) as f32,
+						world.player_position.y + (world.player_height / 2) as f32,
+					);
+					let delta_x = player_center.x - center.x;
+					let delta_y = player_center.y - center.y;
+					let mut distance = (delta_x * delta_x + delta_y * delta_y).sqrt();
+					distance = 8.0 / distance;
+					self.velocity.x = delta_x * distance;
+					self.velocity.y = delta_y * distance;
+					self.ai[0] = 1.0;
+				}
+			}
+			return;
+		}
+
+		let center = self.center();
+		if let Some(brain) = world.npcs.get(world.crimson_boss as usize) {
+			let brain_center = brain.center();
+			let delta_x = brain_center.x - center.x;
+			let delta_y = brain_center.y - center.y;
+			let distance = (delta_x * delta_x + delta_y * delta_y).sqrt();
+			if distance > 700.0 {
+				self.ai[0] = 0.0;
+			}
+		}
+		// `!justHit` returns before touching velocity, so a cruising creeper
+		// keeps its dash velocity.
 	}
 
 	/// The inline `aiStyle == 39` block of `NPC.AI`, restricted to Giant
@@ -8631,6 +8838,94 @@ mod tests {
 		);
 		assert_eq!(position, Vec2::new(164.0, 332.0));
 		assert!((velocity.y - 0.0101).abs() < 1e-6);
+	}
+
+	#[test]
+	fn brain_of_cthulhu_defaults() {
+		let npc = Npc::brain_of_cthulhu(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::BRAINOF_CTHULHU);
+		assert_eq!(npc.ai_style, 54);
+		assert_eq!((npc.width, npc.height), (160, 110));
+		assert_eq!((npc.life, npc.life_max), (1250, 1250));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert_eq!(npc.local_ai, [0.0; 4]);
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn creeper_defaults() {
+		let npc = Npc::creeper(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::CREEPER);
+		assert_eq!(npc.ai_style, 55);
+		assert_eq!((npc.width, npc.height), (30, 30));
+		assert_eq!((npc.life, npc.life_max), (100, 100));
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn brain_of_cthulhu_spawns_twenty_creepers_once() {
+		let mut world = open_world();
+		let mut brain = Npc::brain_of_cthulhu(Vec2::new(100.0, 100.0));
+		world.npcs = vec![brain.clone()];
+		world.current_npc = 0;
+		brain.update(&mut world);
+
+		let creepers = world
+			.npcs
+			.iter()
+			.filter(|npc| npc.npc_type == npc::CREEPER && npc.active)
+			.count();
+		assert_eq!(creepers, 20);
+		assert_eq!(world.crimson_boss, 0);
+		assert_eq!(brain.local_ai[0], 1.0);
+
+		// The latch makes the spawn block a one-shot.
+		brain.update(&mut world);
+		let creepers_after = world
+			.npcs
+			.iter()
+			.filter(|npc| npc.npc_type == npc::CREEPER && npc.active)
+			.count();
+		assert_eq!(creepers_after, 20);
+	}
+
+	#[test]
+	fn brain_without_creepers_enters_the_hurt_idle_state() {
+		let mut world = open_world();
+		world.player_zone_crimson = true;
+		let mut brain = Npc::brain_of_cthulhu(Vec2::new(100.0, 100.0));
+		// `localAI[0]` already latched so no creepers are spawned.
+		brain.local_ai[0] = 1.0;
+		world.npcs = vec![brain.clone()];
+		world.current_npc = 0;
+		brain.update(&mut world);
+
+		assert_eq!(brain.ai[0], -1.0);
+		assert_eq!(brain.local_ai[1], 1.0);
+	}
+
+	#[test]
+	fn creeper_deactivates_when_the_brain_is_gone() {
+		let mut world = open_world();
+		world.crimson_boss = -1;
+		let mut creeper = Npc::creeper(Vec2::new(100.0, 100.0));
+		creeper.update(&mut world);
+		assert!(!creeper.active);
+	}
+
+	#[test]
+	fn creeper_resets_its_dash_beyond_seven_hundred_pixels() {
+		let mut world = open_world();
+		let brain = Npc::brain_of_cthulhu(Vec2::new(0.0, 0.0));
+		let mut creeper = Npc::creeper(Vec2::new(2000.0, 2000.0));
+		creeper.ai[0] = 1.0;
+		world.npcs = vec![brain, creeper.clone()];
+		world.crimson_boss = 0;
+		world.current_npc = 1;
+		creeper.update(&mut world);
+		assert_eq!(creeper.ai[0], 0.0);
 	}
 
 	#[test]
