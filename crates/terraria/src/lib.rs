@@ -4,5 +4,6 @@
 //! not read the clock, the filesystem, or any other nondeterministic source.
 
 pub mod ids;
+pub mod player;
 pub mod utilities;
 pub mod world;
