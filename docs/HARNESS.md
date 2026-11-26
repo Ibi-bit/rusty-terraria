@@ -79,6 +79,7 @@ Expected: no output. The tile hash is printed before the tick loop and must also
 - Wall-clock reads still exist in presentation code. Dumps are stable over 100 ticks, but longer runs and time-of-day paths need verification.
 - The `netMode`/`gameMode` fields are writer invariants only; they are not validated by the decoder.
 - The tile grid port is verified against the oracle hash `410a759db4d151e4`; its fixture is local and never committed.
+- The wooden-arrow port matches all 100 recorded ticks; tile collision is still stubbed for it.
 
 ## Host platforms
 
