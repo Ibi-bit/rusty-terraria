@@ -1,12 +1,13 @@
 //! NPC record plus the Blue Slime (`NPC type 1`, `aiStyle 1`), Demon Eye
-//! (`NPC type 2`, `aiStyle 2`), Zombie (`NPC type 3`, `aiStyle 3`), Cursed
-//! Skull (`NPC type 34`, `aiStyle 10`) and Cave Bat (`NPC type 49`,
-//! `aiStyle 14`) AIs.
+//! (`NPC type 2`, `aiStyle 2`), Zombie (`NPC type 3`, `aiStyle 3`), Eye of
+//! Cthulhu (`NPC type 4`, `aiStyle 4`), Cursed Skull (`NPC type 34`,
+//! `aiStyle 10`) and Cave Bat (`NPC type 49`, `aiStyle 14`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
-//! `AI_003_Fighters` and the inline `aiStyle == 14` flyer: gravity, steering,
-//! `Collision.TileCollision` and the slime jump thresholds.
+//! `AI_003_Fighters`, the inline `aiStyle == 4` boss and the inline
+//! `aiStyle == 14` flyer: gravity, steering, `Collision.TileCollision` and the
+//! slime jump thresholds.
 //!
 //! shortcut: body-item selection, paint tint, water/lava, slopes, half bricks,
 //! platforms, doors and variant types are not ported. Add them with their own
@@ -38,6 +39,8 @@ pub struct World {
 	pub slime_rain: bool,
 	/// `Main.player[target].ZoneGraveyard`; the single tracked player.
 	pub player_zone_graveyard: bool,
+	/// `Main.player[target].dead`; the single tracked player.
+	pub player_dead: bool,
 }
 
 impl World {
@@ -53,6 +56,7 @@ impl World {
 			net_mode: 0,
 			slime_rain: false,
 			player_zone_graveyard: false,
+			player_dead: false,
 		}
 	}
 }
@@ -234,6 +238,37 @@ impl Npc {
 		}
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.EyeOfCthulhu` (`type 4`, `aiStyle 4`).
+	#[must_use]
+	pub fn eye_of_cthulhu(position: Vec2) -> Self {
+		let stats = crate::data::npc(npc::EYEOF_CTHULHU as u16)
+			.expect("Eye of Cthulhu stats exist");
+		Self {
+			npc_type: npc::EYEOF_CTHULHU,
+			ai_style: stats.ai_style as i16,
+			position,
+			velocity: Vec2::new(0.0, 0.0),
+			direction: 0,
+			direction_y: 0,
+			width: stats.width,
+			height: stats.height,
+			life: stats.life_max,
+			life_max: stats.life_max,
+			ai: [0.0; 4],
+			target: 255,
+			active: true,
+			// `NPC.value` is not in the entity table; no ported AI reads it.
+			value: 0.0,
+			old_velocity: Vec2::new(0.0, 0.0),
+			old_position: Vec2::new(0.0, 0.0),
+			scale: stats.scale,
+			collide_x: false,
+			collide_y: false,
+			no_gravity: stats.no_gravity,
+			no_tile_collide: stats.no_tile_collide,
+		}
+	}
+
 	/// One `NPC.UpdateNPC` tick for the ported dry slice.
 	pub fn update(&mut self, world: &mut World) {
 		if !self.active {
@@ -254,6 +289,7 @@ impl Npc {
 			1 => self.ai_001_slimes(world),
 			2 => self.ai_002_floating_eye(world),
 			3 => self.ai_003_fighters(world),
+			4 => self.ai_004_eye_of_cthulhu(world),
 			10 => self.ai_010_cursed_skull(world),
 			14 => self.ai_014_bat(world),
 			_ => {}
@@ -709,6 +745,31 @@ impl Npc {
 			self.velocity.y += num146;
 		} else if self.velocity.y > num151 {
 			self.velocity.y -= num146;
+		}
+	}
+
+	/// The inline `aiStyle == 4` Eye of Cthulhu, restricted to the daytime
+	/// despawn course.
+	///
+	/// `Main.IsItDay() | dead` only makes the boss drift upward. The target is
+	/// refreshed first when the slot is empty or its player is dead.
+	///
+	/// shortcut: the nighttime hover/charge/dash phases (`ai[0]` 0..3 with
+	/// `ai[1]` 0..5), Servant of Cthulhu spawning, the expert/good-world
+	/// variants, `rotation`, and the dust/gore/sound draws are not ported. The
+	/// recorded Eye is above ground in daylight for every tick and only takes
+	/// this branch.
+	fn ai_004_eye_of_cthulhu(&mut self, world: &mut World) {
+		// `Main.player[target].active` is always true for the single tracked
+		// player in this slice.
+		if self.target < 0 || self.target == 255 || world.player_dead {
+			self.target_closest(world);
+		}
+
+		// `Main.IsItDay() | dead`: the boss rises and is encouraged to despawn.
+		// `EncourageDespawn(10)` only touches network bookkeeping here.
+		if world.day_time || world.player_dead {
+			self.velocity.y -= 0.04;
 		}
 	}
 
@@ -1421,5 +1482,61 @@ mod tests {
 
 		// -0.5 * 2 = -1, then the two steering blocks subtract 0.04 each.
 		assert!((npc.velocity.y - -1.08).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn eye_of_cthulhu_defaults() {
+		let npc = Npc::eye_of_cthulhu(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::EYEOF_CTHULHU);
+		assert_eq!(npc.ai_style, 4);
+		assert_eq!((npc.width, npc.height), (100, 110));
+		assert_eq!((npc.life, npc.life_max), (2800, 2800));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn eye_of_cthulhu_daytime_rises_without_gravity() {
+		let mut world = open_world();
+		let mut npc = Npc::eye_of_cthulhu(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+
+		npc.update(&mut world);
+		assert!((npc.velocity.y - -0.04).abs() < 1e-6, "{}", npc.velocity.y);
+		assert!((npc.position.y - 399.96).abs() < 1e-5, "{}", npc.position.y);
+
+		npc.update(&mut world);
+		assert!(
+			(npc.velocity.y - -0.08).abs() < 1e-6,
+			"gravity must not be added: {}",
+			npc.velocity.y
+		);
+		assert!((npc.position.y - 399.88).abs() < 1e-5, "{}", npc.position.y);
+	}
+
+	#[test]
+	fn eye_of_cthulhu_refreshes_an_empty_target() {
+		let mut world = open_world();
+		let mut npc = Npc::eye_of_cthulhu(Vec2::new(400.0, 400.0));
+		npc.target = 255;
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.direction_y, -1);
+	}
+
+	#[test]
+	fn eye_of_cthulhu_dead_player_takes_the_rise_branch_at_night() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_dead = true;
+		let mut npc = Npc::eye_of_cthulhu(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0, "a dead target is not refreshed away");
+		assert!((npc.velocity.y - -0.04).abs() < 1e-6, "{}", npc.velocity.y);
 	}
 }
