@@ -31,7 +31,8 @@
 //! vice and laser limbs (`NPC types 128-131`, `aiStyle 35/33/34/36`), The
 //! Destroyer head/body/tail (`NPC types 134/135/136`, `aiStyle 37`), Duke
 //! Fishron (`NPC type 370`, `aiStyle 69`), Ice Queen (`NPC type 345`,
-//! `aiStyle 60`) and the Golem body, head and two fists (`NPC types
+//! `aiStyle 60`), Santa-NK1 (`NPC type 346`, `aiStyle 61`) and the Golem
+//! body, head and two fists (`NPC types
 //! 245/246/247/248`, `aiStyle 45/46/47`) AIs, the Martian Saucer core (`NPC
 //! type 395`, `aiStyle 76`) and the parts it spawns (`types 392/393/394`,
 //! `aiStyle 75`).
@@ -931,6 +932,13 @@ impl Npc {
 		Self::from_stats(npc::ICE_QUEEN, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.SantaNK1` (`type 346`, `aiStyle 61`).
+	/// The AI turns off gravity and tile collision on its first update.
+	#[must_use]
+	pub fn santa_nk1(position: Vec2) -> Self {
+		Self::from_stats(npc::SANTA_NK1, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Deerclops` (`type 668`, `aiStyle 123`).
 	#[must_use]
 	pub fn deerclops(position: Vec2) -> Self {
@@ -1303,6 +1311,7 @@ impl Npc {
 			58 => self.ai_058_pumpking(world),
 			59 => self.ai_059_pumpking_blade(world),
 			60 => self.ai_060_ice_queen(world),
+			61 => self.ai_061_santa_nk1(world),
 			77 => self.ai_077_moon_lord_core(world),
 			78 => self.ai_078_moon_lord_hands(world),
 			79 => self.ai_079_moon_lord_head(world),
@@ -12329,6 +12338,266 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 61` Santa-NK1 AI (`NPC type 346`).
+	///
+	/// `Lighting.AddLight`, `EncourageDespawn`, `netUpdate` and the unused
+	/// `gfxOffY` easing only affect presentation/network/despawn timers and
+	/// are not modelled.
+	fn ai_061_santa_nk1(&mut self, world: &mut World) {
+		let mut num980 = 2.0f32;
+		self.no_gravity = true;
+		self.no_tile_collide = true;
+		if !world.day_time {
+			self.target_closest(world);
+		}
+
+		let player_center = player_center(world);
+		let player_active = self.target >= 0 && self.target < 255 && !world.player_dead;
+		let flag65 = player_active && self.distance_to(player_center) <= 2000.0;
+
+		if f64::from(self.life) < f64::from(self.life_max) * 0.75 {
+			num980 = 3.0;
+		}
+		if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+			num980 = 4.0;
+		}
+		if f64::from(self.life) < f64::from(self.life_max) * 0.25 {
+			num980 = 5.0;
+		}
+
+		let mut flag64 = false;
+		if world.day_time {
+			// `EncourageDespawn(10)` only advances the despawn timer.
+			num980 = 8.0;
+			if self.velocity.x == 0.0 {
+				self.velocity.x = 0.1;
+			}
+		} else if self.ai[0] == 0.0 {
+			self.ai[1] += 1.0;
+			if self.ai[1] >= 300.0 && world.net_mode != 1 {
+				self.target_closest(world);
+				self.ai[1] = 0.0;
+				self.ai[0] = 1.0;
+			}
+		} else if self.ai[0] == 1.0 {
+			self.ai[1] += 1.0;
+			flag64 = true;
+			if flag65 {
+				let mut num981 = 16;
+				if f64::from(self.life) < f64::from(self.life_max) * 0.25 {
+					num981 = 8;
+				} else if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+					num981 = 11;
+				} else if f64::from(self.life) < f64::from(self.life_max) * 0.75 {
+					num981 = 14;
+				}
+				if self.ai[1] % num981 as f32 == 0.0 {
+					let center = self.center();
+					let spawn = Vec2::new(
+						center.x + (self.direction * 50) as f32,
+						center.y + world.rng.next_range(15, 36) as f32,
+					);
+					let mut num982 =
+						world.player_position.x + (world.player_width / 2) as f32 - spawn.x;
+					let mut num983 = player_center.y - spawn.y;
+					num982 += world.rng.next_range(-40, 41) as f32;
+					num983 += world.rng.next_range(-40, 41) as f32;
+					let mut num984 =
+						f64::from(num982 * num982 + num983 * num983).sqrt() as f32;
+					num984 = 15.0 / num984;
+					num982 *= num984;
+					num983 *= num984;
+					num982 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.015;
+					num983 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.015;
+					spawn_npc_projectile(
+						world,
+						spawn,
+						Vec2::new(num982, num983),
+						180,
+						36,
+						[0.0, 0.0],
+					);
+				}
+			}
+			if self.ai[1] > 240.0 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+			}
+		}
+
+		if world.net_mode != 1 {
+			let mut num987 = 600;
+			let mut num988 = 1200;
+			let mut num989 = 2700;
+			if f64::from(self.life) < f64::from(self.life_max) * 0.25 {
+				num987 = (f64::from(num987) * 0.5) as i32;
+				num988 = (f64::from(num988) * 0.5) as i32;
+				num989 = (f64::from(num989) * 0.5) as i32;
+			} else if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+				num987 = (f64::from(num987) * 0.75) as i32;
+				num988 = (f64::from(num988) * 0.75) as i32;
+				num989 = (f64::from(num989) * 0.75) as i32;
+			} else if f64::from(self.life) < f64::from(self.life_max) * 0.75 {
+				num987 = (f64::from(num987) * 0.9) as i32;
+				num988 = (f64::from(num988) * 0.9) as i32;
+				num989 = (f64::from(num989) * 0.9) as i32;
+			}
+
+			if world.rng.next_below(num987) == 0 {
+				let center = self.center();
+				let spawn = Vec2::new(
+					center.x - (self.direction * 24) as f32,
+					center.y - 64.0,
+				);
+				let mut num990 =
+					(world.rng.next_range(1, 100) * self.direction) as f32;
+				let num991 = 1.0;
+				let mut num992 =
+					f64::from(num990 * num990 + num991 * num991).sqrt() as f32;
+				num992 = 1.0 / num992;
+				num990 *= num992;
+				spawn_npc_projectile(
+					world,
+					spawn,
+					Vec2::new(num990, num991 * num992),
+					352,
+					80,
+					[0.0, 0.0],
+				);
+			}
+
+			if world.rng.next_below(num988) == 0 {
+				self.local_ai[1] = 1.0;
+			}
+			if self.local_ai[1] >= 1.0 {
+				self.local_ai[1] += 1.0;
+				let num995 = 12;
+				if flag65 && self.local_ai[1] % num995 as f32 == 0.0 {
+					let center = self.center();
+					let spawn = Vec2::new(
+						center.x - (self.direction * 24) as f32,
+						center.y - 64.0,
+					);
+					let mut num996 =
+						world.player_position.x + (world.player_width / 2) as f32 - spawn.x;
+					let mut num997 = player_center.y - spawn.y;
+					num996 += world.rng.next_range(-50, 51) as f32;
+					num997 += world.rng.next_range(-50, 51) as f32;
+					let mut num998 =
+						f64::from(num996 * num996 + num997 * num997).sqrt() as f32;
+					num998 = 12.5 / num998;
+					num996 *= num998;
+					num997 *= num998;
+					num996 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.015;
+					num997 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.015;
+					spawn_npc_projectile(
+						world,
+						spawn,
+						Vec2::new(num996, num997),
+						350,
+						42,
+						[0.0, 0.0],
+					);
+				}
+				if self.local_ai[1] >= 100.0 {
+					self.local_ai[1] = 0.0;
+				}
+			}
+
+			if world.rng.next_below(num989) == 0 {
+				self.local_ai[2] = 2.0;
+			}
+			if self.local_ai[2] > 0.0 {
+				self.local_ai[2] += 1.0;
+				let num1001 = 9;
+				if self.local_ai[2] % num1001 as f32 == 0.0 {
+					let center = self.center();
+					let spawn = Vec2::new(
+						center.x - (self.direction * 24) as f32,
+						center.y - 64.0,
+					);
+					let mut num1002 = world.rng.next_range(-100, 101) as f32;
+					let mut num1003 = -300.0f32;
+					let mut num1004 =
+						f64::from(num1002 * num1002 + num1003 * num1003).sqrt() as f32;
+					num1004 = 11.0 / num1004;
+					num1002 *= num1004;
+					num1003 *= num1004;
+					num1002 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.01;
+					num1003 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.01;
+					spawn_npc_projectile(
+						world,
+						spawn,
+						Vec2::new(num1002, num1003),
+						351,
+						50,
+						[0.0, 0.0],
+					);
+				}
+				if self.local_ai[2] >= 100.0 {
+					self.local_ai[2] = 0.0;
+				}
+			}
+		}
+
+		if (self.center().x - player_center.x).abs() < 50.0 {
+			flag64 = true;
+		}
+		if flag64 {
+			self.velocity.x *= 0.9;
+			if f64::from(self.velocity.x) > -0.1 && f64::from(self.velocity.x) < 0.1 {
+				self.velocity.x = 0.0;
+			}
+		} else if self.direction > 0 {
+			self.velocity.x = (self.velocity.x * 20.0 + num980) / 21.0;
+		} else if self.direction < 0 {
+			self.velocity.x = (self.velocity.x * 20.0 - num980) / 21.0;
+		}
+
+		let num1007 = 80;
+		let num1008 = 20;
+		let vector119 = Vec2::new(
+			self.center().x - (num1007 / 2) as f32,
+			self.position.y + self.height as f32 - num1008 as f32,
+		);
+		let mut flag66 = false;
+		if self.position.x < world.player_position.x
+			&& self.position.x + self.width as f32
+				> world.player_position.x + world.player_width as f32
+			&& (self.position.y + self.height as f32)
+				< world.player_position.y + world.player_height as f32 - 16.0
+		{
+			flag66 = true;
+		}
+		if flag66 {
+			self.velocity.y += 0.5;
+		} else if solid_collision(&world.tiles, vector119, num1007, num1008) {
+			if self.velocity.y > 0.0 {
+				self.velocity.y = 0.0;
+			}
+			if f64::from(self.velocity.y) > -0.2 {
+				self.velocity.y -= 0.025;
+			} else {
+				self.velocity.y -= 0.2;
+			}
+			if self.velocity.y < -4.0 {
+				self.velocity.y = -4.0;
+			}
+		} else {
+			if self.velocity.y < 0.0 {
+				self.velocity.y = 0.0;
+			}
+			if f64::from(self.velocity.y) < 0.1 {
+				self.velocity.y += 0.025;
+			} else {
+				self.velocity.y += 0.5;
+			}
+		}
+		if self.velocity.y > 10.0 {
+			self.velocity.y = 10.0;
+		}
+	}
+
 	/// `AI_123_Deerclops` and its movement helper (`NPC type 668`).
 	///
 	/// The boss has `noGravity` and `noTileCollide`, so the shared update tail
@@ -17299,6 +17568,81 @@ mod tests {
 		assert!((npc.velocity.y + 0.1).abs() < 1e-6);
 		assert!((npc.position.x - 101.25).abs() < 1e-4);
 		assert!((npc.position.y - 99.9).abs() < 1e-4);
+	}
+
+	#[test]
+	fn santa_nk1_defaults_and_daytime_drift() {
+		let npc = Npc::santa_nk1(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::SANTA_NK1);
+		assert_eq!(npc.ai_style, 61);
+		assert_eq!((npc.width, npc.height), (112, 140));
+		assert_eq!((npc.life, npc.life_max), (18000, 18000));
+		assert!(!npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::santa_nk1(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+		assert!((npc.velocity.x - 0.1).abs() < 1e-6);
+		assert!((npc.velocity.y - 0.025).abs() < 1e-6);
+		assert!((npc.position.x - 100.1).abs() < 1e-4);
+		assert!((npc.position.y - 100.025).abs() < 1e-4);
+	}
+
+	#[test]
+	fn santa_nk1_night_phase_zero_switches_after_300_ticks() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(100.0, 100.0);
+		let mut npc = Npc::santa_nk1(Vec2::new(100.0, 100.0));
+		npc.ai = [0.0, 299.0, 0.0, 0.0];
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 1.0);
+		assert_eq!(npc.ai[1], 0.0);
+	}
+
+	#[test]
+	fn santa_nk1_night_volley_fires_a_cannonball() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(100.0, 100.0);
+		let mut npc = Npc::santa_nk1(Vec2::new(100.0, 100.0));
+		npc.ai = [1.0, 15.0, 0.0, 0.0];
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[1], 16.0);
+		assert!(
+			world
+				.spawned_projectiles
+				.iter()
+				.any(|projectile| projectile.projectile_type == 180
+					&& projectile.damage == 36),
+			"the phase-one volley fires a type-180 cannonball"
+		);
+	}
+
+	#[test]
+	fn santa_nk1_hovers_when_the_ground_probe_is_solid() {
+		let mut world = World::new(grid(200, 100, |_, y| y == 10));
+		world.day_time = true;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(0.0, 0.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::santa_nk1(Vec2::new(100.0, 30.0));
+		npc.velocity = Vec2::new(0.0, 1.0);
+
+		npc.update(&mut world);
+
+		assert!((npc.velocity.y + 0.025).abs() < 1e-6);
+		assert!((npc.position.y - 29.975).abs() < 1e-4);
 	}
 
 	#[test]
