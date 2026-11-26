@@ -645,6 +645,13 @@ impl Npc {
 		npc
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.AncientCultistSquidhead` (`type 521`,
+	/// `aiStyle 86`).
+	#[must_use]
+	pub fn ancient_cultist_squidhead(position: Vec2) -> Self {
+		Self::from_stats(npc::ANCIENT_CULTIST_SQUIDHEAD, position)
+	}
+
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
 	fn from_stats(npc_type: i16, position: Vec2) -> Self {
 		let stats = crate::data::npc(npc_type as u16).expect("ported NPC stats exist");
@@ -1462,6 +1469,7 @@ impl Npc {
 			80 => self.ai_080_martian_probe(world),
 			84 => self.ai_084_lunatic_cultist(world),
 			85 => self.ai_085_stardust_cell(world),
+			86 => self.ai_086_ancient_cultist_squidhead(world),
 			87 => self.ai_087_big_mimic(world),
 			88 => self.ai_088_mothron(world),
 			91 => self.ai_091_granite_flyer(world),
@@ -10041,6 +10049,174 @@ impl Npc {
 					knock_back: 0.0,
 					ai: [0.0, 0.0],
 				});
+			}
+		}
+	}
+
+	/// `aiStyle == 86` for `NPCID.AncientCultistSquidhead` (`type 521`) and the
+	/// other cultist body that shares the style (`type 472`).
+	///
+	/// The sibling-separation loop pushes apart same-type bodies within 50 px.
+	/// `Dust.NewDust`, `SoundEngine.PlaySound` and the `netOffset` position
+	/// bracket are presentation only, so they are omitted.
+	fn ai_086_ancient_cultist_squidhead(&mut self, world: &mut World) {
+		if self.alpha > 0.0 {
+			self.alpha -= 30.0;
+			if self.alpha < 0.0 {
+				self.alpha = 0.0;
+			}
+		}
+		self.no_gravity = true;
+		self.no_tile_collide = true;
+
+		for index in 0..world.npcs.len() {
+			if index as i32 == world.current_npc
+				|| !world.npcs[index].active
+				|| world.npcs[index].npc_type != self.npc_type
+			{
+				continue;
+			}
+			let mut vector = Vec2::new(
+				world.npcs[index].center().x - self.center().x,
+				world.npcs[index].center().y - self.center().y,
+			);
+			if vector_length(vector) < 50.0 {
+				vector = normalize(vector);
+				if vector.x == 0.0 && vector.y == 0.0 {
+					if index as i32 > world.current_npc {
+						vector.x = 1.0;
+					} else {
+						vector.x = -1.0;
+					}
+				}
+				vector = multiply(vector, 0.4);
+				self.velocity.x -= vector.x;
+				self.velocity.y -= vector.y;
+				world.npcs[index].velocity.x += vector.x;
+				world.npcs[index].velocity.y += vector.y;
+			}
+		}
+
+		if self.npc_type == 472 {
+			let num1272 = 120.0;
+			if self.local_ai[0] < num1272 {
+				if self.local_ai[0] == 0.0 {
+					self.target_closest(world);
+					if self.direction > 0 {
+						self.velocity.x += 2.0;
+					} else {
+						self.velocity.x -= 2.0;
+					}
+				}
+				self.local_ai[0] += 1.0;
+			}
+		}
+
+		if self.npc_type == npc::ANCIENT_CULTIST_SQUIDHEAD {
+			let num1279 = 120.0;
+			if self.local_ai[0] < num1279 {
+				if self.local_ai[0] == 0.0 {
+					self.target_closest(world);
+					if self.direction > 0 {
+						self.velocity.x += 2.0;
+					} else {
+						self.velocity.x -= 2.0;
+					}
+				}
+				self.local_ai[0] += 1.0;
+			}
+		}
+
+		if self.ai[0] == 0.0 {
+			self.target_closest(world);
+			self.ai[0] = 1.0;
+			self.ai[1] = self.direction as f32;
+		} else if self.ai[0] == 1.0 {
+			self.target_closest(world);
+			let mut num1283 = 0.3;
+			let mut num1284 = 7.0;
+			let mut num1285 = 4.0;
+			let mut num1286 = 660.0;
+			let mut num1287 = 4.0;
+			if self.npc_type == npc::ANCIENT_CULTIST_SQUIDHEAD {
+				num1283 = 0.7;
+				num1284 = 14.0;
+				num1286 = 500.0;
+				num1285 = 6.0;
+				num1287 = 3.0;
+			}
+			self.velocity.x += self.ai[1] * num1283;
+			if self.velocity.x > num1284 {
+				self.velocity.x = num1284;
+			}
+			if self.velocity.x < 0.0 - num1284 {
+				self.velocity.x = 0.0 - num1284;
+			}
+			let player = player_center(world);
+			let mut num1288 = player.y - self.center().y;
+			if num1288.abs() > num1285 {
+				num1287 = 15.0;
+			}
+			if num1288 > num1285 {
+				num1288 = num1285;
+			} else if num1288 < 0.0 - num1285 {
+				num1288 = 0.0 - num1285;
+			}
+			self.velocity.y =
+				(self.velocity.y * (num1287 - 1.0) + num1288) / num1287;
+			if (self.ai[1] > 0.0 && player.x - self.center().x < 0.0 - num1286)
+				|| (self.ai[1] < 0.0 && player.x - self.center().x > num1286)
+			{
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+				if self.center().y + 20.0 > player.y {
+					self.ai[1] = -1.0;
+				} else {
+					self.ai[1] = 1.0;
+				}
+			}
+		} else if self.ai[0] == 2.0 {
+			let mut num1289 = 0.4;
+			let mut num1290 = 0.95;
+			let mut num1291 = 5.0;
+			if self.npc_type == npc::ANCIENT_CULTIST_SQUIDHEAD {
+				num1289 = 0.3;
+				num1291 = 7.0;
+				num1290 = 0.9;
+			}
+			self.velocity.y += self.ai[1] * num1289;
+			if vector_length(self.velocity) > num1291 {
+				self.velocity = multiply(self.velocity, num1290);
+			}
+			if self.velocity.x > -1.0 && self.velocity.x < 1.0 {
+				self.target_closest(world);
+				self.ai[0] = 3.0;
+				self.ai[1] = self.direction as f32;
+			}
+		} else if self.ai[0] == 3.0 {
+			let mut num1292 = 0.4;
+			let mut num1293 = 0.2;
+			let mut num1294 = 5.0;
+			let mut num1295 = 0.95;
+			if self.npc_type == npc::ANCIENT_CULTIST_SQUIDHEAD {
+				num1292 = 0.6;
+				num1293 = 0.3;
+				num1294 = 7.0;
+				num1295 = 0.9;
+			}
+			self.velocity.x += self.ai[1] * num1292;
+			if self.center().y > player_center(world).y {
+				self.velocity.y -= num1293;
+			} else {
+				self.velocity.y += num1293;
+			}
+			if vector_length(self.velocity) > num1294 {
+				self.velocity = multiply(self.velocity, num1295);
+			}
+			if self.velocity.y > -1.0 && self.velocity.y < 1.0 {
+				self.target_closest(world);
+				self.ai[0] = 0.0;
+				self.ai[1] = self.direction as f32;
 			}
 		}
 	}
