@@ -1,13 +1,15 @@
 //! Projectile physics, ported from `Projectile.Update`, `AI_001`, the generic
 //! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang`, the
-//! `aiStyle == 4` body for type 7 and the `aiStyle == 8` body for type 15.
+//! `aiStyle == 4` body for type 7, the `aiStyle == 8` body for type 15 and the
+//! `aiStyle == 17` body for type 43.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
-//! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4)
-//! and Ball O' Fire (type 15, aiStyle 8) are ported: world-bounds despawn,
-//! per-style gravity, terminal fall speed, lifetime,
-//! `Collision.TileCollision` against full solid tiles, and the hatchet's
-//! `extraUpdates` sub-steps. Rotation is not dumped, so it is not modelled.
+//! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4),
+//! Ball O' Fire (type 15, aiStyle 8) and Tombstone (type 43, aiStyle 17) are
+//! ported: world-bounds despawn, per-style gravity, terminal fall speed,
+//! lifetime, `Collision.TileCollision` against full solid tiles, and the
+//! hatchet's `extraUpdates` sub-steps. Rotation is not dumped, so it is not
+//! modelled.
 
 use crate::data;
 use crate::world::{tile_traits, TileGrid};
@@ -42,6 +44,9 @@ pub struct ProjectileBody {
     /// Center of `Main.player[owner]`, used by the returning hatchet. The
     /// oracle spawns it ownerless (owner 255), whose player is at the origin.
     owner_center: Vec2,
+    /// `Projectile.owner`; `AI_017` only places its tombstone for the local
+    /// player (index 0 in the oracle).
+    owner: i32,
 }
 
 impl ProjectileBody {
@@ -62,6 +67,7 @@ impl ProjectileBody {
             extra_updates: 0,
             tile_collide: true,
             owner_center: Vec2::ZERO,
+            owner: 255,
         }
     }
 
@@ -83,6 +89,7 @@ impl ProjectileBody {
             extra_updates: 0,
             tile_collide: true,
             owner_center: Vec2::ZERO,
+            owner: 255,
         }
     }
 
@@ -105,6 +112,7 @@ impl ProjectileBody {
             extra_updates: 1,
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
+            owner: 255,
         }
     }
 
@@ -127,6 +135,7 @@ impl ProjectileBody {
             extra_updates: 0,
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
+            owner: 255,
         }
     }
 
@@ -148,6 +157,32 @@ impl ProjectileBody {
             extra_updates: 0,
             tile_collide: true,
             owner_center: Vec2::ZERO,
+            owner: 255,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the type 43 Tombstone (aiStyle 17).
+    ///
+    /// `owner` is the player index; `AI_017` only places a tombstone for the
+    /// local player (0), so an ownerless body of 255 just falls.
+    #[must_use]
+    pub fn tombstone(position: Vec2, velocity: Vec2, owner: i32) -> Self {
+        let stats = data::projectile(43).expect("projectile 43 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            tile_collide: stats.tile_collide,
+            owner_center: Vec2::ZERO,
+            owner,
         }
     }
 
@@ -178,6 +213,11 @@ impl ProjectileBody {
             || self.position.y + self.height as f32 >= bottom
         {
             self.active = false;
+            return;
+        }
+
+        if self.ai_style == 17 {
+            self.step_ai_017(world);
             return;
         }
 
@@ -434,6 +474,54 @@ impl ProjectileBody {
         self.finish_lifetime();
     }
 
+    /// `aiStyle == 17` for type 43 (Tombstone): damp horizontal speed on a
+    /// level trajectory, add gravity, then for the local player try to place a
+    /// tombstone at its feet and die.
+    fn step_ai_017(&mut self, world: &TileGrid) {
+        // The C# body also updates `rotation`; rotation is not dumped.
+        if self.velocity.y == 0.0 {
+            self.velocity.x *= 0.98;
+        }
+        self.velocity.y += 0.2;
+        // `Main.getGoodWorld` is false in the oracle: no damage/knockback reset.
+
+        if self.owner == 0 {
+            // `(int)` truncation, not floor: positions are positive here.
+            let tile_x = ((self.position.x + self.width as f32 * 0.5) / 16.0) as i32;
+            let tile_y = ((self.position.y + self.height as f32 - 4.0) / 16.0) as i32;
+            // A null tile makes the C# AI return without placing; movement
+            // still runs afterwards.
+            if world.get(tile_x, tile_y).is_some() && can_place_tombstone(world, tile_x, tile_y) {
+                // `Kill()` zeroes `timeLeft`; the dump stops listing the
+                // inactive projectile, so the post-kill movement is unobserved.
+                self.active = false;
+                self.time_left = 0;
+                return;
+            }
+        }
+
+        // HandleMovement's direct `Collision.TileCollision` path (the recorded
+        // speed never reaches the substep threshold) followed by the aiStyle
+        // 17 bounce rules.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        if self.velocity.x != last_velocity.x {
+            self.velocity.x = last_velocity.x * -0.75;
+        }
+        if self.velocity.y != last_velocity.y && last_velocity.y > 1.5 {
+            self.velocity.y = last_velocity.y * -0.7;
+        }
+
+        // UpdatePosition and the lifetime tail.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.time_left -= 1;
+        if self.time_left <= 0 {
+            self.active = false;
+        }
+    }
+
     /// `aiStyle == 8` for type 15 (Ball O' Fire): gravity starts after 20
     /// ticks, then a tile hit reverses the component and counts a bounce; the
     /// sixth bounce kills it.
@@ -511,6 +599,49 @@ fn is_solid(tile: &crate::world::Tile) -> bool {
             .get(tile_type)
             .copied()
             .unwrap_or(false)
+}
+
+/// `TileID.Sets.BreakableWhenPlacing`: active tiles a placement can replace.
+const BREAKABLE_WHEN_PLACING: [u16; 11] = [81, 165, 185, 186, 187, 227, 233, 324, 485, 530, 624];
+
+/// The success condition of `TileObject.CanPlace` for a type 85 tombstone at
+/// the projectile's feet cell `(x, y)`.
+///
+/// Tile 85 is the `Style2x2` object with origin `(0, 1)`: it occupies the two
+/// columns and rows `y - 1` and `y`, and anchors on the solid row `y + 1`.
+///
+/// shortcut: only `BreakableWhenPlacing` is treated as replaceable (not
+/// `Main.tileCut`), and `tileNoAttach` / `blockType` are not checked; add them
+/// when a recorded case reaches such a tile.
+fn can_place_tombstone(world: &TileGrid, x: i32, y: i32) -> bool {
+    let top = y - 1;
+    // `CanPlace` requires five tiles of margin from every world edge.
+    if x < 5 || top < 5 || x + 2 > world.width - 5 || top + 2 > world.height - 5 {
+        return false;
+    }
+    for dx in 0..2 {
+        for dy in 0..2 {
+            let Some(tile) = world.get(x + dx, top + dy) else {
+                return false;
+            };
+            if tile.active && !BREAKABLE_WHEN_PLACING.contains(&tile.tile_type) {
+                return false;
+            }
+        }
+    }
+    for dx in 0..2 {
+        let Some(tile) = world.get(x + dx, top + 2) else {
+            return false;
+        };
+        if !tile.active {
+            return false;
+        }
+        let tile_type = tile.tile_type as usize;
+        if !tile_traits::SOLID.get(tile_type).copied().unwrap_or(false) {
+            return false;
+        }
+    }
+    true
 }
 
 /// `Collision.TileCollision` for full solid tiles with no slopes or half
@@ -625,6 +756,29 @@ mod tests {
             for y in 0..height {
                 let active = solid.contains(&(x, y));
                 bytes.extend_from_slice(&1u16.to_le_bytes());
+                bytes.extend_from_slice(&0u16.to_le_bytes());
+                bytes.push(0);
+                bytes.push(u8::from(active));
+            }
+        }
+        TileGrid::from_trtl(&bytes).expect("valid test grid")
+    }
+
+    /// Builds a grid whose active tiles can have distinct types.
+    fn grid_with(width: i32, height: i32, tiles: &[(i32, i32, u16)]) -> TileGrid {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"TRTL");
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&width.to_le_bytes());
+        bytes.extend_from_slice(&height.to_le_bytes());
+        for x in 0..width {
+            for y in 0..height {
+                let tile_type = tiles
+                    .iter()
+                    .find(|&&(tx, ty, _)| tx == x && ty == y)
+                    .map_or(0, |&(_, _, tile_type)| tile_type);
+                let active = tiles.iter().any(|&(tx, ty, _)| tx == x && ty == y);
+                bytes.extend_from_slice(&tile_type.to_le_bytes());
                 bytes.extend_from_slice(&0u16.to_le_bytes());
                 bytes.push(0);
                 bytes.push(u8::from(active));
@@ -996,6 +1150,143 @@ mod tests {
     fn ball_of_fire_despawns_when_lifetime_ends() {
         let world = grid(100, 100, &[]);
         let mut body = ProjectileBody::ball_of_fire(Vec2::new(100.0, 100.0), Vec2::ZERO);
+        body.time_left = 1;
+        body.step(&world);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.active);
+    }
+
+    #[test]
+    fn tombstone_uses_oracle_defaults() {
+        let body = ProjectileBody::tombstone(Vec2::ZERO, Vec2::ZERO, 0);
+        assert_eq!(body.width, 24);
+        assert_eq!(body.height, 24);
+        assert_eq!(body.time_left, 3600);
+        assert_eq!(body.ai_style, 17);
+        assert!(body.tile_collide);
+        assert!(body.active);
+        assert_eq!(body.owner, 0);
+    }
+
+    #[test]
+    fn tombstone_adds_gravity() {
+        let world = grid(100, 100, &[]);
+        let mut body =
+            ProjectileBody::tombstone(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0), 255);
+        body.step(&world);
+        assert_eq!(body.velocity, Vec2::new(4.0, -1.8));
+        assert_eq!(body.position, Vec2::new(104.0, 98.2));
+        assert_eq!(body.time_left, 3599);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn tombstone_damps_x_when_level() {
+        let world = grid(100, 100, &[]);
+        let mut body =
+            ProjectileBody::tombstone(Vec2::new(100.0, 100.0), Vec2::new(10.0, 0.0), 255);
+        body.step(&world);
+        assert!((body.velocity.x - 9.8).abs() < 1e-6);
+        assert!((body.velocity.y - 0.2).abs() < 1e-6);
+        assert!((body.position.x - 109.8).abs() < 1e-5);
+        assert!((body.position.y - 100.2).abs() < 1e-5);
+    }
+
+    #[test]
+    fn tombstone_bounces_off_floor_with_0_7_scale() {
+        let world = grid(4, 100, &[(0, 20), (1, 20), (2, 20), (3, 20)]);
+        // Bottom is at 314, floor top at 320; the 10.2 px step resolves to 6.
+        let mut body = ProjectileBody::tombstone(Vec2::new(10.0, 290.0), Vec2::new(4.0, 10.0), 255);
+        body.step(&world);
+        assert!((body.velocity.x - 4.0).abs() < 1e-6);
+        assert!((body.velocity.y + 7.14).abs() < 1e-5);
+        assert!((body.position.x - 14.0).abs() < 1e-5);
+        assert!((body.position.y - 282.86).abs() < 1e-4);
+        assert!(body.active);
+    }
+
+    /// The tombstone's 2x2 target sits in rows `y - 1`/`y`; the solid anchor
+    /// row `y + 1` must exist.
+    fn tombstone_landing_grid() -> TileGrid {
+        grid_with(
+            20,
+            50,
+            &[
+                (10, 10, 187),
+                (11, 10, 187),
+                (10, 11, 187),
+                (11, 11, 187),
+                (10, 12, 2),
+                (11, 12, 2),
+            ],
+        )
+    }
+
+    #[test]
+    fn tombstone_places_and_dies_on_valid_ground() {
+        let world = tombstone_landing_grid();
+        let mut body = ProjectileBody::tombstone(Vec2::new(150.0, 160.0), Vec2::new(0.0, 0.0), 0);
+        body.step(&world);
+        assert!(!body.active);
+        // `Kill_Inner` zeroes the lifetime.
+        assert_eq!(body.time_left, 0);
+    }
+
+    #[test]
+    fn tombstone_ownerless_does_not_place() {
+        let world = tombstone_landing_grid();
+        let mut body = ProjectileBody::tombstone(Vec2::new(150.0, 160.0), Vec2::new(0.0, 0.0), 255);
+        body.step(&world);
+        assert!(body.active);
+        assert_eq!(body.time_left, 3599);
+    }
+
+    #[test]
+    fn tombstone_cannot_place_without_solid_anchor() {
+        // Same replaceable 2x2 target, but row 12 is empty.
+        let world = grid_with(
+            20,
+            50,
+            &[(10, 10, 187), (11, 10, 187), (10, 11, 187), (11, 11, 187)],
+        );
+        let mut body = ProjectileBody::tombstone(Vec2::new(150.0, 160.0), Vec2::new(0.0, 0.0), 0);
+        body.step(&world);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn tombstone_cannot_place_on_unbreakable_tile() {
+        // Tile type 1 is solid and not in `BreakableWhenPlacing`.
+        let world = grid_with(
+            20,
+            50,
+            &[
+                (10, 10, 1),
+                (11, 10, 1),
+                (10, 11, 1),
+                (11, 11, 1),
+                (10, 12, 2),
+                (11, 12, 2),
+            ],
+        );
+        let mut body = ProjectileBody::tombstone(Vec2::new(150.0, 160.0), Vec2::new(0.0, 0.0), 0);
+        body.step(&world);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn tombstone_despawns_at_world_edge() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::tombstone(Vec2::new(0.0, 100.0), Vec2::ZERO, 255);
+        body.step(&world);
+        assert!(!body.active);
+        assert_eq!(body.time_left, 3600);
+    }
+
+    #[test]
+    fn tombstone_despawns_when_lifetime_ends() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::tombstone(Vec2::new(100.0, 100.0), Vec2::ZERO, 255);
         body.time_left = 1;
         body.step(&world);
         assert_eq!(body.time_left, 0);
