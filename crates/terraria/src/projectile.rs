@@ -424,6 +424,7 @@ impl ProjectileBody {
             rng: None,
             owner_center: Vec2::ZERO,
             owner: 255,
+            control_use_item: false,
         }
     }
 
