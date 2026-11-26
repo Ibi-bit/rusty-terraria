@@ -29,6 +29,9 @@ jobs:
       - name: Check shell syntax
         shell: bash
         run: bash -n scripts/*.sh
+      - name: Check Python helper syntax
+        shell: bash
+        run: python3 -m py_compile scripts/task_pack.py scripts/gen-ids.py scripts/gen-entity-tables.py
       - name: Check Steam discovery
         shell: bash
         run: bash scripts/test-lib.sh
