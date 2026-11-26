@@ -24,6 +24,8 @@ rm -f "$dumps"/tick-*.bin
 	args=(-nogns -oracle -ticks "$ticks")
 	if [ "$input" = "--npc" ]; then
 		args+=(-npc)
+	elif [ "$input" = "--projectile" ]; then
+		args+=(-projectile)
 	elif [ -n "$input" ]; then
 		case "$input" in
 		/*) args+=(-player -input "$input") ;;

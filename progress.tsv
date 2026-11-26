@@ -2,7 +2,7 @@
 1	1	Acquire source
 6	6	Determinism harness
 1	1	Dump format frozen
-3	8	Recordings
+4	8	Recordings
 1	1	UnifiedRandom
 1	1	ID tables
 1	7	Rust port
