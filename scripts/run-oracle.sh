@@ -26,6 +26,8 @@ rm -f "$dumps"/tick-*.bin
 		args+=(-npc)
 	elif [ "$input" = "--projectile" ]; then
 		args+=(-projectile)
+	elif [ "$input" = "--projground" ]; then
+		args+=(-projground)
 	elif [ -n "$input" ]; then
 		case "$input" in
 		/*) args+=(-player -input "$input") ;;
