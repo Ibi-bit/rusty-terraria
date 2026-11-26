@@ -599,6 +599,12 @@ impl Npc {
 		Self::from_stats(npc::DD2_BETSY, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.DungeonGuardian` (`type 68`, `aiStyle 11`).
+	#[must_use]
+	pub fn dungeon_guardian(position: Vec2) -> Self {
+		Self::from_stats(npc::DUNGEON_GUARDIAN, position)
+	}
+
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
 	fn from_stats(npc_type: i16, position: Vec2) -> Self {
 		let stats = crate::data::npc(npc_type as u16).expect("ported NPC stats exist");
@@ -1360,6 +1366,7 @@ impl Npc {
 			8 => self.ai_008_fire_imp(world),
 			9 => self.ai_009_burning_sphere(world),
 			10 => self.ai_010_cursed_skull(world),
+			11 => self.ai_011_dungeon_guardian(world),
 			12 => self.ai_012_skeletron_hand(world),
 			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
@@ -3518,6 +3525,61 @@ impl Npc {
 			self.velocity.y += num146;
 		} else if self.velocity.y > num151 {
 			self.velocity.y -= num146;
+		}
+	}
+
+	/// The inline `aiStyle == 11` block of `NPC.AI`, restricted to the Dungeon
+	/// Guardian (`type 68`).
+	///
+	/// For type 68 the block forces `ai[1]` to 2 before the state machine, or
+	/// to 3 when the player is dead/out of range, so only the chase and
+	/// despawn states are reachable.
+	///
+	/// shortcut: the `ai[1]` 0/1 states (and the expert projectile volley they
+	/// gate), the type-36 child spawns, `reflectsProjectiles`,
+	/// `damage`/`defense`, the expert defense bonus and `EncourageDespawn` are
+	/// not modelled; type 68 cannot reach them.
+	fn ai_011_dungeon_guardian(&mut self, world: &World) {
+		if self.ai[0] == 0.0 && world.net_mode != 1 {
+			self.target_closest(world);
+			self.ai[0] = 1.0;
+		}
+		if self.local_ai[0] == 0.0 {
+			self.local_ai[0] = 1.0;
+		}
+		if world.player_dead
+			|| (self.position.x - world.player_position.x).abs() > 2000.0
+			|| (self.position.y - world.player_position.y).abs() > 2000.0
+		{
+			self.target_closest(world);
+			if world.player_dead
+				|| (self.position.x - world.player_position.x).abs() > 2000.0
+				|| (self.position.y - world.player_position.y).abs() > 2000.0
+			{
+				self.ai[1] = 3.0;
+			}
+		}
+		if self.ai[1] != 3.0 && self.ai[1] != 2.0 {
+			self.ai[1] = 2.0;
+		}
+		if self.ai[1] == 2.0 {
+			self.rotation += self.direction as f32 * 0.3;
+			let center = self.center();
+			let num201 = world.player_position.x + (world.player_width / 2) as f32 - center.x;
+			let num202 = world.player_position.y + (world.player_height / 2) as f32 - center.y;
+			let mut num203 = (f64::from(num201 * num201 + num202 * num202)).sqrt() as f32;
+			if num203 <= 0.0 {
+				num203 = 1.0;
+			}
+			num203 = 8.0 / num203;
+			self.velocity.x = num201 * num203;
+			self.velocity.y = num202 * num203;
+		} else if self.ai[1] == 3.0 {
+			self.velocity.y += 0.1;
+			if self.velocity.y < 0.0 {
+				self.velocity.y *= 0.95;
+			}
+			self.velocity.x *= 0.95;
 		}
 	}
 
