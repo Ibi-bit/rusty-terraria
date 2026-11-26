@@ -15,8 +15,8 @@
 //! Unicorn (`NPC type 86`, `aiStyle 26`), Snowman Gangsta (`NPC type 143`,
 //! `aiStyle 38`), King Slime (`NPC type 50`, `aiStyle 15`), Giant Tortoise
 //! (`NPC type 153`, `aiStyle 39`), Dungeon Spirit (`NPC type 288`, `aiStyle 56`),
-//! Martian Probe (`NPC type 399`, `aiStyle 80`) and Lost Girl (`NPC type 195`,
-//! `aiStyle 42`) AIs.
+//! Martian Probe (`NPC type 399`, `aiStyle 80`), Lost Girl (`NPC type 195`,
+//! `aiStyle 42`) and Flying Fish (`NPC type 224`, `aiStyle 44`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -640,6 +640,15 @@ impl Npc {
 		Self::from_stats(npc::SNOWMAN_GANGSTA, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.FlyingFish` (`type 224`, `aiStyle 44`).
+	#[must_use]
+	pub fn flying_fish(position: Vec2) -> Self {
+		let mut npc = Self::from_stats(npc::FLYING_FISH, position);
+		// `SetDefaults` sets `value = 300f`; no ported AI reads it.
+		npc.value = 300.0;
+		npc
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -772,6 +781,7 @@ impl Npc {
 			25 => self.ai_025_mimic(world),
 			26 => self.ai_026_unicorn(world),
 			38 => self.ai_038_snowman_gangsta(world),
+			44 => self.ai_044_flying_fish(world),
 			56 => self.ai_056_dungeon_spirit(world),
 			80 => self.ai_080_martian_probe(world),
 			_ => {}
@@ -4014,6 +4024,126 @@ impl Npc {
 				// `Main.StartInvasion(4)` has no modelled state.
 				self.active = false;
 			}
+		}
+	}
+
+	/// The inline `aiStyle == 44` block of `NPC.AI`, restricted to Flying Fish
+	/// (`NPCID.FlyingFish`, `type 224`) on dry land.
+	///
+	/// The fish ignores gravity, turns around when a previous-tick collision
+	/// reversed its velocity, and homes on the player when it has a clear
+	/// `Collision.CanHit` line. `ai[0]` counts down a 90-tick target lock when
+	/// the player is out of sight, which also drops the steering cap to 80%.
+	///
+	/// shortcut: the type-509/581/587 variants (`alpha`, dust, custom target
+	/// heights), `Main.player[target].wet`, the fish's own `wet` uplift and
+	/// `netOffset` are not ported. The recorded fish flies over dry land and
+	/// never reaches them.
+	fn ai_044_flying_fish(&mut self, world: &mut World) {
+		self.no_gravity = true;
+
+		if self.collide_x {
+			if self.old_velocity.x > 0.0 {
+				self.direction = -1;
+			} else {
+				self.direction = 1;
+			}
+			self.velocity.x = self.direction as f32;
+		}
+		if self.collide_y {
+			if self.old_velocity.y > 0.0 {
+				self.direction_y = -1;
+			} else {
+				self.direction_y = 1;
+			}
+			self.velocity.y = self.direction_y as f32;
+		}
+
+		// `target == 255 || Main.player[target].dead || Collision.CanHit(...)`.
+		if self.target == 255
+			|| world.player_dead
+			|| can_hit(
+				&world.tiles,
+				self.center(),
+				1,
+				1,
+				player_center(world),
+				1,
+				1,
+			)
+		{
+			self.ai[0] = 90.0;
+			self.target_closest(world);
+		} else if self.ai[0] > 0.0 {
+			self.ai[0] -= 1.0;
+			self.target_closest(world);
+		}
+
+		let mut num710 = 0.05f32;
+		let num711 = 0.01f32;
+		let mut num712 = 3.0f32;
+		let num713 = 1.0f32;
+		let num714 = 30.0f32;
+		let num715 = 100.0f32;
+		let num716 = (self.position.x + (self.width / 2) as f32
+			- (world.player_position.x + (world.player_width / 2) as f32))
+			.abs();
+		let mut num717 = world.player_position.y - (self.height / 2) as f32;
+
+		if self.ai[0] <= 0.0 {
+			num712 *= 0.8;
+			num710 *= 0.7;
+			num717 = self.center().y + (self.direction_y * 1000) as f32;
+			if self.velocity.x < 0.0 {
+				self.direction = -1;
+			} else if self.velocity.x > 0.0 || self.direction == 0 {
+				self.direction = 1;
+			}
+		}
+
+		if num716 > num714 {
+			if self.direction == -1 && self.velocity.x > -num712 {
+				self.velocity.x -= num710;
+				if self.velocity.x > num712 {
+					self.velocity.x -= num710;
+				} else if self.velocity.x > 0.0 {
+					self.velocity.x -= num710 / 2.0;
+				}
+				if self.velocity.x < -num712 {
+					self.velocity.x = -num712;
+				}
+			} else if self.direction == 1 && self.velocity.x < num712 {
+				self.velocity.x += num710;
+				if self.velocity.x < -num712 {
+					self.velocity.x += num710;
+				} else if self.velocity.x < 0.0 {
+					self.velocity.x += num710 / 2.0;
+				}
+				if self.velocity.x > num712 {
+					self.velocity.x = num712;
+				}
+			}
+		}
+
+		if num716 > num715 {
+			num717 -= num715 / 2.0;
+		}
+		if self.position.y < num717 {
+			self.velocity.y += num711;
+			if self.velocity.y < 0.0 {
+				self.velocity.y += num711;
+			}
+		} else {
+			self.velocity.y -= num711;
+			if self.velocity.y > 0.0 {
+				self.velocity.y -= num711;
+			}
+		}
+		if self.velocity.y < -num713 {
+			self.velocity.y = -num713;
+		}
+		if self.velocity.y > num713 {
+			self.velocity.y = num713;
 		}
 	}
 
