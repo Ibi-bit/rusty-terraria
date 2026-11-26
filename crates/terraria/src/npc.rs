@@ -14,7 +14,8 @@
 //! of the town-NPC AI shared by the Merchant (`NPC type 17`, `aiStyle 7`),
 //! Guide (`NPC type 22`, `aiStyle 7`), Old Man (`NPC type 37`, `aiStyle 7`),
 //! Unicorn (`NPC type 86`, `aiStyle 26`), Snowman Gangsta (`NPC type 143`,
-//! `aiStyle 38`), King Slime (`NPC type 50`, `aiStyle 15`), Giant Tortoise
+//! `aiStyle 38`), King Slime (`NPC type 50`, `aiStyle 15`), Queen Bee (`NPC
+//! type 222`, `aiStyle 43`), Giant Tortoise
 //! (`NPC type 153`, `aiStyle 39`), Dungeon Spirit (`NPC type 288`, `aiStyle 56`),
 //! Martian Probe (`NPC type 399`, `aiStyle 80`), Lost Girl (`NPC type 195`,
 //! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Granite Flyer
@@ -90,6 +91,9 @@ pub struct World {
 	pub player_zone_corrupt: bool,
 	/// `Main.player[target].ZoneCrimson`.
 	pub player_zone_crimson: bool,
+	/// `Main.player[target].ZoneJungle`; the Queen Bee adds a flee weight
+	/// outside it.
+	pub player_zone_jungle: bool,
 	/// Slot currently being updated, i.e. `whoAmI` inside `AI_006_Worms`.
 	current_npc: i32,
 	/// `Tile.halfBrick()` coordinates. The TRTL fixture does not carry the
@@ -124,6 +128,7 @@ impl World {
 			rng: UnifiedRandom::new(0),
 			player_zone_corrupt: false,
 			player_zone_crimson: false,
+			player_zone_jungle: false,
 			current_npc: 0,
 			half_bricks: HashSet::new(),
 			spawned_projectiles: Vec::new(),
@@ -227,6 +232,8 @@ pub struct Npc {
 	home_tile_y: i32,
 	/// `NPC.immune[255]`: ticks of immunity after another NPC hurt this one.
 	npc_hit_immune: i32,
+	/// `NPC.friendlyRegen`; town NPCs heal one life per 180 accumulated.
+	friendly_regen: i32,
 }
 
 /// One projectile spawned by NPC AI this tick. The record carries everything
@@ -275,6 +282,7 @@ impl Npc {
 			home_tile_x: -1,
 			home_tile_y: -1,
 			npc_hit_immune: 0,
+			friendly_regen: 0,
 		}
 	}
 
@@ -310,6 +318,7 @@ impl Npc {
 			home_tile_x: -1,
 			home_tile_y: -1,
 			npc_hit_immune: 0,
+			friendly_regen: 0,
 		}
 	}
 
@@ -345,6 +354,7 @@ impl Npc {
 			home_tile_x: -1,
 			home_tile_y: -1,
 			npc_hit_immune: 0,
+			friendly_regen: 0,
 		}
 	}
 
@@ -409,6 +419,7 @@ impl Npc {
 			home_tile_x: -1,
 			home_tile_y: -1,
 			npc_hit_immune: 0,
+			friendly_regen: 0,
 		}
 	}
 
@@ -475,6 +486,7 @@ impl Npc {
 			home_tile_x: -1,
 			home_tile_y: -1,
 			npc_hit_immune: 0,
+			friendly_regen: 0,
 		}
 	}
 
@@ -483,6 +495,13 @@ impl Npc {
 	#[must_use]
 	pub fn reserved_slot() -> Self {
 		Self::slot_placeholder(true)
+	}
+
+	/// An inactive inert `Main.npc` slot, used to keep a later NPC at its
+	/// recorded index.
+	#[must_use]
+	pub fn inactive_slot() -> Self {
+		Self::slot_placeholder(false)
 	}
 
 	/// An inert `Main.npc` slot. The active form masks the slot while its NPC
@@ -519,6 +538,7 @@ impl Npc {
 			home_tile_x: -1,
 			home_tile_y: -1,
 			npc_hit_immune: 0,
+			friendly_regen: 0,
 		}
 	}
 
@@ -554,6 +574,7 @@ impl Npc {
 			home_tile_x: -1,
 			home_tile_y: -1,
 			npc_hit_immune: 0,
+			friendly_regen: 0,
 		}
 	}
 
@@ -612,6 +633,7 @@ impl Npc {
 			home_tile_x: -1,
 			home_tile_y: -1,
 			npc_hit_immune: 0,
+			friendly_regen: 0,
 		}
 	}
 
@@ -680,6 +702,15 @@ impl Npc {
 		let mut npc = Self::from_stats(npc::KING_SLIME, position);
 		// `SetDefaults` sets `value = 10000f`; no ported AI reads it.
 		npc.value = 10000.0;
+		npc
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.QueenBee` (`type 222`, `aiStyle 43`).
+	#[must_use]
+	pub fn queen_bee(position: Vec2) -> Self {
+		let mut npc = Self::from_stats(npc::QUEEN_BEE, position);
+		// `SetDefaults` sets `value = 50000f`; no ported AI reads it.
+		npc.value = 50000.0;
 		npc
 	}
 
@@ -886,6 +917,7 @@ impl Npc {
 			home_tile_x: -1,
 			home_tile_y: -1,
 			npc_hit_immune: 0,
+			friendly_regen: 0,
 		}
 	}
 
@@ -925,6 +957,7 @@ impl Npc {
 			40 => self.ai_040_wall_creeper(world),
 			41 => self.ai_041_herpling(world),
 			42 => self.ai_042_lost_girl(world),
+			43 => self.ai_043_queen_bee(world),
 			17 => self.ai_017_vulture(world),
 			18 => self.ai_018_jellyfish(world),
 			19 => self.ai_019_antlion(world),
@@ -959,9 +992,11 @@ impl Npc {
 			self.velocity.x = 0.0;
 		}
 
-		// `UpdateNPC`: hostiles overlapping a friendly NPC hurt it. The Old Man
-		// (type 37) is explicitly excluded in C#.
+		// `UpdateNPC`: town NPCs regenerate, then hostiles overlapping a
+		// friendly NPC hurt it. The Old Man (type 37) is explicitly excluded
+		// from both.
 		if world.net_mode != 1 && self.npc_type != npc::OLD_MAN && self.friendly() {
+			self.check_life_regen();
 			self.get_hurt_by_other_npcs(world);
 		}
 
@@ -5705,6 +5740,22 @@ impl Npc {
 		}
 	}
 
+	/// `NPC.CheckLifeRegen`: town NPCs heal one life per 180 accumulated;
+	/// the Guide adds 5 to its 1-per-tick base. `dryadWard` is not modelled.
+	fn check_life_regen(&mut self) {
+		if self.life < self.life_max {
+			let mut num = 1;
+			if self.npc_type == npc::GUIDE {
+				num += 5;
+			}
+			self.friendly_regen += num;
+			if self.friendly_regen > 180 {
+				self.friendly_regen = 0;
+				self.life += 1;
+			}
+		}
+	}
+
 	/// `GetHurtByOtherNPCs(NPCID.Sets.AllNPCs)` plus `BeHurtByOtherNPC` for the
 	/// first overlapping hostile.
 	///
@@ -5806,6 +5857,535 @@ impl Npc {
 		}
 	}
 
+	/// `aiStyle == 43` for `NPCID.QueenBee` (`type 222`).
+	///
+	/// The queen has `noGravity` and `noTileCollide`, so the shared update tail
+	/// moves her straight along the velocity this AI sets.
+	///
+	/// shortcut: the expert-mode defense bonus, `timeLeft` despawn floor,
+	/// `EncourageDespawn`, net flags, dust/sound and the `getGoodWorld`
+	/// transform inside `NewNPC` are not modelled; none is observable in the
+	/// recorded run. Spawned bees are placed through [`World::spawn_npc`] with
+	/// the vanilla seed velocity, but their own AI is outside this module.
+	fn ai_043_queen_bee(&mut self, world: &mut World) {
+		if self.target < 0 || self.target == 255 || world.player_dead {
+			self.target_closest(world);
+		}
+		let dead = world.player_dead;
+
+		let mut num658 = 0.0f32;
+		if ((self.position.y / 16.0) as f64) < world.world_surface {
+			num658 += 1.0;
+		}
+		if !world.player_zone_jungle {
+			num658 += 1.0;
+		}
+		if world.get_good_world {
+			num658 += 0.5;
+		}
+
+		let player_center = player_center(world);
+		let num659 = vector_length(Vec2::new(
+			self.center().x - player_center.x,
+			self.center().y - player_center.y,
+		));
+
+		if self.ai[0] != 5.0 && num659 > 3000.0 {
+			self.ai[0] = 4.0;
+		}
+		if dead {
+			self.ai[0] = 5.0;
+		}
+
+		if self.ai[0] == 5.0 {
+			self.velocity.y *= 0.98;
+			self.direction = if self.velocity.x < 0.0 { -1 } else { 1 };
+			self.sprite_direction = self.direction;
+			if self.position.x < (world.tiles.width * 8) as f32 {
+				if self.velocity.x > 0.0 {
+					self.velocity.x *= 0.98;
+				}
+				self.velocity.x -= 0.08;
+			} else {
+				if self.velocity.x < 0.0 {
+					self.velocity.x *= 0.98;
+				}
+				self.velocity.x += 0.08;
+			}
+		} else if self.ai[0] == -1.0 {
+			if world.net_mode == 1 {
+				return;
+			}
+			let num660 = self.ai[1];
+			let mut num661;
+			loop {
+				num661 = world.rng.next_below(3);
+				if num661 == 1 {
+					num661 = 2;
+				} else if num661 == 2 {
+					num661 = 3;
+				}
+				if num661 as f32 != num660 {
+					break;
+				}
+			}
+			self.ai[0] = num661 as f32;
+			self.ai[1] = 0.0;
+			self.ai[2] = 0.0;
+		} else if self.ai[0] == 0.0 {
+			let mut num662 = 2i32;
+			if world.expert_mode {
+				if self.life < self.life_max / 2 {
+					num662 += 1;
+				}
+				if self.life < self.life_max / 3 {
+					num662 += 1;
+				}
+				if self.life < self.life_max / 5 {
+					num662 += 1;
+				}
+			}
+			num662 += (1.0f32 * num658) as i32;
+			if self.ai[1] > (2 * num662) as f32 && self.ai[1] % 2.0 == 0.0 {
+				self.ai[0] = -1.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				return;
+			}
+			if self.ai[1] % 2.0 == 0.0 {
+				self.target_closest(world);
+				let mut num663 = 20.0f32;
+				num663 += 20.0 * num658;
+				let center = self.center();
+				if (center.y - player_center.y).abs() < num663 {
+					self.local_ai[0] = 1.0;
+					self.ai[1] += 1.0;
+					self.ai[2] = 0.0;
+					let mut num664 = 12.0f32;
+					if world.expert_mode {
+						num664 = 16.0;
+						if f64::from(self.life) < f64::from(self.life_max) * 0.75 {
+							num664 += 2.0;
+						}
+						if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+							num664 += 2.0;
+						}
+						if f64::from(self.life) < f64::from(self.life_max) * 0.25 {
+							num664 += 2.0;
+						}
+						if f64::from(self.life) < f64::from(self.life_max) * 0.1 {
+							num664 += 2.0;
+						}
+					}
+					num664 += 7.0 * num658;
+					let vector75 = center;
+					let num665 = world.player_position.x
+						+ (world.player_width / 2) as f32
+						- vector75.x;
+					let num666 = world.player_position.y
+						+ (world.player_height / 2) as f32
+						- vector75.y;
+					let mut num667 = vector_length(Vec2::new(num665, num666));
+					num667 = num664 / num667;
+					self.velocity.x = num665 * num667;
+					self.velocity.y = num666 * num667;
+					self.sprite_direction = self.direction;
+					return;
+				}
+				self.local_ai[0] = 0.0;
+				let mut num668 = 12.0f32;
+				let mut num669 = 0.15f32;
+				if world.expert_mode {
+					if f64::from(self.life) < f64::from(self.life_max) * 0.75 {
+						num668 += 1.0;
+						num669 += 0.05;
+					}
+					if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+						num668 += 1.0;
+						num669 += 0.05;
+					}
+					if f64::from(self.life) < f64::from(self.life_max) * 0.25 {
+						num668 += 2.0;
+						num669 += 0.05;
+					}
+					if f64::from(self.life) < f64::from(self.life_max) * 0.1 {
+						num668 += 2.0;
+						num669 += 0.1;
+					}
+				}
+				num668 += 3.0 * num658;
+				num669 += 0.5 * num658;
+				if center.y < player_center.y {
+					self.velocity.y += num669;
+				} else {
+					self.velocity.y -= num669;
+				}
+				if self.velocity.y < -num668 {
+					self.velocity.y = -num668;
+				}
+				if self.velocity.y > num668 {
+					self.velocity.y = num668;
+				}
+				let dx = (center.x - player_center.x).abs();
+				if dx > 600.0 {
+					self.velocity.x += 0.15 * self.direction as f32;
+				} else if dx < 300.0 {
+					self.velocity.x -= 0.15 * self.direction as f32;
+				} else {
+					self.velocity.x *= 0.8;
+				}
+				if self.velocity.x < -16.0 {
+					self.velocity.x = -16.0;
+				}
+				if self.velocity.x > 16.0 {
+					self.velocity.x = 16.0;
+				}
+				self.sprite_direction = self.direction;
+				return;
+			}
+
+			self.direction = if self.velocity.x < 0.0 { -1 } else { 1 };
+			self.sprite_direction = self.direction;
+			let mut num670 = 600i32;
+			if world.expert_mode {
+				if f64::from(self.life) < f64::from(self.life_max) * 0.1 {
+					num670 = 300;
+				} else if f64::from(self.life) < f64::from(self.life_max) * 0.25 {
+					num670 = 450;
+				} else if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+					num670 = 500;
+				} else if f64::from(self.life) < f64::from(self.life_max) * 0.75 {
+					num670 = 550;
+				}
+			}
+			let mut num671 = 1i32;
+			if self.center().x < player_center.x {
+				num671 = -1;
+			}
+			num670 -= (100.0f32 * num658) as i32;
+			let mut flag51 = false;
+			if self.direction == num671
+				&& (self.center().x - player_center.x).abs() > num670 as f32
+			{
+				self.ai[2] = 1.0;
+				flag51 = true;
+			}
+			if (self.center().y - player_center.y).abs() > num670 as f32 * 1.5 {
+				self.ai[2] = 1.0;
+				flag51 = true;
+			}
+			if num658 > 0.0 && flag51 {
+				self.velocity.x *= 0.5;
+				self.velocity.y *= 0.5;
+			}
+			if self.ai[2] == 1.0 {
+				self.target_closest(world);
+				self.sprite_direction = self.direction;
+				self.local_ai[0] = 0.0;
+				self.velocity.x *= 0.9;
+				self.velocity.y *= 0.9;
+				let mut num672 = 0.1f32;
+				if world.expert_mode {
+					if self.life < self.life_max / 2 {
+						self.velocity.x *= 0.9;
+						self.velocity.y *= 0.9;
+						num672 += 0.05;
+					}
+					if self.life < self.life_max / 3 {
+						self.velocity.x *= 0.9;
+						self.velocity.y *= 0.9;
+						num672 += 0.05;
+					}
+					if self.life < self.life_max / 5 {
+						self.velocity.x *= 0.9;
+						self.velocity.y *= 0.9;
+						num672 += 0.05;
+					}
+				}
+				if num658 > 0.0 {
+					self.velocity.x *= 0.7;
+					self.velocity.y *= 0.7;
+				}
+				if self.velocity.x.abs() + self.velocity.y.abs() < num672 {
+					self.ai[2] = 0.0;
+					self.ai[1] += 1.0;
+				}
+			} else {
+				self.local_ai[0] = 1.0;
+			}
+		} else if self.ai[0] == 2.0 {
+			self.target_closest(world);
+			self.sprite_direction = self.direction;
+			let mut num674 = 0.07f32;
+			if world.expert_mode {
+				num674 = 0.1;
+			}
+			let vector76 = self.center();
+			let num675 = world.player_position.x
+				+ (world.player_width / 2) as f32
+				- vector76.x;
+			let num676 = world.player_position.y
+				+ (world.player_height / 2) as f32
+				- 200.0
+				- vector76.y;
+			let num677 = vector_length(Vec2::new(num675, num676));
+			if num677 < 200.0 {
+				self.ai[0] = 1.0;
+				self.ai[1] = 0.0;
+				return;
+			}
+			steer_axis(
+				&mut self.velocity.x,
+				num675,
+				num674,
+			);
+			steer_axis(
+				&mut self.velocity.y,
+				num676,
+				num674,
+			);
+		} else if self.ai[0] == 1.0 {
+			self.local_ai[0] = 0.0;
+			self.target_closest(world);
+			let vector77 = Vec2::new(
+				self.position.x
+					+ (self.width / 2) as f32
+					+ (world.rng.next_below(20) * self.direction) as f32,
+				self.position.y + self.height as f32 * 0.8,
+			);
+			let vector78 = self.center();
+			let mut num678 = world.player_position.x
+				+ (world.player_width / 2) as f32
+				- vector78.x;
+			let mut num679 = world.player_position.y
+				+ (world.player_height / 2) as f32
+				- vector78.y;
+			let num680 = vector_length(Vec2::new(num678, num679));
+			self.ai[1] += 1.0;
+			if world.expert_mode {
+				let mut num681 = 0i32;
+				if !world.player_dead && num659 < 1000.0 {
+					num681 += 1;
+				}
+				self.ai[1] += (num681 / 2) as f32;
+				if f64::from(self.life) < f64::from(self.life_max) * 0.75 {
+					self.ai[1] += 0.25;
+				}
+				if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+					self.ai[1] += 0.25;
+				}
+				if f64::from(self.life) < f64::from(self.life_max) * 0.25 {
+					self.ai[1] += 0.25;
+				}
+				if f64::from(self.life) < f64::from(self.life_max) * 0.1 {
+					self.ai[1] += 0.25;
+				}
+			}
+			let mut flag52 = false;
+			let num683 = (40.0f32 - 18.0 * num658) as i32;
+			if self.ai[1] > num683 as f32 {
+				self.ai[1] = 0.0;
+				self.ai[2] += 1.0;
+				flag52 = true;
+			}
+			if flag52
+				&& can_hit(
+					&world.tiles,
+					vector77,
+					1,
+					1,
+					world.player_position,
+					world.player_width,
+					world.player_height,
+				)
+			{
+				if world.net_mode != 1 {
+					let bee_type = world.rng.next_range(210, 212) as i16;
+					let index = world.spawn_npc(
+						0,
+						bee_type,
+						vector77.x as i32,
+						vector77.y as i32,
+					);
+					if (index as usize) < world.npcs.len() {
+						let velocity = normalize(Vec2::new(
+							player_center.x - self.center().x,
+							player_center.y - self.center().y,
+						));
+						let bee = &mut world.npcs[index as usize];
+						bee.velocity = Vec2::new(velocity.x * 5.0, velocity.y * 5.0);
+						bee.local_ai[0] = 60.0;
+					}
+				}
+			}
+			let can_hit_player = can_hit(
+				&world.tiles,
+				Vec2::new(vector77.x, vector77.y - 30.0),
+				1,
+				1,
+				world.player_position,
+				world.player_width,
+				world.player_height,
+			);
+			if num680 > 400.0 || !can_hit_player {
+				let num687 = 0.1f32;
+				num678 = world.player_position.x
+					+ (world.player_width / 2) as f32
+					- vector77.x;
+				num679 = world.player_position.y
+					+ (world.player_height / 2) as f32
+					- vector77.y;
+				steer_axis(&mut self.velocity.x, num678, num687);
+				steer_axis(&mut self.velocity.y, num679, num687);
+			} else {
+				self.velocity.x *= 0.9;
+				self.velocity.y *= 0.9;
+			}
+			self.sprite_direction = self.direction;
+			if self.ai[2] > 5.0 {
+				self.ai[0] = -1.0;
+				self.ai[1] = 1.0;
+			}
+		} else if self.ai[0] == 3.0 {
+			let mut num689 = 0.05f32;
+			if world.expert_mode {
+				num689 = 0.075;
+			}
+			num689 += 0.2 * num658;
+			let vector79 = Vec2::new(
+				self.position.x
+					+ (self.width / 2) as f32
+					+ (world.rng.next_below(20) * self.direction) as f32,
+				self.position.y + self.height as f32 * 0.8,
+			);
+			let mut vector80 = self.center();
+			let mut num690 = world.player_position.x
+				+ (world.player_width / 2) as f32
+				- vector80.x;
+			let mut num691 = world.player_position.y
+				+ (world.player_height / 2) as f32
+				- 300.0
+				- vector80.y;
+			let num692 = vector_length(Vec2::new(num690, num691));
+			self.ai[1] += 1.0;
+			let mut num693 = 40i32;
+			if world.expert_mode {
+				if f64::from(self.life) < f64::from(self.life_max) * 0.1 {
+					num693 = 15;
+				} else if self.life < self.life_max / 3 {
+					num693 = 25;
+				} else {
+					num693 = if self.life >= self.life_max / 2 { 35 } else { 30 };
+				}
+			}
+			num693 -= (5.0f32 * num658) as i32;
+			if self.ai[1] % num693 as f32 == (num693 - 1) as f32
+				&& self.position.y + (self.height as f32) < world.player_position.y
+				&& can_hit(
+					&world.tiles,
+					vector79,
+					1,
+					1,
+					world.player_position,
+					world.player_width,
+					world.player_height,
+				)
+			{
+				if world.net_mode != 1 {
+					let mut num694 = 8.0f32;
+					if world.expert_mode {
+						num694 += 2.0;
+					}
+					if world.expert_mode
+						&& f64::from(self.life) < f64::from(self.life_max) * 0.1
+					{
+						num694 += 3.0;
+					}
+					num694 += 7.0 * num658;
+					let mut num695 = (80.0f32 - 39.0 * num658) as i32;
+					let mut num696 = (40.0f32 - 19.0 * num658) as i32;
+					if num695 < 1 {
+						num695 = 1;
+					}
+					if num696 < 1 {
+						num696 = 1;
+					}
+					let mut num697 = world.player_position.x
+						+ world.player_width as f32 * 0.5
+						- vector79.x
+						+ world.rng.next_range(-num695, num695 + 1) as f32;
+					let mut num698 = world.player_position.y
+						+ world.player_height as f32 * 0.5
+						- vector79.y
+						+ world.rng.next_range(-num696, num696 + 1) as f32;
+					let num699 = vector_length(Vec2::new(num697, num698));
+					let num699 = num694 / num699;
+					num697 *= num699;
+					num698 *= num699;
+					world.spawned_projectiles.push(SpawnedProjectile {
+						position: vector79,
+						velocity: Vec2::new(num697, num698),
+						projectile_type: 719,
+						damage: 11,
+						knock_back: 0.0,
+					});
+				}
+			}
+			let can_hit_player = can_hit(
+				&world.tiles,
+				Vec2::new(vector79.x, vector79.y - 30.0),
+				1,
+				1,
+				world.player_position,
+				world.player_width,
+				world.player_height,
+			);
+			if !can_hit_player {
+				num689 = 0.1;
+				if num658 > 0.0 {
+					num689 = 0.5;
+				}
+				vector80 = vector79;
+				num690 = world.player_position.x
+					+ (world.player_width / 2) as f32
+					- vector80.x;
+				num691 = world.player_position.y
+					+ (world.player_height / 2) as f32
+					- vector80.y;
+				steer_axis_double(&mut self.velocity.x, num690, num689);
+				steer_axis_double(&mut self.velocity.y, num691, num689);
+			} else if num692 > 100.0 {
+				self.target_closest(world);
+				self.sprite_direction = self.direction;
+				steer_axis_double(&mut self.velocity.x, num690, num689);
+				steer_axis_double(&mut self.velocity.y, num691, num689);
+			}
+			let num703 = 20.0f32 - 5.0 * num658;
+			if self.ai[1] > num693 as f32 * num703 {
+				self.ai[0] = -1.0;
+				self.ai[1] = 3.0;
+			}
+		} else if self.ai[0] == 4.0 {
+			self.local_ai[0] = 1.0;
+			let num704 = 14.0f32;
+			let num705 = 14.0f32;
+			let desired = normalize(Vec2::new(
+				player_center.x - self.center().x,
+				player_center.y - self.center().y,
+			));
+			self.velocity.x =
+				(self.velocity.x * num705 + desired.x * num704) / (num705 + 1.0);
+			self.velocity.y =
+				(self.velocity.y * num705 + desired.y * num704) / (num705 + 1.0);
+			self.direction = if self.velocity.x < 0.0 { -1 } else { 1 };
+			self.sprite_direction = self.direction;
+			if num659 < 2000.0 {
+				self.ai[0] = -1.0;
+				self.local_ai[0] = 0.0;
+			}
+		}
+	}
+
 	/// `NPC.Transform(newType)` with the default `ai0..ai3 = 0` and
 	/// `withReposition = true`.
 	///
@@ -5865,6 +6445,37 @@ fn vector_length(vector: Vec2) -> f32 {
 fn normalize(vector: Vec2) -> Vec2 {
 	let scale = 1.0 / vector_length(vector);
 	Vec2::new(vector.x * scale, vector.y * scale)
+}
+
+/// One axis of `NPC.SimpleFlyMovement`.
+fn steer_axis(value: &mut f32, desired: f32, step: f32) {
+	if *value < desired {
+		*value += step;
+		if *value < 0.0 && desired > 0.0 {
+			*value += step;
+		}
+	} else if *value > desired {
+		*value -= step;
+		if *value > 0.0 && desired < 0.0 {
+			*value -= step;
+		}
+	}
+}
+
+/// The double-step steering used by the Queen Bee's charge and volley
+/// phases: when the axis crosses zero it takes a second step of `2 * step`.
+fn steer_axis_double(value: &mut f32, desired: f32, step: f32) {
+	if *value < desired {
+		*value += step;
+		if *value < 0.0 && desired > 0.0 {
+			*value += step * 2.0;
+		}
+	} else if *value > desired {
+		*value -= step;
+		if *value > 0.0 && desired < 0.0 {
+			*value -= step * 2.0;
+		}
+	}
 }
 
 /// `Microsoft.Xna.Framework.Rectangle`.
@@ -9061,5 +9672,115 @@ mod tests {
 
 		assert_eq!((npc.ai[0], npc.ai[1]), (4.0, 1.0));
 		assert!((npc.velocity.x + 1.595).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn queen_bee_defaults() {
+		let npc = Npc::queen_bee(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::QUEEN_BEE);
+		assert_eq!(npc.ai_style, 43);
+		assert_eq!((npc.width, npc.height), (66, 66));
+		assert_eq!((npc.life, npc.life_max), (3400, 3400));
+		assert_eq!(npc.value, 50000.0);
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn queen_bee_dead_player_picks_flee_mode() {
+		let mut world = open_world();
+		world.player_dead = true;
+		let mut npc = Npc::queen_bee(Vec2::new(100.0, 100.0));
+		npc.velocity = Vec2::new(1.0, 2.0);
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 5.0);
+		assert!((npc.velocity.x - 0.9).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!(
+			(npc.velocity.y - 1.96).abs() < 1e-6,
+			"{}",
+			npc.velocity.y
+		);
+	}
+
+	#[test]
+	fn queen_bee_attack_selection_never_repeats_the_previous_phase() {
+		let mut world = open_world();
+		let mut npc = Npc::queen_bee(Vec2::new(100.0, 100.0));
+		npc.ai = [-1.0, 2.0, 0.0, 0.0];
+		npc.update(&mut world);
+
+		assert!(matches!(npc.ai[0], 0.0 | 3.0), "{}", npc.ai[0]);
+		assert_eq!((npc.ai[1], npc.ai[2]), (0.0, 0.0));
+	}
+
+	#[test]
+	fn queen_bee_charge_phase_exits_when_close() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(150.0, 130.0);
+		let mut npc = Npc::queen_bee(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 2.0;
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (1.0, 0.0));
+	}
+
+	#[test]
+	fn queen_bee_charge_phase_steers_toward_a_distant_player() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(1000.0, 500.0);
+		let mut npc = Npc::queen_bee(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 2.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 2.0);
+		assert!(npc.velocity.x > 0.0);
+		assert!(npc.velocity.y > 0.0);
+	}
+
+	#[test]
+	fn queen_bee_dash_home_phase_homes_and_stays_far_away() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(3000.0, 100.0);
+		let mut npc = Npc::queen_bee(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 4.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 4.0);
+		assert!(npc.velocity.x > 0.0);
+		assert!(npc.velocity.y.abs() < 0.01, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn queen_bee_volley_phase_spawns_a_bee() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(500.0, 500.0);
+		world.npcs = vec![Npc::inactive_slot(); 4];
+		let mut npc = Npc::queen_bee(Vec2::new(300.0, 300.0));
+		npc.ai = [1.0, 100.0, 0.0, 0.0];
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[1], npc.ai[2]), (0.0, 1.0));
+		let bee = &world.npcs[0];
+		assert!(bee.active);
+		assert!(matches!(bee.npc_type, npc::BEE | npc::BEE_SMALL));
+		let speed = vector_length(bee.velocity);
+		assert!((speed - 5.0).abs() < 1e-5, "{speed}");
+		assert_eq!(bee.local_ai[0], 60.0);
+	}
+
+	#[test]
+	fn queen_bee_volley_phase_spawns_a_stinger_projectile() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(500.0, 500.0);
+		let mut npc = Npc::queen_bee(Vec2::new(100.0, 100.0));
+		npc.ai = [3.0, 28.0, 0.0, 0.0];
+		npc.update(&mut world);
+
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		let projectile = world.spawned_projectiles[0];
+		assert_eq!(projectile.projectile_type, 719);
+		assert_eq!(projectile.damage, 11);
+		assert!(vector_length(projectile.velocity) > 0.0);
 	}
 }
