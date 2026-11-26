@@ -14,6 +14,9 @@ home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
 unset TERRARIA_DIR
 
+# Start from a Linux host so the fixture sequence is identical everywhere.
+uname() { echo Linux; }
+
 # Linux primary library.
 primary="$home/.local/share/Steam/steamapps/common/Terraria"
 mkdir -p "$primary"
