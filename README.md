@@ -18,7 +18,7 @@ The installed game is 1.4.6.1. tModLoader's setup is pinned to 1.4.4.9 and refus
 
 CI builds and tests the Rust workspace and the shell tooling on Linux, Windows, and macOS on every push.
 
-## Progress
+## Foundation progress
 
 <!-- progress:start -->
 | Stage | Progress |
@@ -32,6 +32,8 @@ CI builds and tests the Rust workspace and the shell tooling on Linux, Windows, 
 
 **Overall `██░░░░░░░░░░░░░░░░░░` 8% (2/24 tasks)**
 <!-- progress:end -->
+
+These 24 tasks are the **foundation**, not the full game. 100% here means a deterministic oracle, frozen dumps, recordings, and a first-pass Rust core — not every item, NPC, AI style, boss, or UI screen.
 
 Updated from [progress.tsv](progress.tsv): `scripts/progress.sh --write`, checked with `--check`.
 
