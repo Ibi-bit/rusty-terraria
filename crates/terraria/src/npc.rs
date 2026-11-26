@@ -1,10 +1,11 @@
 //! NPC record plus the Blue Slime (`NPC type 1`, `aiStyle 1`), Demon Eye
-//! (`NPC type 2`, `aiStyle 2`) and Zombie (`NPC type 3`, `aiStyle 3`) AIs.
+//! (`NPC type 2`, `aiStyle 2`), Zombie (`NPC type 3`, `aiStyle 3`) and Cave Bat
+//! (`NPC type 49`, `aiStyle 14`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
-//! `AI_001_Slimes`, `AI_002_FloatingEye` and the generic fighter branch of
-//! `AI_003_Fighters`: gravity, steering, `Collision.TileCollision` and the
-//! slime jump thresholds.
+//! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
+//! `AI_003_Fighters` and the inline `aiStyle == 14` flyer: gravity, steering,
+//! `Collision.TileCollision` and the slime jump thresholds.
 //!
 //! shortcut: body-item selection, paint tint, water/lava, slopes, half bricks,
 //! platforms, doors and variant types are not ported. Add them with their own
@@ -169,6 +170,35 @@ impl Npc {
 		}
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.CaveBat` (`type 49`, `aiStyle 14`).
+	#[must_use]
+	pub fn cave_bat(position: Vec2) -> Self {
+		let stats = crate::data::npc(npc::CAVE_BAT as u16).expect("Cave Bat stats exist");
+		Self {
+			npc_type: npc::CAVE_BAT,
+			ai_style: stats.ai_style as i16,
+			position,
+			velocity: Vec2::new(0.0, 0.0),
+			direction: 0,
+			direction_y: 0,
+			width: stats.width,
+			height: stats.height,
+			life: stats.life_max,
+			life_max: stats.life_max,
+			ai: [0.0; 4],
+			target: 255,
+			active: true,
+			// `NPC.value` is not in the entity table; no ported AI reads it.
+			value: 0.0,
+			old_velocity: Vec2::new(0.0, 0.0),
+			old_position: Vec2::new(0.0, 0.0),
+			scale: stats.scale,
+			collide_x: false,
+			collide_y: false,
+			no_gravity: stats.no_gravity,
+		}
+	}
+
 	/// One `NPC.UpdateNPC` tick for the ported dry slice.
 	pub fn update(&mut self, world: &mut World) {
 		if !self.active {
@@ -189,6 +219,7 @@ impl Npc {
 			1 => self.ai_001_slimes(world),
 			2 => self.ai_002_floating_eye(world),
 			3 => self.ai_003_fighters(world),
+			14 => self.ai_014_bat(world),
 			_ => {}
 		}
 
@@ -566,6 +597,92 @@ impl Npc {
 	/// Eclipses, graveyards, invasions and statue spawns are not modelled.
 	fn fighter_not_discouraged(&self, world: &World) -> bool {
 		!(world.day_time && f64::from(self.position.y) <= world.world_surface * 16.0)
+	}
+
+	/// The inline `aiStyle == 14` flyer, restricted to `NPCID.CaveBat`
+	/// (`type 49`) on the dry path.
+	///
+	/// shortcut: the wet uplift, the late `ai[1] > 200` wander block and the
+	/// type 48/60/62/66/156/158/226/660 variants are not ported. The recorded
+	/// Cave Bat never reaches them (it is dry and stays below `ai[1] == 200`).
+	fn ai_014_bat(&mut self, world: &World) {
+		self.no_gravity = true;
+
+		if self.collide_x {
+			self.velocity.x = self.old_velocity.x * -0.5;
+			if self.direction == -1 && self.velocity.x > 0.0 && self.velocity.x < 2.0 {
+				self.velocity.x = 2.0;
+			}
+			if self.direction == 1 && self.velocity.x < 0.0 && self.velocity.x > -2.0 {
+				self.velocity.x = -2.0;
+			}
+		}
+		if self.collide_y {
+			self.velocity.y = self.old_velocity.y * -0.5;
+			if self.velocity.y > 0.0 && self.velocity.y < 1.0 {
+				self.velocity.y = 1.0;
+			}
+			if self.velocity.y < 0.0 && self.velocity.y > -1.0 {
+				self.velocity.y = -1.0;
+			}
+		}
+
+		// Type 49 is not the 226/158 special case, so it always re-faces.
+		self.target_closest(world);
+
+		// The default `aiStyle == 14` branch, then the type-49 list repeats the
+		// same steering in its `type != 60` arm. Both run in one tick.
+		self.ai_014_steer();
+		self.ai_014_steer();
+
+		self.ai[1] += 1.0;
+	}
+
+	/// The shared `aiStyle == 14` horizontal/vertical steering, with the
+	/// type-49 constants (`0.1`, `4`, `0.04`, `1.5`).
+	fn ai_014_steer(&mut self) {
+		if self.direction == -1 && self.velocity.x > -4.0 {
+			self.velocity.x -= 0.1;
+			if self.velocity.x > 4.0 {
+				self.velocity.x -= 0.1;
+			} else if self.velocity.x > 0.0 {
+				self.velocity.x += 0.05;
+			}
+			if self.velocity.x < -4.0 {
+				self.velocity.x = -4.0;
+			}
+		} else if self.direction == 1 && self.velocity.x < 4.0 {
+			self.velocity.x += 0.1;
+			if self.velocity.x < -4.0 {
+				self.velocity.x += 0.1;
+			} else if self.velocity.x < 0.0 {
+				self.velocity.x -= 0.05;
+			}
+			if self.velocity.x > 4.0 {
+				self.velocity.x = 4.0;
+			}
+		}
+		if self.direction_y == -1 && self.velocity.y > -1.5 {
+			self.velocity.y -= 0.04;
+			if self.velocity.y > 1.5 {
+				self.velocity.y -= 0.05;
+			} else if self.velocity.y > 0.0 {
+				self.velocity.y += 0.03;
+			}
+			if self.velocity.y < -1.5 {
+				self.velocity.y = -1.5;
+			}
+		} else if self.direction_y == 1 && self.velocity.y < 1.5 {
+			self.velocity.y += 0.04;
+			if self.velocity.y < -1.5 {
+				self.velocity.y += 0.05;
+			} else if self.velocity.y < 0.0 {
+				self.velocity.y -= 0.03;
+			}
+			if self.velocity.y > 1.5 {
+				self.velocity.y = 1.5;
+			}
+		}
 	}
 
 	/// `TargetClosest` for a single active player, including the facing update
@@ -1022,5 +1139,55 @@ mod tests {
 		// resolved -3.99 into the 0.01 floor nudge before the position move.
 		assert!((npc.position.y - 100.01).abs() < 1e-6);
 		assert_eq!(npc.velocity.y, 0.01);
+	}
+
+	#[test]
+	fn cave_bat_defaults() {
+		let npc = Npc::cave_bat(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::CAVE_BAT);
+		assert_eq!(npc.ai_style, 14);
+		assert_eq!((npc.width, npc.height), (22, 18));
+		assert_eq!((npc.life, npc.life_max), (16, 16));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(!npc.no_gravity, "the AI, not SetDefaults, disables gravity");
+	}
+
+	#[test]
+	fn cave_bat_faces_the_player_and_both_steering_blocks_run() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::cave_bat(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		assert!(npc.no_gravity);
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.direction_y, -1);
+		assert!((npc.velocity.x - -0.2).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - -0.08).abs() < 1e-6, "{}", npc.velocity.y);
+		assert_eq!(npc.ai[1], 1.0);
+	}
+
+	#[test]
+	fn cave_bat_horizontal_collision_bounces_then_steers() {
+		let mut world = open_world();
+		let mut npc = Npc::cave_bat(Vec2::new(100.0, 100.0));
+		npc.collide_x = true;
+		npc.old_velocity = Vec2::new(4.0, 0.0);
+		npc.update(&mut world);
+
+		// -0.5 * 4 = -2, then the two steering blocks subtract 0.1 each.
+		assert!((npc.velocity.x - -2.2).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn cave_bat_vertical_collision_bounces_then_steers() {
+		let mut world = open_world();
+		let mut npc = Npc::cave_bat(Vec2::new(100.0, 100.0));
+		npc.collide_y = true;
+		npc.old_velocity = Vec2::new(0.0, 2.0);
+		npc.update(&mut world);
+
+		// -0.5 * 2 = -1, then the two steering blocks subtract 0.04 each.
+		assert!((npc.velocity.y - -1.08).abs() < 1e-6, "{}", npc.velocity.y);
 	}
 }
