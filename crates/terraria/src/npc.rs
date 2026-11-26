@@ -3,7 +3,8 @@
 //! Cthulhu (`NPC type 4`, `aiStyle 4`), Eater of Souls (`NPC type 6`,
 //! `aiStyle 5`), Servant of Cthulhu (`NPC type 5`, `aiStyle 5`), Devourer
 //! head/body/tail (`NPC types 7/8/9`, `aiStyle 6`), Cursed Skull (`NPC type
-//! 34`, `aiStyle 10`) and Cave Bat (`NPC type 49`, `aiStyle 14`) AIs.
+//! 34`, `aiStyle 10`), Cave Bat (`NPC type 49`, `aiStyle 14`) and Vulture
+//! (`NPC type 61`, `aiStyle 17`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -446,6 +447,12 @@ impl Npc {
 		}
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Vulture` (`type 61`, `aiStyle 17`).
+	#[must_use]
+	pub fn vulture(position: Vec2) -> Self {
+		Self::from_stats(npc::VULTURE, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.EyeOfCthulhu` (`type 4`, `aiStyle 4`).
 	#[must_use]
 	pub fn eye_of_cthulhu(position: Vec2) -> Self {
@@ -502,6 +509,7 @@ impl Npc {
 			6 => self.ai_006_worms(world),
 			10 => self.ai_010_cursed_skull(world),
 			14 => self.ai_014_bat(world),
+			17 => self.ai_017_vulture(world),
 			_ => {}
 		}
 
@@ -1527,6 +1535,116 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 17` block of `NPC.AI`, restricted to Vulture
+	/// (`type 61`) on the dry path.
+	///
+	/// `ai[0] == 0` is the grounded take-off state: it keeps gravity on and
+	/// starts flight once the vulture moves, is hurt, or the player enters its
+	/// expanded box. `ai[0] == 1` is the flying chase.
+	///
+	/// shortcut: the `wet` uplift is not ported; the recorded Vulture flies
+	/// over dry surface tiles for every tick.
+	fn ai_017_vulture(&mut self, world: &World) {
+		self.no_gravity = true;
+
+		if self.ai[0] == 0.0 {
+			self.no_gravity = false;
+			self.target_closest(world);
+			if world.net_mode != 1 {
+				// `(double)velocity.Y > 0.3` widens the float before the
+				// comparison, so an exact 0.3f does not take this branch.
+				if self.velocity.x != 0.0
+					|| self.velocity.y < 0.0
+					|| f64::from(self.velocity.y) > 0.3
+				{
+					self.ai[0] = 1.0;
+				} else {
+					let player_left = world.player_position.x as i32;
+					let player_top = world.player_position.y as i32;
+					let npc_left = self.position.x as i32 - 100;
+					let npc_top = self.position.y as i32 - 100;
+					let intersects = npc_left < player_left + world.player_width
+						&& npc_left + self.width + 200 > player_left
+						&& npc_top < player_top + world.player_height
+						&& npc_top + self.height + 200 > player_top;
+					if intersects || self.life < self.life_max {
+						self.ai[0] = 1.0;
+						self.velocity.y -= 6.0;
+					}
+				}
+			}
+		} else if !world.player_dead {
+			if self.collide_x {
+				self.velocity.x = self.old_velocity.x * -0.5;
+				if self.direction == -1 && self.velocity.x > 0.0 && self.velocity.x < 2.0 {
+					self.velocity.x = 2.0;
+				}
+				if self.direction == 1 && self.velocity.x < 0.0 && self.velocity.x > -2.0 {
+					self.velocity.x = -2.0;
+				}
+			}
+			if self.collide_y {
+				self.velocity.y = self.old_velocity.y * -0.5;
+				if self.velocity.y > 0.0 && self.velocity.y < 1.0 {
+					self.velocity.y = 1.0;
+				}
+				if self.velocity.y < 0.0 && self.velocity.y > -1.0 {
+					self.velocity.y = -1.0;
+				}
+			}
+
+			self.target_closest(world);
+
+			if self.direction == -1 && self.velocity.x > -3.0 {
+				self.velocity.x -= 0.1;
+				if self.velocity.x > 3.0 {
+					self.velocity.x -= 0.1;
+				} else if self.velocity.x > 0.0 {
+					self.velocity.x -= 0.05;
+				}
+				if self.velocity.x < -3.0 {
+					self.velocity.x = -3.0;
+				}
+			} else if self.direction == 1 && self.velocity.x < 3.0 {
+				self.velocity.x += 0.1;
+				if self.velocity.x < -3.0 {
+					self.velocity.x += 0.1;
+				} else if self.velocity.x < 0.0 {
+					self.velocity.x += 0.05;
+				}
+				if self.velocity.x > 3.0 {
+					self.velocity.x = 3.0;
+				}
+			}
+
+			let num274 = (self.position.x + (self.width / 2) as f32
+				- (world.player_position.x + (world.player_width / 2) as f32))
+				.abs();
+			let mut num275 =
+				world.player_position.y - (self.height / 2) as f32;
+			if num274 > 50.0 {
+				num275 -= 100.0;
+			}
+			if self.position.y < num275 {
+				self.velocity.y += 0.05;
+				if self.velocity.y < 0.0 {
+					self.velocity.y += 0.01;
+				}
+			} else {
+				self.velocity.y -= 0.05;
+				if self.velocity.y > 0.0 {
+					self.velocity.y -= 0.01;
+				}
+			}
+			if self.velocity.y < -3.0 {
+				self.velocity.y = -3.0;
+			}
+			if self.velocity.y > 3.0 {
+				self.velocity.y = 3.0;
+			}
+		}
+	}
+
 	/// `TargetClosest` for a single active player, including the facing update
 	/// in `SetTargetTrackingValues`.
 	fn target_closest(&mut self, world: &World) {
@@ -2345,6 +2463,87 @@ mod tests {
 
 		assert_eq!(npc.target, 0, "a dead target is not refreshed away");
 		assert!((npc.velocity.y - -0.04).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn vulture_defaults() {
+		let npc = Npc::vulture(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::VULTURE);
+		assert_eq!(npc.ai_style, 17);
+		assert_eq!((npc.width, npc.height), (36, 36));
+		assert_eq!((npc.life, npc.life_max), (40, 40));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(!npc.no_gravity, "the AI disables gravity during flight");
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
+	fn vulture_grounded_takeoff_widens_the_velocity_to_double() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::vulture(Vec2::new(400.0, 400.0));
+		npc.velocity.y = 0.3;
+
+		npc.ai_017_vulture(&world);
+
+		// `(double)0.3f > 0.3` is true, so the 0.3f gravity step alone starts
+		// flight without the -6 launch.
+		assert_eq!(npc.ai[0], 1.0);
+		assert_eq!(npc.velocity.y, 0.3);
+	}
+
+	#[test]
+	fn vulture_grounded_player_overlap_launches_upward() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(400.0, 400.0);
+		let mut npc = Npc::vulture(Vec2::new(400.0, 400.0));
+
+		npc.ai_017_vulture(&world);
+
+		assert_eq!(npc.ai[0], 1.0);
+		assert_eq!(npc.velocity.y, -6.0);
+	}
+
+	#[test]
+	fn vulture_damage_below_max_life_launches_from_far_away() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::vulture(Vec2::new(400.0, 400.0));
+		npc.life = npc.life_max - 1;
+
+		npc.ai_017_vulture(&world);
+
+		assert_eq!(npc.ai[0], 1.0);
+		assert_eq!(npc.velocity.y, -6.0);
+	}
+
+	#[test]
+	fn vulture_collision_bounces_off_old_velocity_then_steers() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::vulture(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 1.0;
+		npc.collide_x = true;
+		npc.old_velocity = Vec2::new(4.0, 0.0);
+
+		npc.ai_017_vulture(&world);
+
+		// 4 * -0.5 = -2, then the leftward steering subtracts 0.1.
+		assert!((npc.velocity.x - -2.1).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn vulture_dead_player_skips_flight_steering() {
+		let mut world = open_world();
+		world.player_dead = true;
+		let mut npc = Npc::vulture(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 1.0;
+		npc.velocity = Vec2::new(1.0, 1.0);
+
+		npc.ai_017_vulture(&world);
+
+		assert_eq!(npc.velocity, Vec2::new(1.0, 1.0));
+		assert!(npc.no_gravity);
 	}
 
 	#[test]
