@@ -17,6 +17,7 @@ pub mod desert;
 pub mod dirt_in_rocks;
 pub mod dirt_layer_caves;
 pub mod dirt_to_mud;
+pub mod dirt_wall_cleanup;
 pub mod dirt_walls;
 pub mod dunes;
 pub mod floating_islands;
@@ -36,6 +37,7 @@ pub mod reset;
 pub mod rock_layer_caves;
 pub mod rocks_in_dirt;
 pub mod sand_patches;
+pub mod shimmer;
 pub mod silt;
 pub mod small_holes;
 pub mod surface_caves;
@@ -107,6 +109,9 @@ pub struct GenVars {
 	pub desert_hive_right: i32,
 	/// `GenVars.skipDesertTileCheck`.
 	pub skip_desert_tile_check: bool,
+	/// `GenVars.shimmerPosition`.
+	pub shimmer_x: f64,
+	pub shimmer_y: f64,
 	/// `GenVars.numMushroomBiomes` and `GenVars.mushroomBiomesPosition`. The
 	/// array always has `GenVars.maxMushroomBiomes` (50) entries.
 	pub num_mushroom_biomes: i32,
