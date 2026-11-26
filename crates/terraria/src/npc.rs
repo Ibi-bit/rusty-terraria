@@ -616,6 +616,12 @@ impl Npc {
 		Self::from_stats(npc::GIANT_TORTOISE, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.LostGirl` (`type 195`, `aiStyle 42`).
+	#[must_use]
+	pub fn lost_girl(position: Vec2) -> Self {
+		Self::from_stats(npc::LOST_GIRL, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -730,6 +736,7 @@ impl Npc {
 			14 => self.ai_014_bat(world),
 			15 => self.ai_015_king_slime(world),
 			39 => self.ai_039_giant_tortoise(world),
+			42 => self.ai_042_lost_girl(world),
 			17 => self.ai_017_vulture(world),
 			18 => self.ai_018_jellyfish(world),
 			19 => self.ai_019_antlion(world),
@@ -1141,9 +1148,12 @@ impl Npc {
 		}
 
 		// Final generic fighter walk block: `num108` is 1.0 for Zombie
-		// (`scale == 1.0`).
+		// (`scale == 1.0`). Type 196 uses its own ±2.0 walk group instead.
 		let mut num108 = 1.0;
 		num108 *= 1.0 + (1.0 - self.scale);
+		if self.npc_type == npc::NYMPH {
+			num108 = 2.0;
+		}
 		if self.velocity.x < -num108 || self.velocity.x > num108 {
 			if self.velocity.y == 0.0 {
 				self.velocity.x *= 0.8;
@@ -3832,6 +3842,82 @@ impl Npc {
 		if ((rect_y + rect_height / 2) as f32) < self.position.y + (self.height / 2) as f32 {
 			self.direction_y = -1;
 		}
+	}
+
+	/// `AI_042` for `NPCID.LostGirl` (`type 195`).
+	fn ai_042_lost_girl(&mut self, world: &mut World) {
+		self.target_closest(world);
+		if self.ai[0] == 0.0 {
+			if self.target >= 0 {
+				let vector74 = self.center();
+				let num654 = world.player_position.x
+					+ (world.player_width / 2) as f32
+					- vector74.x;
+				// The oracle takes the player's top Y here, not its centre.
+				let num655 = world.player_position.y - vector74.y;
+				let num656 = (num654 * num654 + num655 * num655).sqrt();
+				if num656 < 200.0
+					&& can_hit(
+						&world.tiles,
+						self.position,
+						self.width,
+						self.height,
+						world.player_position,
+						world.player_width,
+						world.player_height,
+					)
+				{
+					self.ai[0] = 1.0;
+				}
+			}
+			if self.velocity.x != 0.0
+				|| self.velocity.y < 0.0
+				|| self.velocity.y > 2.0
+				|| self.life != self.life_max
+			{
+				self.ai[0] = 1.0;
+			}
+		} else {
+			self.ai[0] += 1.0;
+			if self.ai[0] >= 21.0 {
+				self.ai[0] = 21.0;
+				self.transform(world, npc::NYMPH);
+			}
+		}
+	}
+
+	/// `NPC.Transform(newType)` with the default `ai0..ai3 = 0` and
+	/// `withReposition = true`.
+	///
+	/// shortcut: only the dry, single-player (`netMode != 1`) path is ported;
+	/// the town-NPC home state, packets, `TransformVisuals` textures and
+	/// shimmer cases are not.
+	fn transform(&mut self, world: &World, new_type: i16) {
+		if world.net_mode == 1 {
+			return;
+		}
+		let num = self.life;
+		let num2 = self.life_max;
+		let stats = crate::data::npc(new_type as u16)
+			.unwrap_or_else(|| panic!("transform target {new_type} has ported stats"));
+		// `SetDefaults(newType)` between the two reposition steps.
+		self.position.y += self.height as f32;
+		self.npc_type = new_type;
+		self.ai_style = stats.ai_style as i16;
+		self.width = stats.width;
+		self.height = stats.height;
+		self.life_max = stats.life_max;
+		self.scale = stats.scale;
+		self.no_gravity = stats.no_gravity;
+		self.no_tile_collide = stats.no_tile_collide;
+		self.value = 0.0;
+		self.position.y -= self.height as f32;
+		self.target_closest(world);
+		self.life = num * self.life_max / num2;
+		if self.life <= 0 {
+			self.life = 1;
+		}
+		self.ai = [0.0; 4];
 	}
 }
 
