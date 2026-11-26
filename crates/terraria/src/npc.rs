@@ -39,6 +39,7 @@
 //! type 395`, `aiStyle 76`) and the parts it spawns (`types 392/393/394`,
 //! `aiStyle 75`).
 //! Wall of Flesh (`NPC type 113`, `aiStyle 27`).
+//! Ancient Light (`NPC type 522`, `aiStyle 100`).
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -621,6 +622,12 @@ impl Npc {
 	#[must_use]
 	pub fn wallof_flesh(position: Vec2) -> Self {
 		Self::from_stats(npc::WALLOF_FLESH, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.AncientLight` (`type 522`, `aiStyle 100`).
+	#[must_use]
+	pub fn ancient_light(position: Vec2) -> Self {
+		Self::from_stats(npc::ANCIENT_LIGHT, position)
 	}
 
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
@@ -1443,6 +1450,7 @@ impl Npc {
 			87 => self.ai_087_big_mimic(world),
 			88 => self.ai_088_mothron(world),
 			91 => self.ai_091_granite_flyer(world),
+			100 => self.ai_100_ancient_light(world),
 			102 => self.ai_102_sand_elemental(world),
 			103 => self.ai_103_sand_shark(world),
 			110 => self.ai_110_betsy(world),
@@ -12493,6 +12501,61 @@ impl Npc {
 			< self.position.y + (self.height / 2) as f32
 		{
 			self.direction_y = -1;
+		}
+	}
+
+	/// `aiStyle == 100` for `NPCID.AncientLight` (`type 522`).
+	///
+	/// The recorded run starts at rest, so the first update arms the despawn
+	/// (`ai[0] = -1`), the next five restore `oldPosition` while `ai[1]` counts
+	/// up, and the sixth deactivates the NPC.
+	fn ai_100_ancient_light(&mut self, world: &mut World) {
+		if self.velocity.y == 0.0 && self.ai[0] >= 0.0 {
+			self.ai[0] = -1.0;
+			self.ai[1] = 0.0;
+			// netUpdate = true.
+			return;
+		}
+		if self.ai[0] == -1.0 {
+			self.velocity = Vec2::ZERO;
+			self.position = self.old_position;
+			self.ai[1] += 1.0;
+			if self.ai[1] >= 5.0 {
+				// HitEffect(0, 9999.0) only spawns visuals.
+				self.active = false;
+			}
+			return;
+		}
+		self.rotation = to_rotation(self.velocity) - std::f32::consts::PI / 2.0;
+		if self.npc_type != npc::ANCIENT_LIGHT {
+			return;
+		}
+		if self.local_ai[0] == 0.0 {
+			self.local_ai[0] = 1.0;
+			self.velocity.x = self.ai[2];
+			self.velocity.y = self.ai[3];
+			// The 13 `Dust.NewDust` calls are presentation only and a no-op
+			// on a server (`Main.netMode == 2`).
+		}
+		for _ in 0..2 {
+			let chance = 10 - (7.0f32.min(vector_length(self.velocity))) as i32;
+			if world.rng.next_below(chance) < 1 {
+				// `Dust.NewDust` is a no-op on a server; the direction and
+				// velocity tweaks are presentation only.
+			}
+		}
+		if self.ai[0] >= 0.0 {
+			self.ai[0] += 1.0;
+			if self.ai[0] > 60.0 {
+				self.velocity = rotate(self.velocity, self.ai[1]);
+			}
+			if self.ai[0] > 120.0 {
+				self.velocity.x *= 0.98;
+				self.velocity.y *= 0.98;
+			}
+			if vector_length(self.velocity) < 0.2 {
+				self.velocity = Vec2::ZERO;
+			}
 		}
 	}
 
