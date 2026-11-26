@@ -29,6 +29,7 @@ pub mod marble;
 pub mod mountain_caves;
 pub mod mud_caves_to_jungle_grass;
 pub mod mushroom;
+pub mod ocean_caves;
 pub mod ocean_sand;
 pub mod ores;
 pub mod reset;
@@ -118,6 +119,10 @@ pub struct GenVars {
 	pub gold: u16,
 	/// `WorldGen.crimson`, choosing crimstone (`204`) or ebonstone (`22`).
 	pub crimson: bool,
+	/// `GenVars.numOceanCaveTreasure` and `GenVars.oceanCaveTreasure`, consumed
+	/// by the later treasure pass.
+	pub num_ocean_cave_treasure: usize,
+	pub ocean_cave_treasure: [(i32, i32); 2],
 	/// `GenVars.numIslandHouses` and its parallel arrays (300 entries).
 	pub num_island_houses: i32,
 	pub sky_island_house_count: i32,
