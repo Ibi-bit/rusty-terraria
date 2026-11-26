@@ -2,7 +2,8 @@
 //! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang`, the
 //! `aiStyle == 4` body for type 7, the `aiStyle == 5` body for type 12, the
 //! `aiStyle == 8` body for type 15, the `aiStyle == 14` body for type 50,
-//! the `aiStyle == 17` body for type 43 and the `aiStyle == 25` body for type 99.
+//! the `aiStyle == 17` body for type 43, the `aiStyle == 21` body for type 76
+//! and the `aiStyle == 25` body for type 99.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
 //! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4),
@@ -36,6 +37,9 @@ pub struct ProjectileBody {
     /// `Projectile.ai[1]`; the hatchet counts sub-updates here and `AI_004`
     /// numbers the spawned chain.
     ai1: f32,
+    /// `Projectile.ai[2]`; `aiStyle 21` subtracts it from the speed each tick
+    /// while the speed is above the style's cap.
+    ai2: f32,
     /// `Projectile.alpha`; `AI_004` fades it out and then back in.
     alpha: i32,
     /// `Projectile.aiStyle`, selecting which AI body `step` runs.
@@ -65,6 +69,7 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            ai2: 0.0,
             alpha: 0,
             ai_style: 1,
             extra_updates: 0,
@@ -87,6 +92,7 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            ai2: 0.0,
             alpha: 0,
             ai_style: stats.ai_style,
             extra_updates: 0,
@@ -109,6 +115,7 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            ai2: 0.0,
             alpha: 0,
             ai_style: stats.ai_style,
             // `SetDefaults` sets `extraUpdates = 1`, so `Update` runs twice per tick.
@@ -132,6 +139,7 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            ai2: 0.0,
             // `SetDefaults` sets `alpha = 100`.
             alpha: 100,
             ai_style: stats.ai_style,
@@ -155,6 +163,7 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            ai2: 0.0,
             alpha: 255,
             ai_style: stats.ai_style,
             extra_updates: 0,
@@ -180,6 +189,7 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            ai2: 0.0,
             alpha: 0,
             ai_style: stats.ai_style,
             extra_updates: 0,
@@ -205,6 +215,7 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            ai2: 0.0,
             // `SetDefaults` sets `alpha = 75`.
             alpha: 75,
             ai_style: stats.ai_style,
@@ -228,7 +239,35 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            ai2: 0.0,
             alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            tile_collide: stats.tile_collide,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the type 76 Magic Dagger (aiStyle 21).
+    ///
+    /// `SetDefaults` sets `alpha = 100`; the oracle table already carries the
+    /// 180-tick lifetime.
+    #[must_use]
+    pub fn magic_dagger(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(76).expect("projectile 76 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 100`.
+            alpha: 100,
             ai_style: stats.ai_style,
             extra_updates: 0,
             tile_collide: stats.tile_collide,
@@ -248,6 +287,7 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            ai2: 0.0,
             // `SetDefaults` sets `alpha = 50`.
             alpha: 50,
             ai_style: stats.ai_style,
@@ -315,6 +355,11 @@ impl ProjectileBody {
 
         if self.ai_style == 14 {
             self.step_ai_014(world);
+            return;
+        }
+
+        if self.ai_style == 21 {
+            self.step_ai_021(world);
             return;
         }
 
@@ -558,6 +603,42 @@ impl ProjectileBody {
             return;
         }
 
+        self.finish_lifetime();
+    }
+
+    /// `aiStyle == 21` for the type 76 Magic Dagger: trim the speed toward the
+    /// style's cap, mirror any collision-resolved component, then move.
+    fn step_ai_021(&mut self, world: &TileGrid) {
+        // `num161` comes from `ai[0]`; `ai[2]` is the per-tick speed loss.
+        let length_squared = self.velocity.x * self.velocity.x + self.velocity.y * self.velocity.y;
+        let speed = f64::from(length_squared).sqrt() as f32;
+        let cap = 3.0 * (self.ai0 / 2.0 + 0.5).abs();
+        if speed > cap {
+            // `ToRotation()` and `ToRotationVector2()` use double `Math`
+            // functions on the `f32` angle, so mirror that here.
+            let rotation = f64::from(self.velocity.y).atan2(f64::from(self.velocity.x)) as f32;
+            let shortened = speed - self.ai2;
+            let rotation = f64::from(rotation);
+            self.velocity.x = rotation.cos() as f32 * shortened;
+            self.velocity.y = rotation.sin() as f32 * shortened;
+        }
+
+        // HandleMovement's direct `Collision.TileCollision` path. `aiStyle == 21`
+        // mirrors each component the collision changed, using the
+        // pre-collision velocity.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        if self.velocity.x != last_velocity.x {
+            self.velocity.x = -last_velocity.x;
+        }
+        if self.velocity.y != last_velocity.y {
+            self.velocity.y = -last_velocity.y;
+        }
+
+        // UpdatePosition and the lifetime tail.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
         self.finish_lifetime();
     }
 
@@ -1899,6 +1980,90 @@ mod tests {
             slope_collision(&world, Vec2::new(164.0, 330.0), Vec2::new(4.0, 0.0), 31, 31);
         assert_eq!(position, Vec2::new(164.0, 332.0));
         assert!((velocity.y - 0.0101).abs() < 1e-6);
+    }
+
+    #[test]
+    fn magic_dagger_uses_oracle_defaults() {
+        let body = ProjectileBody::magic_dagger(Vec2::ZERO, Vec2::ZERO);
+        assert_eq!(body.width, 10);
+        assert_eq!(body.height, 22);
+        assert_eq!(body.time_left, 180);
+        assert_eq!(body.ai_style, 21);
+        assert_eq!(body.alpha, 100);
+        assert!(body.tile_collide);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn magic_dagger_flies_straight_without_gravity() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::magic_dagger(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.step(&world);
+        assert_eq!(body.position, Vec2::new(104.0, 98.0));
+        assert_eq!(body.velocity, Vec2::new(4.0, -2.0));
+        assert_eq!(body.time_left, 179);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn magic_dagger_mirrors_wall_hit_from_last_velocity() {
+        let world = grid(20, 100, &[(10, 6), (10, 7)]);
+        let mut body = ProjectileBody::magic_dagger(Vec2::new(150.0, 100.0), Vec2::new(10.0, 0.0));
+        body.step(&world);
+        assert_eq!(body.velocity, Vec2::new(-10.0, 0.0));
+        assert_eq!(body.position, Vec2::new(140.0, 100.0));
+        assert_eq!(body.time_left, 179);
+    }
+
+    #[test]
+    fn magic_dagger_mirrors_floor_hit_from_last_velocity() {
+        let world = grid(4, 100, &[(0, 20), (1, 20), (2, 20), (3, 20)]);
+        let mut body = ProjectileBody::magic_dagger(Vec2::new(10.0, 295.0), Vec2::new(0.0, 10.0));
+        body.step(&world);
+        // The AI rebuilds the velocity from its rotation, leaving a tiny
+        // `cos(pi/2)` residue on X before the floor mirror.
+        assert_vec_close(body.velocity, Vec2::new(0.0, -10.0));
+        assert_vec_close(body.position, Vec2::new(10.0, 285.0));
+    }
+
+    #[test]
+    fn magic_dagger_shortens_speed_by_ai2() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::magic_dagger(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.ai2 = 0.5;
+        body.step(&world);
+        let speed = (body.velocity.x * body.velocity.x + body.velocity.y * body.velocity.y).sqrt();
+        assert!((speed - 3.972_136).abs() < 1e-4, "speed {speed}");
+        assert!(body.velocity.x > 0.0 && body.velocity.y < 0.0);
+    }
+
+    #[test]
+    fn magic_dagger_skips_shortening_at_or_below_cap() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::magic_dagger(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.ai0 = 2.0;
+        body.ai2 = 0.5;
+        body.step(&world);
+        assert_eq!(body.velocity, Vec2::new(4.0, -2.0));
+    }
+
+    #[test]
+    fn magic_dagger_despawns_at_world_edge() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::magic_dagger(Vec2::new(0.0, 100.0), Vec2::new(4.0, 0.0));
+        body.step(&world);
+        assert!(!body.active);
+        assert_eq!(body.time_left, 180);
+    }
+
+    #[test]
+    fn magic_dagger_despawns_when_lifetime_ends() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::magic_dagger(Vec2::new(100.0, 100.0), Vec2::ZERO);
+        body.time_left = 1;
+        body.step(&world);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.active);
     }
 
     fn assert_close(tick: u64, field: &str, expected: f32, actual: f32, mismatches: &mut u32) {
