@@ -34,9 +34,9 @@ CI builds and tests the Rust workspace and the shell tooling on Linux, Windows, 
 | Player fall | `██████████` 1/1 |
 | Projectile physics | `██████████` 1/1 |
 | Projectile collision | `██████████` 1/1 |
-| Rust port | `███░░░░░░░` 2/7 |
+| Rust port | `████░░░░░░` 3/7 |
 
-**Overall `██████████████░░░░░░` 70% (21/30 tasks)**
+**Overall `███████████████░░░░░` 73% (22/30 tasks)**
 <!-- progress:end -->
 
 These 24 tasks are the **foundation**, not the full game. 100% here means a deterministic oracle, frozen dumps, recordings, and a first-pass Rust core — not every item, NPC, AI style, boss, or UI screen.
