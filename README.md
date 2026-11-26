@@ -30,10 +30,13 @@ CI builds and tests the Rust workspace and the shell tooling on Linux, Windows, 
 | UnifiedRandom | `██████████` 1/1 |
 | ID tables | `██████████` 1/1 |
 | Tile grid | `██████████` 1/1 |
+| Entity tables | `██████████` 1/1 |
+| Player fall | `██████████` 1/1 |
 | Projectile physics | `██████████` 1/1 |
+| Projectile collision | `██████████` 1/1 |
 | Rust port | `███░░░░░░░` 2/7 |
 
-**Overall `█████████████░░░░░░░` 66% (18/27 tasks)**
+**Overall `██████████████░░░░░░` 70% (21/30 tasks)**
 <!-- progress:end -->
 
 These 24 tasks are the **foundation**, not the full game. 100% here means a deterministic oracle, frozen dumps, recordings, and a first-pass Rust core — not every item, NPC, AI style, boss, or UI screen.
