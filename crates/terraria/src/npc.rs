@@ -371,6 +371,13 @@ impl Npc {
 		Self::from_stats(npc::DD2_OGRE_T3, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.LunarTowerVortex` (`type 422`,
+	/// `aiStyle 94`).
+	#[must_use]
+	pub fn lunar_tower_vortex(position: Vec2) -> Self {
+		Self::from_stats(npc::LUNAR_TOWER_VORTEX, position)
+	}
+
 	pub fn blue_slime(position: Vec2) -> Self {
 		Self {
 			npc_type: npc::BLUE_SLIME,
@@ -1479,6 +1486,7 @@ impl Npc {
 			87 => self.ai_087_big_mimic(world),
 			88 => self.ai_088_mothron(world),
 			91 => self.ai_091_granite_flyer(world),
+			94 => self.ai_094_lunar_tower_vortex(world),
 			100 => self.ai_100_ancient_light(world),
 			101 => self.ai_101_ancient_doom(world),
 			102 => self.ai_102_sand_elemental(world),
@@ -10962,6 +10970,285 @@ impl Npc {
 		// `flag2 && noTileCollide` free-flight branch is unreachable here.
 	}
 
+	/// `aiStyle == 94` for `NPCID.LunarTowerVortex` (`type 422`).
+	///
+	/// The server recording keeps `ai[2] == 0` and no shield globals are
+	/// modelled, so the death nova, the shield sound cycle and the
+	/// `dontTakeDamage` writes reduce to their RNG draws. Dust is not stored,
+	/// but every `Main.rand` call it makes still advances the `UpdateNPCs`
+	/// stream (the recorder ran `netMode == 2`, where `Dust.NewDust` itself
+	/// draws nothing), so those draws are replayed inline.
+	///
+	/// shortcut: the type 493/507/517 variants, the shield globals,
+	/// `Opacity`, `netUpdate`, `HitEffect` and the sound calls are not
+	/// modelled; only type 422 is constructible.
+	fn ai_094_lunar_tower_vortex(&mut self, world: &mut World) {
+		if self.ai[2] == 1.0 {
+			let speed = vector_length(self.velocity);
+			self.velocity = Vec2::new(0.0, speed);
+			if self.velocity.y < 0.25 {
+				self.velocity.y += 0.02;
+			}
+			if self.velocity.y > 0.25 {
+				self.velocity.y -= 0.02;
+			}
+			// `dontTakeDamage = true`.
+			self.ai[1] += 1.0;
+			if world.rng.next_below(5) == 0 && self.ai[1] < 120.0 {
+				for num1369 in 0..3 {
+					// `Dust.NewDust` draws nothing on a server; the position's
+					// `RotatedByRandom` and scale `NextFloat` still do.
+					let _ = world.rng.next_double();
+					let _ = world.rng.next_double();
+					let _ = world.rng.next_double() as f32;
+					let _ = world.rng.next_double() as f32;
+					let _ = num1369;
+				}
+			}
+			if self.ai[1] < 150.0 {
+				for _ in 0..3 {
+					if world.rng.next_below(4) == 0 {
+						let _ = world.rng.next_double() as f32;
+					}
+				}
+			}
+			if world.rng.next_below(5) == 0 && self.ai[1] < 150.0 {
+				for _ in 0..3 {
+					let _ = world.rng.next_double();
+					let _ = world.rng.next_double();
+					let _ = world.rng.next_double() as f32;
+					let _ = world.rng.next_double() as f32;
+					for _ in 0..6 {
+						let _ = world.rng.next_double() as f32;
+					}
+					// `Utils.SelectRandom<int>(Main.rand, 1, 18)`.
+					let _ = world.rng.next_below(2);
+				}
+			}
+			if world.rng.next_below(3) != 0 && self.ai[1] < 150.0 {
+				let _ = world.rng.next_double();
+				let _ = world.rng.next_double();
+				let _ = world.rng.next_double() as f32;
+			}
+			if self.ai[1] >= 180.0 {
+				self.life = 0;
+				self.active = false;
+			}
+			return;
+		}
+		if self.ai[3] > 0.0 {
+			self.ai[3] += 1.0;
+			if self.ai[3] > 120.0 {
+				self.ai[3] = 0.0;
+			}
+		}
+		// `dontTakeDamage = ShieldStrengthTowerVortex != 0`; the shield global
+		// is not modelled.
+		self.target_closest_without_facing(world);
+		if distance(player_center(world), self.center()) > 2000.0 {
+			self.local_ai[0] += 1.0;
+		}
+		if self.local_ai[0] >= 60.0 && world.net_mode != 1 {
+			self.local_ai[0] = 0.0;
+			self.life = (self.life + 200).clamp(0, self.life_max);
+		} else {
+			self.local_ai[0] = 0.0;
+		}
+		let angle = std::f32::consts::PI * 2.0 * self.ai[0] / 300.0;
+		self.velocity = Vec2::new(0.0, (f64::from(angle)).sin() as f32 * 0.5);
+
+		let origin = tile_coords(self.bottom());
+		let num1376 = 60;
+		if world.tiles.in_world(origin.0, origin.1, num1376)
+			&& world.tiles.get(origin.0, origin.1).is_some()
+		{
+			if let Some(result2) = find_down_solid(world, origin, 10) {
+				let num1377 = 1.0 - (origin.1 - result2.1).abs() as f32 / 10.0;
+				self.position.y -= 1.5 * num1377;
+			} else if find_down_solid(world, origin, 20).is_none() {
+				let mut num1378 = 1.0f32;
+				if let Some(result2) = find_down_solid(world, origin, 30) {
+					num1378 =
+						(get_lerp_value(20.0, 30.0, (origin.1 - result2.1).abs() as f32))
+							.clamp(0.0, 1.0);
+				}
+				self.position.y += 1.5 * num1378;
+			}
+		}
+
+		let num1379 = world.tiles.width * 16;
+		let num1380 = world.tiles.height * 16;
+		let num1381 = num1376 * 16;
+		let num1382 = 80;
+		let mut center = self.center();
+		if center.x < num1381 as f32 {
+			center.x = (num1381 + num1382) as f32;
+			self.position.x = center.x - (self.width / 2) as f32;
+		}
+		if center.x > (num1379 - num1381) as f32 {
+			center.x = (num1379 - num1381 - num1382) as f32;
+			self.position.x = center.x - (self.width / 2) as f32;
+		}
+		if center.y < num1381 as f32 {
+			center.y = (num1381 + num1382) as f32;
+			self.position.y = center.y - (self.height / 2) as f32;
+		}
+		if center.y > (num1380 - num1381) as f32 {
+			center.y = (num1380 - num1381 - num1382) as f32;
+			self.position.y = center.y - (self.height / 2) as f32;
+		}
+		// `Main.isThereAWorldSurface` is true and `Main.remixWorld` false for
+		// this world; the underground reposition needs `rockLayer`, which the
+		// port does not carry.
+		if !world.get_good_world
+			&& f64::from(self.bottom().y) > world.world_surface * 16.0 - 100.0
+		{
+			self.position.y =
+				world.world_surface as f32 * 16.0 - self.height as f32 - 100.0;
+		}
+		self.ai[0] += 1.0;
+		if self.ai[0] >= 300.0 {
+			self.ai[0] = 0.0;
+		}
+
+		if self.npc_type == npc::LUNAR_TOWER_VORTEX {
+			if world.rng.next_below(5) == 0 {
+				let _ = world.rng.next_double();
+				let _ = world.rng.next_double();
+				let _ = world.rng.next_double() as f32;
+			}
+			for _ in 0..3 {
+				if world.rng.next_below(5) == 0 {
+					let _ = world.rng.next_double() as f32;
+				}
+			}
+			if self.ai[1] > 0.0 {
+				self.ai[1] -= 1.0;
+			}
+			let player = player_center(world);
+			if world.net_mode != 1
+				&& self.ai[1] <= 0.0
+				&& !world.player_dead
+				&& distance(player, self.center()) < 3240.0
+				&& !can_hit_line(&world.tiles, self.center(), player)
+			{
+				self.ai[1] = 60.0 + world.rng.next_below(120) as f32;
+				let mut point6 = tile_coords(Vec2::new(
+					world.player_position.x + (world.player_width / 2) as f32,
+					world.player_position.y,
+				));
+				let flag103 =
+					count_npcs(world, 428) + count_npcs(world, 427) + count_npcs(world, 426)
+						< 14;
+				for _ in 0..10 {
+					if solid_tile_at(world, point6.0, point6.1) {
+						break;
+					}
+					if point6.1 <= 10 {
+						break;
+					}
+					point6.1 -= 1;
+				}
+				let (spawn_y, projectile_type, knock_back) = if flag103 {
+					(point6.1 * 16 + 24, 579, 0.0)
+				} else {
+					(point6.1 * 16 + 17, 578, 1.0)
+				};
+				world.spawned_projectiles.push(SpawnedProjectile {
+					// Projectile 579/578 is 32x32.
+					position: Vec2::new(
+						(point6.0 * 16 + 8) as f32 - 16.0,
+						spawn_y as f32 - 16.0,
+					),
+					velocity: Vec2::ZERO,
+					projectile_type,
+					damage: 0,
+					knock_back,
+					ai: [0.0, 0.0],
+				});
+			}
+			if world.net_mode != 1
+				&& self.ai[1] <= 0.0
+				&& !world.player_dead
+				&& distance(player, self.center()) < 1080.0
+				&& world.player_position.y - self.position.y < 400.0
+				&& count_npcs(world, 427)
+					+ count_npcs(world, 426) * 3
+					+ count_npcs(world, 428)
+					< 20
+			{
+				self.ai[1] = 420.0 + world.rng.next_below(360) as f32;
+				let point7 = tile_coords(self.center());
+				let point8 = tile_coords(player);
+				let vector194 = Vec2::new(
+					player.x - self.center().x,
+					player.y - self.center().y,
+				);
+				let num1388 = 3;
+				let num1389 = 8;
+				let num1390 = 2;
+				let mut num1391 = 0;
+				let mut flag104 = vector_length(vector194) > 2000.0;
+				while !flag104 && num1391 < 100 {
+					num1391 += 1;
+					let num1392 = world.rng.next_range(point8.0 - 20, point8.0 + 21);
+					let num1393 = world.rng.next_range(point8.1 - 20, point8.1 + 21);
+					let outside_player = num1393 < point8.1 - num1389
+						|| num1393 > point8.1 + num1389
+						|| num1392 < point8.0 - num1389
+						|| num1392 > point8.0 + num1389;
+					let outside_tower = num1393 < point7.1 - num1388
+						|| num1393 > point7.1 + num1388
+						|| num1392 < point7.0 - num1388
+						|| num1392 > point7.0 + num1388;
+					let inactive = world
+						.tiles
+						.get(num1392, num1393)
+						.is_some_and(|tile| !tile.active);
+					if outside_player && outside_tower && inactive {
+						let mut flag105 = true;
+						if world
+							.tiles
+							.get(num1392, num1393)
+							.is_some_and(|tile| tile.liquid > 0)
+						{
+							flag105 = false;
+						}
+						if flag105
+							&& solid_tiles(
+								&world.tiles,
+								(num1392 - num1390)..=(num1392 + num1390),
+								num1393 - num1390,
+								num1393 + num1390,
+							)
+						{
+							flag105 = false;
+						}
+						if flag105
+							&& !can_hit_line(&world.tiles, self.center(), player)
+						{
+							flag105 = false;
+						}
+						if flag105 {
+							world.spawned_projectiles.push(SpawnedProjectile {
+								position: Vec2::new(
+									(num1392 * 16 + 8) as f32 - 16.0,
+									(num1393 * 16 + 8) as f32 - 16.0,
+								),
+								velocity: Vec2::ZERO,
+								projectile_type: 579,
+								damage: 0,
+								knock_back: 0.0,
+								ai: [0.0, 0.0],
+							});
+							flag104 = true;
+						}
+					}
+				}
+			}
+		}
+	}
+
 	fn ai_091_granite_flyer(&mut self, world: &mut World) {
 		self.no_gravity = true;
 		self.no_tile_collide = false;
@@ -17352,6 +17639,34 @@ fn solid_top_tile(tile: &Tile) -> bool {
 
 /// `WorldGen.SolidTile` at a tile coordinate. XNA's `Main.tile` is null out of
 /// bounds, which `SolidTile` reports as solid.
+/// `Searches.Down` chained with `Conditions.IsSolid`: the first solid tile
+/// within `max_distance` rows below `origin`, exclusive of the range end.
+fn find_down_solid(world: &World, origin: (i32, i32), max_distance: i32) -> Option<(i32, i32)> {
+	for i in 0..max_distance {
+		let y = origin.1 + i;
+		if y >= world.tiles.height {
+			break;
+		}
+		let solid = world.tiles.in_world(origin.0, y, 10)
+			&& world
+				.tiles
+				.get(origin.0, y)
+				.is_some_and(solid_tile);
+		if solid {
+			return Some((origin.0, y));
+		}
+	}
+	None
+}
+
+/// `Utils.GetLerpValue` for a clamped `f32` range.
+fn get_lerp_value(from: f32, to: f32, value: f32) -> f32 {
+	if from == to {
+		return if value >= from { 1.0 } else { 0.0 };
+	}
+	(value - from) / (to - from)
+}
+
 fn solid_tile_at(world: &World, x: i32, y: i32) -> bool {
 	let Some(tile) = world.tiles.get(x, y) else {
 		return true;
