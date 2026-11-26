@@ -19,6 +19,22 @@ pub struct TileGrid {
 }
 
 impl TileGrid {
+    /// Creates a cleared grid: every tile is `Tile::default()`, matching
+    /// `WorldGen.clearWorld`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if either dimension is not positive.
+    #[must_use]
+    pub fn new(width: i32, height: i32) -> Self {
+        assert!(width > 0 && height > 0, "tile grid dimensions must be positive");
+        Self {
+            width,
+            height,
+            tiles: vec![Tile::default(); (width as usize) * (height as usize)],
+        }
+    }
+
     /// Reads a local oracle export. This is a test fixture format, not a game
     /// file format.
     ///
