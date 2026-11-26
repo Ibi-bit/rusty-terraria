@@ -1,10 +1,10 @@
-//! World generation state and the first twenty-four passes (`Terrain`,
+//! World generation state and the first twenty-five passes (`Terrain`,
 //! `Dunes`, `OceanSand`, `SandPatches`, `Tunnels`, `MountainCaves`,
 //! `DirtWallBackgrounds`, `RocksInDirt`, `DirtInRocks`, `Clay`,
 //! `SmallHoles`, `DirtLayerCaves`, `RockLayerCaves`, `SurfaceCaves`,
 //! `WavyCaves`, `IceBiome`, `Grass`, `Jungle`, `MudCavesToJungleGrass`,
 //! `DesertBiome`, `GlowingMushroomPatches`, `Marble`, `Granite`,
-//! `FloatingIslands`).
+//! `FloatingIslands`, `DirtToMud`).
 //!
 //! The oracle starts every pass with `Main.rand = new UnifiedRandom(seed)`, so
 //! each pass owns a fresh RNG stream. `Reset` runs before the pass list and
@@ -15,6 +15,7 @@ pub mod clay;
 pub mod desert;
 pub mod dirt_in_rocks;
 pub mod dirt_layer_caves;
+pub mod dirt_to_mud;
 pub mod dirt_walls;
 pub mod dunes;
 pub mod floating_islands;
@@ -535,6 +536,22 @@ pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dir
 	);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	floating_islands::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-24 (`Terrain` through `DirtToMud`), each on its own
+/// `Main.rand` stream.
+#[must_use]
+pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_jungle_mud_caves_to_jungle_grass_desert_glowing_mushroom_patches_marble_granite_floating_islands_and_dirt_to_mud(
+	seed: i32,
+	width: i32,
+	height: i32,
+) -> World {
+	let mut world = generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_jungle_mud_caves_to_jungle_grass_desert_glowing_mushroom_patches_marble_granite_and_floating_islands(
+		seed, width, height,
+	);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	dirt_to_mud::apply_pass(&mut world, &mut rng);
 	world
 }
 
