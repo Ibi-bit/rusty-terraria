@@ -17,8 +17,10 @@ outside the repository and are never committed; only the scripts are.
 | Eater of Souls | `scripts/run-oracle.sh /tmp/dumps/npc6 --npc=6` |
 | Merchant, Fire Imp, Burning Sphere, Man Eater, Goldfish, Vulture, Pixie | `scripts/run-oracle.sh /tmp/dumps/npcN --npc=N` |
 | NPC styles 12, 18, 19, 20, 21, 23, 24, 25 | `scripts/run-oracle.sh /tmp/dumps/npcN --npc=N` |
+| King Slime, Giant Tortoise, Unicorn | `scripts/run-oracle.sh /tmp/dumps/npcN --npc=N` |
 | Wooden arrow | `scripts/run-oracle.sh /tmp/dumps/projectile --projectile` |
 | Throwing knife | `scripts/run-oracle.sh /tmp/dumps/proj3 --projectile=3` |
+| Projectile styles 21, 36, 40 | `scripts/run-oracle.sh /tmp/dumps/projN --projectile=N` |
 | Arrow hitting ground | `scripts/run-oracle.sh /tmp/dumps/projground --projground` |
 | Block placement | `scripts/run-oracle.sh /tmp/dumps/place --place` |
 | Pickaxe mining | `scripts/run-oracle.sh /tmp/dumps/mine --mine` |
