@@ -24,6 +24,8 @@ pub struct ResetValues {
 	pub jungle_origin_x: i32,
 	pub snow_origin_left: i32,
 	pub snow_origin_right: i32,
+	/// `GenVars.CurrentDungeonGenVars.dungeonSide == DungeonSide.Right`.
+	pub dungeon_side_right: bool,
 }
 
 /// Returns `(leftBeachEnd, rightBeachStart)` after resetting `Main.rand`.
@@ -117,6 +119,7 @@ pub fn reset_values(seed: i32, width: i32) -> ResetValues {
 		jungle_origin_x,
 		snow_origin_left,
 		snow_origin_right,
+		dungeon_side_right: !side_left,
 	}
 }
 
