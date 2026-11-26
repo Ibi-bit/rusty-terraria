@@ -9,4 +9,7 @@ pub struct Tile {
     pub tile_type: u16,
     pub wall: u16,
     pub liquid: u8,
+    /// `Tile.liquidType()`: 0 water, 1 lava, 2 honey, 3 shimmer. The oracle
+    /// hash does not pack it, but `Liquid.QuickWater` branches on it.
+    pub liquid_type: u8,
 }

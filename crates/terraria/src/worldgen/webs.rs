@@ -163,6 +163,7 @@ fn tile_runner(
 				tile.tile_type = WEB;
 				tile.active = true;
 				tile.liquid = 0;
+				tile.liquid_type = 0;
 			}
 		}
 

@@ -237,6 +237,7 @@ mod tests {
 		tile.active = false;
 		tile.tile_type = 0;
 		tile.liquid = 0;
+		tile.liquid_type = 0;
 	}
 
 	#[test]

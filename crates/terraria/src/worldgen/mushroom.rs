@@ -263,6 +263,7 @@ fn shroom_patch(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32) {
 				// store; `TileRunner` only fills lava below `lavaLine`.
 				if distance < num5 * 0.8 && l > lava_line {
 					world.tiles.get_mut(k, l).unwrap().liquid = 0;
+					world.tiles.get_mut(k, l).unwrap().liquid_type = 0;
 				}
 				if distance < num5 * 0.2 && f64::from(l) < val_y {
 					let tile = world.tiles.get_mut(k, l).unwrap();
@@ -501,6 +502,7 @@ fn tile_runner(
 				}
 				if tile_type == i32::from(MUD) && l > water_line && tile.liquid > 0 {
 					tile.liquid = 0;
+					tile.liquid_type = 0;
 				}
 			}
 		}

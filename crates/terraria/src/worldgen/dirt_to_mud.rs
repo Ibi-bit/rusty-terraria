@@ -177,6 +177,7 @@ fn tile_runner(
 				// `addTile` is false, so the active flag stays as it was.
 				if l > water_line && tile.liquid > 0 {
 					tile.liquid = 0;
+					tile.liquid_type = 0;
 				}
 			}
 		}

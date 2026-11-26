@@ -865,10 +865,33 @@ fn clear_tile_framed(
 fn reset_to_type(world: &mut World, x: i32, y: i32, tile_type: u16) {
 	if let Some(tile) = world.tiles.get_mut(x, y) {
 		tile.liquid = 0;
+		tile.liquid_type = 0;
 		tile.active = true;
 		tile.tile_type = tile_type;
 	}
 	world.tiles.set_slope(x, y, 0);
+}
+
+/// `GraniteBiome.ShouldUseLava`.
+fn should_use_lava(world: &World, origin_x: i32, origin_y: i32) -> bool {
+	let half = MAGMA_SIZE / 2;
+	if origin_y + half <= world.gen.lava_line - 30 {
+		return false;
+	}
+	for i in -50..50 {
+		for j in -50..50 {
+			let x = origin_x + half + i;
+			let y = origin_y + half + j;
+			if world.tiles.in_world(x, y, 10) {
+				if let Some(tile) = world.tiles.get(x, y) {
+					if tile.active && matches!(tile.tile_type, 147 | 161 | 162 | 163 | 200) {
+						return false;
+					}
+				}
+			}
+		}
+	}
+	true
 }
 
 /// `GraniteBiome.PlaceGranite`.
@@ -881,6 +904,7 @@ fn place_granite(
 	origin_y: i32,
 	area: Area,
 ) {
+	let use_lava = should_use_lava(world, origin_x, origin_y);
 	for i in area.left..area.right {
 		for j in area.top..area.bottom {
 			if !world.tiles.in_world(origin_x + i, origin_y + j, 10) {
@@ -908,6 +932,12 @@ fn place_granite(
 			} else if magma.resistance < 0.01 {
 				clear_tile_framed(world, frames, rng, tile_x, tile_y);
 				world.tiles.get_mut(tile_x, tile_y).unwrap().wall = GRANITE_WALL;
+			}
+			if use_lava {
+				let tile = world.tiles.get_mut(tile_x, tile_y).unwrap();
+				if tile.liquid > 0 {
+					tile.liquid_type = 1;
+				}
 			}
 		}
 	}

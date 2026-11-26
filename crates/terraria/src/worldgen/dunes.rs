@@ -303,6 +303,7 @@ fn place_curved_line(
 					tile.tile_type = 0;
 					tile.wall = 0;
 					tile.liquid = 0;
+					tile.liquid_type = 0;
 				}
 			}
 			for j in p2.1..num4 {
@@ -310,6 +311,7 @@ fn place_curved_line(
 				tile.active = true;
 				tile.tile_type = 53;
 				tile.liquid = 0;
+				tile.liquid_type = 0;
 			}
 		}
 		t += num;

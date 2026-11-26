@@ -778,6 +778,7 @@ fn place_slab(
 			let tile = world.tiles.get_mut(origin_x + i, origin_y + j).unwrap();
 			// `Tile.ResetToType` clears liquid, frame and slope but keeps the wall.
 			tile.liquid = 0;
+			tile.liquid_type = 0;
 			tile.active = true;
 			tile.tile_type = tile_type;
 			tile.active = slab.state.filled(i, j, scale);
