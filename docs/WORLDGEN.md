@@ -29,6 +29,11 @@ hash. `-tiles` writes the 4200x1200 TRTL grid. Snapshots are deterministic:
 A snapshot is raw tiles only: `WorldGen.Finish` has not run, so spawn point,
 chests and metadata are not meaningful. Compare tiles, not saved worlds.
 
+Every worldgen integration test reads the same `ORACLE_WORLDGEN` variable, so
+run them one at a time with the matching snapshot. Setting it to `wg4.trtl`
+for the whole workspace makes the earlier passes compare against the wrong
+file and fail.
+
 ## Porting a pass
 
 1. Generate the snapshot for pass N and the previous one for pass N-1.
