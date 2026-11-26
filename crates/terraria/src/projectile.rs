@@ -1,10 +1,11 @@
-//! Projectile physics, ported from `Projectile.Update`, `AI_001` and the
-//! generic `aiStyle == 2` body.
+//! Projectile physics, ported from `Projectile.Update`, `AI_001`, the generic
+//! `aiStyle == 2` body and the type-182 branch of `AI_003_Boomerang`.
 //!
-//! The wooden arrow (type 1, aiStyle 1) and throwing knife (type 3, aiStyle 2)
-//! are ported: world-bounds despawn, per-style gravity, terminal fall speed,
-//! lifetime and `Collision.TileCollision` against full solid tiles. Rotation is
-//! not dumped, so it is not modelled.
+//! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2)
+//! and Possessed Hatchet (type 182, aiStyle 3) are ported: world-bounds
+//! despawn, per-style gravity, terminal fall speed, lifetime,
+//! `Collision.TileCollision` against full solid tiles, and the hatchet's
+//! `extraUpdates` sub-steps. Rotation is not dumped, so it is not modelled.
 
 use crate::data;
 use crate::world::{tile_traits, TileGrid};
@@ -23,10 +24,19 @@ pub struct ProjectileBody {
     pub height: i32,
     pub time_left: i32,
     pub active: bool,
-    /// `Projectile.ai[0]`, incremented every tick by both ported AI styles.
+    /// `Projectile.ai[0]`.
     ai0: f32,
+    /// `Projectile.ai[1]`; the hatchet counts sub-updates here.
+    ai1: f32,
     /// `Projectile.aiStyle`, selecting which AI body `step` runs.
     ai_style: i32,
+    /// `Projectile.extraUpdates`: additional sub-updates per `Update` call.
+    extra_updates: i32,
+    /// `Projectile.tileCollide`.
+    tile_collide: bool,
+    /// Center of `Main.player[owner]`, used by the returning hatchet. The
+    /// oracle spawns it ownerless (owner 255), whose player is at the origin.
+    owner_center: Vec2,
 }
 
 impl ProjectileBody {
@@ -41,7 +51,11 @@ impl ProjectileBody {
             time_left: 1200,
             active: true,
             ai0: 0.0,
+            ai1: 0.0,
             ai_style: 1,
+            extra_updates: 0,
+            tile_collide: true,
+            owner_center: Vec2::ZERO,
         }
     }
 
@@ -57,13 +71,50 @@ impl ProjectileBody {
             time_left: stats.time_left,
             active: true,
             ai0: 0.0,
+            ai1: 0.0,
             ai_style: stats.ai_style,
+            extra_updates: 0,
+            tile_collide: true,
+            owner_center: Vec2::ZERO,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the Possessed Hatchet (type 182, aiStyle 3).
+    #[must_use]
+    pub fn possessed_hatchet(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(182).expect("projectile 182 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai_style: stats.ai_style,
+            // `SetDefaults` sets `extraUpdates = 1`, so `Update` runs twice per tick.
+            extra_updates: 1,
+            tile_collide: stats.tile_collide,
+            owner_center: Vec2::ZERO,
         }
     }
 
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
+            return;
+        }
+
+        // `Update` runs `extraUpdates + 1` sub-steps; aiStyle 3 is exempt from
+        // the world-bounds despawn at the top of each sub-step.
+        if self.ai_style == 3 {
+            for _ in 0..=self.extra_updates {
+                if !self.active {
+                    break;
+                }
+                self.step_ai_003(world);
+            }
             return;
         }
 
@@ -166,6 +217,116 @@ impl ProjectileBody {
         self.time_left -= 1;
         if self.time_left <= 0 {
             self.active = false;
+        }
+    }
+
+    /// `AI_003_Boomerang` for the Possessed Hatchet (type 182): thrown
+    /// outbound for 30 sub-updates, then steered back at its owner.
+    fn step_ai_003(&mut self, world: &TileGrid) {
+        let center = Vec2::new(
+            self.position.x + self.width as f32 * 0.5,
+            self.position.y + self.height as f32 * 0.5,
+        );
+
+        if self.ai0 == 0.0 {
+            self.ai1 += 1.0;
+            // shortcut: the NPC homing scan is not ported; the recorded run
+            // has no chaseable NPC in line of sight, so `flag2` stays false.
+            let target = Vec2::new(
+                center.x + self.velocity.x * 100.0,
+                center.y + self.velocity.y * 100.0,
+            );
+            if self.ai1 >= 30.0 {
+                self.ai0 = 1.0;
+                self.ai1 = 0.0;
+            }
+            let mut dx = target.x - center.x;
+            let mut dy = target.y - center.y;
+            let distance = (dx * dx + dy * dy).sqrt();
+            let scale = 12.0 / distance;
+            dx *= scale;
+            dy *= scale;
+            self.steer(dx, dy, 0.25, true);
+        } else {
+            self.tile_collide = false;
+            let mut dx = self.owner_center.x - center.x;
+            let mut dy = self.owner_center.y - center.y;
+            let distance = (dx * dx + dy * dy).sqrt();
+            if distance > 3000.0 {
+                self.active = false;
+            }
+            let scale = 16.0 / distance;
+            dx *= scale;
+            dy *= scale;
+            self.steer(dx, dy, 1.2, false);
+        }
+
+        // HandleMovement's collision pass.
+        if self.tile_collide {
+            let last_velocity = self.velocity;
+            // `GetCollisionParams` shrinks type 182's 30x30 body to a 10x10 box
+            // centred on it.
+            let collision_position = Vec2::new(self.position.x + 10.0, self.position.y + 10.0);
+            self.velocity = tile_collision(
+                world,
+                collision_position,
+                self.velocity,
+                self.width - 20,
+                self.height - 20,
+            );
+            let out_of_world = self.position.x <= 0.0
+                || self.position.x + self.width as f32 >= (world.width * 16) as f32
+                || self.position.y <= 0.0
+                || self.position.y + self.height as f32 >= (world.height * 16) as f32;
+            if self.velocity != last_velocity || out_of_world {
+                // aiStyle 3 bounces once and sets `ai[0] = 1`. `SlopeCollision`
+                // leaves an axis-aligned position in place, so only the
+                // reversed velocity is applied by `UpdatePosition`.
+                self.ai0 = 1.0;
+                self.ai1 = 0.0;
+                self.velocity = Vec2::new(-last_velocity.x, -last_velocity.y);
+            }
+        }
+
+        // UpdatePosition.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        // `Update` returns before the lifetime tick when the AI killed it.
+        if !self.active {
+            return;
+        }
+        self.time_left -= 1;
+        if self.time_left <= 0 {
+            self.active = false;
+        }
+    }
+
+    /// The shared `AI_003` steering step. `twice` is the outbound branch's
+    /// `num16 * 2f` correction; the returning branch adds `num29` once.
+    fn steer(&mut self, target_x: f32, target_y: f32, accel: f32, twice: bool) {
+        let correction = if twice { accel * 2.0 } else { accel };
+        if self.velocity.x < target_x {
+            self.velocity.x += accel;
+            if self.velocity.x < 0.0 && target_x > 0.0 {
+                self.velocity.x += correction;
+            }
+        } else if self.velocity.x > target_x {
+            self.velocity.x -= accel;
+            if self.velocity.x > 0.0 && target_x < 0.0 {
+                self.velocity.x -= correction;
+            }
+        }
+        if self.velocity.y < target_y {
+            self.velocity.y += accel;
+            if self.velocity.y < 0.0 && target_y > 0.0 {
+                self.velocity.y += correction;
+            }
+        } else if self.velocity.y > target_y {
+            self.velocity.y -= accel;
+            if self.velocity.y > 0.0 && target_y < 0.0 {
+                self.velocity.y -= correction;
+            }
         }
     }
 }
@@ -411,6 +572,122 @@ mod tests {
     fn throwing_knife_despawns_when_lifetime_ends() {
         let world = grid(100, 100, &[]);
         let mut body = ProjectileBody::throwing_knife(Vec2::new(100.0, 100.0), Vec2::new(0.0, 0.0));
+        body.time_left = 1;
+        body.step(&world);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.active);
+    }
+
+    fn assert_vec_close(actual: Vec2, expected: Vec2) {
+        assert!(
+            (actual.x - expected.x).abs() <= 1e-5 && (actual.y - expected.y).abs() <= 1e-5,
+            "expected {expected:?}, actual {actual:?}"
+        );
+    }
+
+    #[test]
+    fn possessed_hatchet_uses_oracle_defaults() {
+        let body = ProjectileBody::possessed_hatchet(Vec2::ZERO, Vec2::ZERO);
+        assert_eq!(body.width, 30);
+        assert_eq!(body.height, 30);
+        assert_eq!(body.time_left, 3600);
+        assert_eq!(body.ai_style, 3);
+        assert_eq!(body.extra_updates, 1);
+        assert!(body.tile_collide);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn possessed_hatchet_runs_two_sub_updates() {
+        let world = grid(600, 600, &[]);
+        let mut body =
+            ProjectileBody::possessed_hatchet(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.step(&world);
+        assert_eq!(body.position, Vec2::new(108.75, 95.25));
+        assert_eq!(body.velocity, Vec2::new(4.5, -2.5));
+        assert_eq!(body.time_left, 3598);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn possessed_hatchet_switches_to_return_at_30_sub_updates() {
+        let world = grid(600, 600, &[]);
+        let mut body =
+            ProjectileBody::possessed_hatchet(Vec2::new(500.0, 500.0), Vec2::new(4.0, -2.0));
+        for _ in 0..15 {
+            body.step(&world);
+        }
+        assert_eq!(body.ai0, 1.0);
+        assert_eq!(body.ai1, 0.0);
+        assert_eq!(body.velocity, Vec2::new(9.5, -7.5));
+        assert!(body.tile_collide);
+    }
+
+    #[test]
+    fn possessed_hatchet_kills_when_owner_is_out_of_range() {
+        let world = grid(600, 600, &[]);
+        let mut body =
+            ProjectileBody::possessed_hatchet(Vec2::new(5000.0, 500.0), Vec2::new(9.5, -7.5));
+        body.ai0 = 1.0;
+        body.step(&world);
+        assert!(!body.active);
+        // Kill() still leaves the returning steer and one UpdatePosition.
+        assert_vec_close(body.velocity, Vec2::new(7.1, -6.3));
+        assert_vec_close(body.position, Vec2::new(5007.1, 493.7));
+    }
+
+    #[test]
+    fn possessed_hatchet_steers_back_toward_owner() {
+        let world = grid(600, 600, &[]);
+        let mut body =
+            ProjectileBody::possessed_hatchet(Vec2::new(500.0, 500.0), Vec2::new(9.5, -7.5));
+        body.ai0 = 1.0;
+        body.owner_center = Vec2::new(500.0, 500.0);
+        body.step_ai_003(&world);
+        assert_vec_close(body.velocity, Vec2::new(7.1, -8.7));
+        assert!(body.active);
+    }
+
+    #[test]
+    fn possessed_hatchet_return_steer_crosses_zero_once() {
+        let world = grid(600, 600, &[]);
+        let mut body =
+            ProjectileBody::possessed_hatchet(Vec2::new(500.0, 500.0), Vec2::new(-10.0, -10.0));
+        body.ai0 = 1.0;
+        body.owner_center = Vec2::new(2000.0, 2000.0);
+        body.step_ai_003(&world);
+        // Both components cross zero and get the returning branch's single
+        // extra `num29` push.
+        assert_vec_close(body.velocity, Vec2::new(-7.6, -7.6));
+    }
+
+    #[test]
+    fn possessed_hatchet_bounces_off_wall() {
+        let world = grid(20, 50, &[(10, 6), (10, 7)]);
+        // Collision box is (position + 10) with size 10x10.
+        let mut body =
+            ProjectileBody::possessed_hatchet(Vec2::new(170.0, 90.0), Vec2::new(-10.0, 0.0));
+        body.step_ai_003(&world);
+        assert_eq!(body.ai0, 1.0);
+        assert!(body.active);
+        // Outbound steering makes it -10.25; the bounce negates that.
+        assert_eq!(body.velocity, Vec2::new(10.25, 0.0));
+    }
+
+    #[test]
+    fn possessed_hatchet_bounces_at_world_edge() {
+        let world = grid(100, 100, &[]);
+        let mut body =
+            ProjectileBody::possessed_hatchet(Vec2::new(0.0, 100.0), Vec2::new(4.0, -2.0));
+        body.step_ai_003(&world);
+        assert_eq!(body.ai0, 1.0);
+        assert_eq!(body.velocity, Vec2::new(-4.25, 2.25));
+    }
+
+    #[test]
+    fn possessed_hatchet_despawns_when_lifetime_ends() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::possessed_hatchet(Vec2::new(100.0, 100.0), Vec2::ZERO);
         body.time_left = 1;
         body.step(&world);
         assert_eq!(body.time_left, 0);
