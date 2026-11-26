@@ -1,13 +1,13 @@
 //! Projectile physics, ported from `Projectile.Update`, `AI_001`, the generic
-//! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang` and the
-//! `aiStyle == 4` body for type 7.
+//! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang`, the
+//! `aiStyle == 4` body for type 7 and the `aiStyle == 8` body for type 15.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
-//! Possessed Hatchet (type 182, aiStyle 3) and magic missile (type 7,
-//! aiStyle 4) are ported: world-bounds despawn, per-style gravity, terminal
-//! fall speed, lifetime, `Collision.TileCollision` against full solid tiles,
-//! and the hatchet's `extraUpdates` sub-steps. Rotation is not dumped, so it
-//! is not modelled.
+//! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4)
+//! and Ball O' Fire (type 15, aiStyle 8) are ported: world-bounds despawn,
+//! per-style gravity, terminal fall speed, lifetime,
+//! `Collision.TileCollision` against full solid tiles, and the hatchet's
+//! `extraUpdates` sub-steps. Rotation is not dumped, so it is not modelled.
 
 use crate::data;
 use crate::world::{tile_traits, TileGrid};
@@ -108,6 +108,28 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 15 Ball O' Fire (aiStyle 8).
+    #[must_use]
+    pub fn ball_of_fire(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(15).expect("projectile 15 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            // `SetDefaults` sets `alpha = 100`.
+            alpha: 100,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            tile_collide: stats.tile_collide,
+            owner_center: Vec2::ZERO,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the type 7 magic missile (aiStyle 4).
     #[must_use]
     pub fn magic_missile(position: Vec2, velocity: Vec2) -> Self {
@@ -166,6 +188,11 @@ impl ProjectileBody {
 
         if self.ai_style == 4 {
             self.step_ai_004();
+            return;
+        }
+
+        if self.ai_style == 8 {
+            self.step_ai_008(world);
             return;
         }
 
@@ -405,6 +432,62 @@ impl ProjectileBody {
         }
 
         self.finish_lifetime();
+    }
+
+    /// `aiStyle == 8` for type 15 (Ball O' Fire): gravity starts after 20
+    /// ticks, then a tile hit reverses the component and counts a bounce; the
+    /// sixth bounce kills it.
+    fn step_ai_008(&mut self, world: &TileGrid) {
+        // The C# body also plays sounds and only changes presentation for
+        // type 15; those do not feed back into the simulation.
+        self.ai1 += 1.0;
+        if self.ai1 >= 20.0 {
+            self.velocity.y += 0.2;
+        }
+        if self.velocity.y > 16.0 {
+            self.velocity.y = 16.0;
+        }
+
+        // HandleMovement's direct `Collision.TileCollision` path. For type 15
+        // `GetCollisionParams` keeps the full 16x16 body at `position`.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let collided = self.velocity != last_velocity;
+
+        if collided {
+            self.ai0 += 1.0;
+            // The type 15 case of the style-8 switch sets six bounces.
+            if self.ai0 >= 6.0 {
+                // `position += velocity; Kill();` then `Update` returns before
+                // UpdatePosition and the lifetime tick.
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.active = false;
+                return;
+            }
+            // A downward hit that still resolved above 4 px/tick loses 20%;
+            // every other hit mirrors the pre-collision velocity.
+            if self.velocity.y > 4.0 {
+                if self.velocity.y != last_velocity.y {
+                    self.velocity.y = -last_velocity.y * 0.8;
+                }
+            } else if self.velocity.y != last_velocity.y {
+                self.velocity.y = -last_velocity.y;
+            }
+            if self.velocity.x != last_velocity.x {
+                self.velocity.x = -last_velocity.x;
+            }
+        }
+
+        // UpdatePosition.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        self.time_left -= 1;
+        if self.time_left <= 0 {
+            self.active = false;
+        }
     }
 
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
@@ -829,6 +912,94 @@ mod tests {
         // The kill happens in AI before `Update`'s `timeLeft--`.
         assert_eq!(body.time_left, 3544);
         assert_eq!(body.position, Vec2::new(104.0, 98.0));
+    }
+
+    #[test]
+    fn ball_of_fire_uses_oracle_defaults() {
+        let body = ProjectileBody::ball_of_fire(Vec2::new(0.0, 0.0), Vec2::new(0.0, 0.0));
+        assert_eq!(body.width, 16);
+        assert_eq!(body.height, 16);
+        assert_eq!(body.time_left, 3600);
+        assert_eq!(body.ai_style, 8);
+        assert_eq!(body.alpha, 100);
+        assert!(body.tile_collide);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn ball_of_fire_gravity_starts_at_20_ticks() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::ball_of_fire(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        for _ in 0..19 {
+            body.step(&world);
+        }
+        assert_eq!(body.velocity.y, -2.0);
+        body.step(&world);
+        assert!((body.velocity.y + 1.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ball_of_fire_clamps_terminal_fall_speed() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::ball_of_fire(Vec2::new(100.0, 100.0), Vec2::new(0.0, 40.0));
+        body.step(&world);
+        assert_eq!(body.velocity.y, 16.0);
+    }
+
+    #[test]
+    fn ball_of_fire_mirrors_floor_bounce() {
+        let world = grid(4, 100, &[(0, 20), (1, 20), (2, 20), (3, 20)]);
+        let mut body = ProjectileBody::ball_of_fire(Vec2::new(10.0, 300.0), Vec2::new(2.0, 6.0));
+        body.step(&world);
+        // Collision resolves Y to 4, which is not above the fast threshold.
+        assert_eq!(body.velocity, Vec2::new(2.0, -6.0));
+        assert_eq!(body.position, Vec2::new(12.0, 294.0));
+        assert_eq!(body.ai0, 1.0);
+        assert_eq!(body.time_left, 3599);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn ball_of_fire_fast_floor_bounce_scales_by_0_8() {
+        let world = grid(4, 100, &[(0, 20), (1, 20), (2, 20), (3, 20)]);
+        let mut body = ProjectileBody::ball_of_fire(Vec2::new(10.0, 295.0), Vec2::new(2.0, 15.0));
+        body.step(&world);
+        // The resolved downward step is 9 (> 4), so type 15 uses -0.8 * last Y.
+        assert!((body.velocity.y + 12.0).abs() < 1e-6);
+        assert_eq!(body.velocity.x, 2.0);
+        assert_eq!(body.position, Vec2::new(12.0, 283.0));
+    }
+
+    #[test]
+    fn ball_of_fire_mirrors_wall_hit_only_on_x() {
+        let world = grid(20, 50, &[(10, 6), (10, 7)]);
+        let mut body = ProjectileBody::ball_of_fire(Vec2::new(140.0, 100.0), Vec2::new(11.0, 5.0));
+        body.step(&world);
+        // The resolved X is 4; Y is untouched and stays 5, so only X mirrors.
+        assert_eq!(body.velocity, Vec2::new(-11.0, 5.0));
+        assert_eq!(body.position, Vec2::new(129.0, 105.0));
+    }
+
+    #[test]
+    fn ball_of_fire_sixth_bounce_kills_without_lifetime_tick() {
+        let world = grid(4, 100, &[(0, 20), (1, 20), (2, 20), (3, 20)]);
+        let mut body = ProjectileBody::ball_of_fire(Vec2::new(10.0, 300.0), Vec2::new(0.0, 6.0));
+        body.ai0 = 5.0;
+        body.step(&world);
+        assert_eq!(body.ai0, 6.0);
+        assert_eq!(body.position, Vec2::new(10.0, 304.0));
+        assert_eq!(body.time_left, 3600);
+        assert!(!body.active);
+    }
+
+    #[test]
+    fn ball_of_fire_despawns_when_lifetime_ends() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::ball_of_fire(Vec2::new(100.0, 100.0), Vec2::ZERO);
+        body.time_left = 1;
+        body.step(&world);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.active);
     }
 
     fn assert_close(tick: u64, field: &str, expected: f32, actual: f32, mismatches: &mut u32) {
