@@ -630,6 +630,15 @@ impl Npc {
 		Self::from_stats(npc::ANCIENT_LIGHT, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.AncientDoom` (`type 523`, `aiStyle 101`).
+	#[must_use]
+	pub fn ancient_doom(position: Vec2) -> Self {
+		let mut npc = Self::from_stats(npc::ANCIENT_DOOM, position);
+		// `SetDefaults` fades the fully transparent doom in from `alpha = 255`.
+		npc.alpha = 255.0;
+		npc
+	}
+
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
 	fn from_stats(npc_type: i16, position: Vec2) -> Self {
 		let stats = crate::data::npc(npc_type as u16).expect("ported NPC stats exist");
@@ -1451,6 +1460,7 @@ impl Npc {
 			88 => self.ai_088_mothron(world),
 			91 => self.ai_091_granite_flyer(world),
 			100 => self.ai_100_ancient_light(world),
+			101 => self.ai_101_ancient_doom(world),
 			102 => self.ai_102_sand_elemental(world),
 			103 => self.ai_103_sand_shark(world),
 			110 => self.ai_110_betsy(world),
@@ -12556,6 +12566,84 @@ impl Npc {
 			if vector_length(self.velocity) < 0.2 {
 				self.velocity = Vec2::ZERO;
 			}
+		}
+	}
+
+	/// The inline `aiStyle == 101` block of `NPC.AI` for the Ancient Doom
+	/// (`NPCID.AncientDoom`, `type 523`).
+	///
+	/// It races a 120-tick fade from the cultist's remaining life, then bursts
+	/// four `ANCIENT_DOOM_PROJECTILE`s and deactivates at tick 420. A missing
+	/// or non-cultist parent makes it deactivate on its first update.
+	///
+	/// shortcut: the three `Dust.NewDust` bursts and `HitEffect` are visuals
+	/// only; their `Main.rand` draws are not replayed.
+	fn ai_101_ancient_doom(&mut self, world: &mut World) {
+		let num1453 = 420.0f32;
+		let num1454 = 120.0f32;
+		let mut num1455 = 1i32;
+		let value2 = 0.0f32;
+		let value3 = 1.0f32;
+		let num1456 = 4.0f32;
+		let mut flag111 = !(self.ai[1] >= 0.0)
+			|| !world
+				.npcs
+				.get(self.ai[0] as usize)
+				.is_some_and(|npc| npc.active);
+		let parent = world.npcs.get(self.ai[0] as usize);
+		match parent {
+			Some(parent) if parent.npc_type == npc::CULTIST_BOSS => {
+				if parent.life < parent.life_max / 2 {
+					num1455 = 2;
+				}
+				if parent.life < parent.life_max / 4 {
+					num1455 = 3;
+				}
+			}
+			_ => flag111 = true,
+		}
+		self.ai[1] += num1455 as f32;
+		let mut num1457 = self.ai[1] / num1454;
+		num1457 = num1457.clamp(0.0, 1.0);
+		let center = self.center();
+		self.position = center;
+		self.scale = lerp_scalar(value2, value3, num1457);
+		self.position = Vec2::new(
+			center.x - (self.width / 2) as f32,
+			center.y - (self.height / 2) as f32,
+		);
+		self.alpha = (255.0f32 - num1457 * 255.0f32) as i32 as f32;
+		self.local_ai[0] += std::f32::consts::PI / 60.0;
+		let angle = self.ai[1] * (std::f32::consts::PI * 2.0) / 60.0;
+		self.local_ai[1] = 0.25f32 + rotate(Vec2::new(0.0, 1.0), angle).y * 0.25f32;
+		if self.ai[1] >= num1453 {
+			flag111 = true;
+			if world.net_mode != 1 {
+				for num1458 in 0..4 {
+					let vector210 = rotate(
+						Vec2::new(0.0, -num1456),
+						std::f32::consts::PI / 2.0 * num1458 as f32,
+					);
+					let stats = crate::data::projectile(593)
+						.expect("Ancient Doom projectile stats exist");
+					let center = self.center();
+					world.spawned_projectiles.push(SpawnedProjectile {
+						position: Vec2::new(
+							center.x - stats.width as f32 * 0.5,
+							center.y - stats.height as f32 * 0.5,
+						),
+						velocity: vector210,
+						projectile_type: 593,
+						damage: 30,
+						knock_back: 0.0,
+						ai: [0.0, 0.0],
+					});
+				}
+			}
+		}
+		if flag111 {
+			// `HitEffect(0, 9999.0)` only spawns visuals.
+			self.active = false;
 		}
 	}
 
