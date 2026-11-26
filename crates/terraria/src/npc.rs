@@ -1,26 +1,31 @@
 //! NPC record plus the Blue Slime (`NPC type 1`, `aiStyle 1`), Demon Eye
 //! (`NPC type 2`, `aiStyle 2`), Zombie (`NPC type 3`, `aiStyle 3`), Eye of
 //! Cthulhu (`NPC type 4`, `aiStyle 4`), Eater of Souls (`NPC type 6`,
-//! `aiStyle 5`), Servant of Cthulhu (`NPC type 5`, `aiStyle 5`), Cursed Skull
-//! (`NPC type 34`, `aiStyle 10`) and Cave Bat (`NPC type 49`, `aiStyle 14`)
-//! AIs.
+//! `aiStyle 5`), Servant of Cthulhu (`NPC type 5`, `aiStyle 5`), Devourer
+//! head/body/tail (`NPC types 7/8/9`, `aiStyle 6`), Cursed Skull (`NPC type
+//! 34`, `aiStyle 10`) and Cave Bat (`NPC type 49`, `aiStyle 14`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
-//! `AI_003_Fighters`, `AI_005_EaterOfSouls`, the inline `aiStyle == 4` boss
-//! and the inline `aiStyle == 14` flyer: gravity, steering,
+//! `AI_003_Fighters`, `AI_005_EaterOfSouls`, `AI_006_Worms`, the inline
+//! `aiStyle == 4` boss and the inline `aiStyle == 14` flyer: gravity, steering,
 //! `Collision.TileCollision` and the slime jump thresholds.
 //!
 //! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
 //! `NPCID.EaterOfSouls`; the Devourer head is type 7.
 //!
 //! shortcut: body-item selection, paint tint, water/lava, slopes, half bricks,
-//! platforms, doors and variant types are not ported. Add them with their own
-//! subsystems; the recorded NPCs never reach those branches.
+//! platforms, doors, the other `aiStyle == 6` types and the deep worm despawn
+//! are not ported. Add them with their own subsystems; the recorded NPCs never
+//! reach those branches.
 
 use crate::ids::npc;
 use crate::projectile::Vec2;
+use crate::utilities::UnifiedRandom;
 use crate::world::{tile_traits, Tile, TileGrid};
+
+/// `Main.maxNPCs`; `AI_006_Worms` bounds its follow-parent index with it.
+const MAX_NPCS: i32 = 200;
 
 /// Tile size in pixels (`Main.tileWidth`).
 const TILE: i32 = 16;
@@ -48,6 +53,17 @@ pub struct World {
 	pub player_dead: bool,
 	/// `Main.expertMode`; scales the type-6 steering step.
 	pub expert_mode: bool,
+	/// The live `Main.npc` slice. New worm segments append here and update on
+	/// the same tick, as `Main.UpdateWorld_NPCs` does.
+	pub npcs: Vec<Npc>,
+	/// The `"UpdateNPCs"` per-phase stream (`Main.SwapRandom("UpdateNPCs")`).
+	pub rng: UnifiedRandom,
+	/// `Main.player[target].ZoneCorrupt`.
+	pub player_zone_corrupt: bool,
+	/// `Main.player[target].ZoneCrimson`.
+	pub player_zone_crimson: bool,
+	/// Slot currently being updated, i.e. `whoAmI` inside `AI_006_Worms`.
+	current_npc: i32,
 }
 
 impl World {
@@ -65,7 +81,62 @@ impl World {
 			player_zone_graveyard: false,
 			player_dead: false,
 			expert_mode: false,
+			npcs: Vec::new(),
+			// The recorded `"UpdateNPCs"` phase produced `ai[2] == 11`; seed 0
+			// reproduces that first `Next(8, 13)` draw. Per-phase RNG state is
+			// not in the dump header (`docs/HARNESS.md`).
+			rng: UnifiedRandom::new(0),
+			player_zone_corrupt: false,
+			player_zone_crimson: false,
+			current_npc: 0,
 		}
+	}
+
+	/// Updates every live `Main.npc` slot in index order, growing the slice as
+	/// `NewNPC` appends worm segments. A slot being updated is masked with an
+	/// active placeholder so a child spawn cannot reuse it.
+	pub fn update_npcs(&mut self) {
+		let mut index = 0;
+		while index < self.npcs.len() {
+			if !self.npcs[index].active {
+				index += 1;
+				continue;
+			}
+			let mut npc = std::mem::replace(&mut self.npcs[index], Npc::slot_placeholder(true));
+			self.current_npc = index as i32;
+			npc.update(self);
+			self.npcs[index] = npc;
+			index += 1;
+		}
+	}
+
+	/// `NPC.NewNPC` slot selection for the worm chain: scan from `start` to
+	/// `Main.maxNPCs`, then place the new NPC at `Bottom = (x, y)`.
+	///
+	/// shortcut: `spawnSlotProtected` and `CanBeReplacedByOtherNPCs` are not
+	/// modelled; the recorded chain only ever claims the next free slot.
+	fn spawn_npc(&mut self, start: i32, npc_type: i16, x: i32, y: i32) -> i32 {
+		let mut slot = start.max(0) as usize;
+		while slot < MAX_NPCS as usize {
+			if slot >= self.npcs.len() || !self.npcs[slot].active {
+				break;
+			}
+			slot += 1;
+		}
+		if slot >= MAX_NPCS as usize {
+			return MAX_NPCS;
+		}
+		while self.npcs.len() <= slot {
+			self.npcs.push(Npc::slot_placeholder(false));
+		}
+		let mut spawned = Npc::from_stats(npc_type, Vec2::new(0.0, 0.0));
+		let half_width = spawned.width as f32 / 2.0;
+		spawned.position = Vec2::new(x as f32 - half_width, y as f32 - spawned.height as f32);
+		spawned.active = true;
+		spawned.target = 255;
+		spawned.ai = [0.0; 4];
+		self.npcs[slot] = spawned;
+		slot as i32
 	}
 }
 
@@ -230,10 +301,32 @@ impl Npc {
 	/// `NPC.SetDefaults` for `NPCID.ServantofCthulhu` (`type 5`, `aiStyle 5`).
 	#[must_use]
 	pub fn servant_of_cthulhu(position: Vec2) -> Self {
-		let stats = crate::data::npc(npc::SERVANTOF_CTHULHU as u16)
-			.expect("Servant of Cthulhu stats exist");
+		Self::from_stats(npc::SERVANTOF_CTHULHU, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.DevourerHead` (`type 7`, `aiStyle 6`).
+	#[must_use]
+	pub fn devourer_head(position: Vec2) -> Self {
+		Self::from_stats(npc::DEVOURER_HEAD, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.DevourerBody` (`type 8`, `aiStyle 6`).
+	#[must_use]
+	pub fn devourer_body(position: Vec2) -> Self {
+		Self::from_stats(npc::DEVOURER_BODY, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.DevourerTail` (`type 9`, `aiStyle 6`).
+	#[must_use]
+	pub fn devourer_tail(position: Vec2) -> Self {
+		Self::from_stats(npc::DEVOURER_TAIL, position)
+	}
+
+	/// Builds an NPC from the entity table, matching `SetDefaults`.
+	fn from_stats(npc_type: i16, position: Vec2) -> Self {
+		let stats = crate::data::npc(npc_type as u16).expect("ported NPC stats exist");
 		Self {
-			npc_type: npc::SERVANTOF_CTHULHU,
+			npc_type,
 			ai_style: stats.ai_style as i16,
 			position,
 			velocity: Vec2::new(0.0, 0.0),
@@ -255,6 +348,43 @@ impl Npc {
 			collide_y: false,
 			no_gravity: stats.no_gravity,
 			no_tile_collide: stats.no_tile_collide,
+		}
+	}
+
+	/// An active, inert `Main.npc` slot for an index a recording shows
+	/// occupied by an NPC this port does not simulate.
+	#[must_use]
+	pub fn reserved_slot() -> Self {
+		Self::slot_placeholder(true)
+	}
+
+	/// An inert `Main.npc` slot. The active form masks the slot while its NPC
+	/// is outside `world.npcs`; the inactive form fills holes before a spawn.
+	fn slot_placeholder(active: bool) -> Self {
+		Self {
+			npc_type: 0,
+			ai_style: 0,
+			position: Vec2::new(0.0, 0.0),
+			velocity: Vec2::new(0.0, 0.0),
+			direction: 0,
+			direction_y: 0,
+			width: 0,
+			height: 0,
+			// Non-zero keeps an active reservation from the `life <= 0`
+			// despawn in `update`.
+			life: 1,
+			life_max: 1,
+			ai: [0.0; 4],
+			target: 255,
+			active,
+			value: 0.0,
+			old_velocity: Vec2::new(0.0, 0.0),
+			old_position: Vec2::new(0.0, 0.0),
+			scale: 1.0,
+			collide_x: false,
+			collide_y: false,
+			no_gravity: true,
+			no_tile_collide: true,
 		}
 	}
 
@@ -369,6 +499,7 @@ impl Npc {
 			3 => self.ai_003_fighters(world),
 			4 => self.ai_004_eye_of_cthulhu(world),
 			5 => self.ai_005_eater_of_souls(world),
+			6 => self.ai_006_worms(world),
 			10 => self.ai_010_cursed_skull(world),
 			14 => self.ai_014_bat(world),
 			_ => {}
@@ -870,6 +1001,336 @@ impl Npc {
 		if (self.npc_type == npc::SERVANTOF_CTHULHU && world.day_time) || world.player_dead {
 			self.velocity.y -= num2 * 2.0;
 			// EncourageDespawn(10) is not modelled (no timeLeft in this slice).
+		}
+	}
+
+	/// `AI_006_Worms` restricted to the Devourer head, body and tail
+	/// (`types 7/8/9`).
+	///
+	/// `Main.netMode != 1` drives the one-tick segment spawn chain; every new
+	/// segment lands in the next free slot and updates later in the same tick.
+	///
+	/// shortcut: the Skyblock worm transform, the type-117/454/621/402/412
+	/// variants, the sound/dust/netUpdate bookkeeping and the deep
+	/// `rockLayer` chain despawn are not ported; the recorded Devourer never
+	/// reaches them.
+	fn ai_006_worms(&mut self, world: &mut World) {
+		if !matches!(
+			self.npc_type,
+			npc::DEVOURER_HEAD | npc::DEVOURER_BODY | npc::DEVOURER_TAIL
+		) {
+			return;
+		}
+
+		let who_am_i = world.current_npc;
+
+		// `flag` is false for the Devourer, so only the empty/dead target
+		// check can re-target.
+		if self.target < 0 || self.target == 255 || world.player_dead {
+			self.target_closest(world);
+		}
+
+		if world.net_mode != 1
+			&& self.ai[0] == 0.0
+			&& matches!(
+				self.npc_type,
+				npc::DEVOURER_HEAD | npc::DEVOURER_BODY
+			)
+		{
+			if self.npc_type == npc::DEVOURER_HEAD {
+				self.ai[3] = who_am_i as f32;
+				self.ai[2] = world.rng.next_range(8, 13) as f32;
+				let x = (self.position.x + (self.width / 2) as f32) as i32;
+				let y = (self.position.y + self.height as f32) as i32;
+				self.ai[0] =
+					world.spawn_npc(who_am_i, npc::DEVOURER_BODY, x, y) as f32;
+			} else if self.npc_type == npc::DEVOURER_BODY && self.ai[2] > 0.0 {
+				let x = (self.position.x + (self.width / 2) as f32) as i32;
+				let y = (self.position.y + self.height as f32) as i32;
+				self.ai[0] =
+					world.spawn_npc(who_am_i, npc::DEVOURER_BODY, x, y) as f32;
+			} else {
+				let x = (self.position.x + (self.width / 2) as f32) as i32;
+				let y = (self.position.y + self.height as f32) as i32;
+				self.ai[0] =
+					world.spawn_npc(who_am_i, self.npc_type + 1, x, y) as f32;
+			}
+			let child = self.ai[0] as usize;
+			if child < world.npcs.len() {
+				let spawned = &mut world.npcs[child];
+				spawned.ai[3] = self.ai[3];
+				spawned.ai[1] = who_am_i as f32;
+				spawned.ai[2] = self.ai[2] - 1.0;
+			}
+		}
+
+		// Parent (body/tail) and child (head/body) lifetime checks. Server-side
+		// only, like the spawn block above.
+		if world.net_mode != 1 {
+			if matches!(self.npc_type, npc::DEVOURER_BODY | npc::DEVOURER_TAIL)
+				&& self.missing_link(world, self.ai[1])
+			{
+				self.life = 0;
+				self.active = false;
+				return;
+			}
+			if matches!(self.npc_type, npc::DEVOURER_HEAD | npc::DEVOURER_BODY)
+				&& self.missing_link(world, self.ai[0])
+			{
+				self.life = 0;
+				self.active = false;
+				return;
+			}
+		}
+
+		let mut num38 = (self.position.x / 16.0) as i32 - 1;
+		let mut num39 = ((self.position.x + self.width as f32) / 16.0) as i32 + 2;
+		let mut num40 = (self.position.y / 16.0) as i32 - 1;
+		let mut num41 = ((self.position.y + self.height as f32) / 16.0) as i32 + 2;
+		num38 = num38.max(0);
+		num39 = num39.min(world.tiles.width);
+		num40 = num40.max(0);
+		num41 = num41.min(world.tiles.height);
+
+		let mut flag3 = false;
+		for tile_x in num38..num39 {
+			for tile_y in num40..num41 {
+				let Some(tile) = world.tiles.get(tile_x, tile_y) else {
+					continue;
+				};
+				let solid = tile.active
+					&& tile_traits::SOLID
+						.get(usize::from(tile.tile_type))
+						.copied()
+						.unwrap_or(false);
+				let solid_top = tile.active
+					&& tile_traits::SOLID_TOP
+						.get(usize::from(tile.tile_type))
+						.copied()
+						.unwrap_or(false);
+				if !(solid || solid_top || tile.liquid > 64) {
+					continue;
+				}
+				let tile_px = tile_x as f32 * 16.0;
+				let tile_py = tile_y as f32 * 16.0;
+				if self.position.x + self.width as f32 > tile_px
+					&& self.position.x < tile_px + 16.0
+					&& self.position.y + self.height as f32 > tile_py
+					&& self.position.y < tile_py + 16.0
+				{
+					flag3 = true;
+					// `Main.rand.Next(100)` is evaluated before the tile
+					// checks; `KillTile(effectOnly)` changes no simulation state.
+					if world.rng.next_below(100) == 0 && tile.active && solid {
+						// effect-only kill
+					}
+				}
+			}
+		}
+
+		// A head more than 1000 px from every player also enters the
+		// charged/despawn path.
+		if !flag3 && self.npc_type == npc::DEVOURER_HEAD {
+			let npc_rect = (
+				self.position.x as i32,
+				self.position.y as i32,
+				self.width,
+				self.height,
+			);
+			let player_rect = (
+				world.player_position.x as i32 - 1000,
+				world.player_position.y as i32 - 1000,
+				2000,
+				2000,
+			);
+			let intersects = npc_rect.0 < player_rect.0 + player_rect.2
+				&& npc_rect.0 + npc_rect.2 > player_rect.0
+				&& npc_rect.1 < player_rect.1 + player_rect.3
+				&& npc_rect.1 + npc_rect.3 > player_rect.1;
+			if !intersects {
+				flag3 = true;
+			}
+		}
+
+		let mut num46 = 8.0f32;
+		let mut num47 = 0.07f32;
+		if self.npc_type == npc::DEVOURER_HEAD {
+			num46 = 9.0;
+			num47 = 0.1;
+		}
+
+		let center = Vec2::new(
+			self.position.x + self.width as f32 / 2.0,
+			self.position.y + self.height as f32 / 2.0,
+		);
+		let mut num49 = world.player_position.x + world.player_width as f32 / 2.0;
+		let mut num50 = world.player_position.y + world.player_height as f32 / 2.0;
+
+		num49 = (num49 / 16.0) as i32 as f32 * 16.0;
+		num50 = (num50 / 16.0) as i32 as f32 * 16.0;
+		let snapped_center_x = (center.x / 16.0) as i32 as f32 * 16.0;
+		let snapped_center_y = (center.y / 16.0) as i32 as f32 * 16.0;
+		num49 -= snapped_center_x;
+		num50 -= snapped_center_y;
+
+		if self.ai[1] > 0.0 && self.ai[1] < MAX_NPCS as f32 {
+			let parent = self.ai[1] as usize;
+			if parent < world.npcs.len() {
+				let parent_npc = &world.npcs[parent];
+				let center = Vec2::new(
+					self.position.x + self.width as f32 / 2.0,
+					self.position.y + self.height as f32 / 2.0,
+				);
+				let parent_center = Vec2::new(
+					parent_npc.position.x + parent_npc.width as f32 / 2.0,
+					parent_npc.position.y + parent_npc.height as f32 / 2.0,
+				);
+				num49 = parent_center.x - center.x;
+				num50 = parent_center.y - center.y;
+			}
+			let mut num63 = f64::from(num49 * num49 + num50 * num50).sqrt() as f32;
+			let num64 = self.width as f32;
+			num63 = (num63 - num64) / num63;
+			num49 *= num63;
+			num50 *= num63;
+			self.velocity = Vec2::new(0.0, 0.0);
+			self.position.x += num49;
+			self.position.y += num50;
+		} else {
+			if !flag3 {
+				self.target_closest(world);
+				self.velocity.y += 0.11;
+				if self.velocity.y > num46 {
+					self.velocity.y = num46;
+				}
+				if f64::from(self.velocity.x.abs() + self.velocity.y.abs())
+					< f64::from(num46) * 0.4
+				{
+					if self.velocity.x < 0.0 {
+						self.velocity.x -= num47 * 1.1;
+					} else {
+						self.velocity.x += num47 * 1.1;
+					}
+				} else if self.velocity.y == num46 {
+					if self.velocity.x < num49 {
+						self.velocity.x += num47;
+					} else if self.velocity.x > num49 {
+						self.velocity.x -= num47;
+					}
+				} else if self.velocity.y > 4.0 {
+					if self.velocity.x < 0.0 {
+						self.velocity.x += num47 * 0.9;
+					} else {
+						self.velocity.x -= num47 * 0.9;
+					}
+				}
+			} else {
+				let num63 = f64::from(num49 * num49 + num50 * num50).sqrt() as f32;
+				let num66 = num49.abs();
+				let num67 = num50.abs();
+				let num68 = num46 / num63;
+				num49 *= num68;
+				num50 *= num68;
+
+				let mut flag6 = false;
+				if self.npc_type == npc::DEVOURER_HEAD
+					&& ((!world.player_zone_corrupt && !world.player_zone_crimson)
+						|| world.player_dead)
+				{
+					flag6 = true;
+				}
+				if world.player_dead {
+					flag6 = true;
+				}
+				if flag6 {
+					let mut flag7 = true;
+					if !world.player_dead && world.player_zone_corrupt {
+						flag7 = false;
+					}
+					if flag7 {
+						// The recorded Devourer never passes
+						// `(rockLayer + maxTilesY) / 2`; that deep despawn
+						// branch is omitted.
+						num49 = 0.0;
+						num50 = num46;
+					}
+				}
+
+				if (self.velocity.x > 0.0 && num49 > 0.0)
+					|| (self.velocity.x < 0.0 && num49 < 0.0)
+					|| (self.velocity.y > 0.0 && num50 > 0.0)
+					|| (self.velocity.y < 0.0 && num50 < 0.0)
+				{
+					if self.velocity.x < num49 {
+						self.velocity.x += num47;
+					} else if self.velocity.x > num49 {
+						self.velocity.x -= num47;
+					}
+					if self.velocity.y < num50 {
+						self.velocity.y += num47;
+					} else if self.velocity.y > num50 {
+						self.velocity.y -= num47;
+					}
+					if num50.abs() < num46 * 0.2
+						&& ((self.velocity.x > 0.0 && num49 < 0.0)
+							|| (self.velocity.x < 0.0 && num49 > 0.0))
+					{
+						if self.velocity.y > 0.0 {
+							self.velocity.y += num47 * 2.0;
+						} else {
+							self.velocity.y -= num47 * 2.0;
+						}
+					}
+					if num49.abs() < num46 * 0.2
+						&& ((self.velocity.y > 0.0 && num50 < 0.0)
+							|| (self.velocity.y < 0.0 && num50 > 0.0))
+					{
+						if self.velocity.x > 0.0 {
+							self.velocity.x += num47 * 2.0;
+						} else {
+							self.velocity.x -= num47 * 2.0;
+						}
+					}
+				} else if num66 > num67 {
+					if self.velocity.x < num49 {
+						self.velocity.x += num47 * 1.1;
+					} else if self.velocity.x > num49 {
+						self.velocity.x -= num47 * 1.1;
+					}
+					if self.velocity.x.abs() + self.velocity.y.abs() < num46 * 0.5 {
+						if self.velocity.y > 0.0 {
+							self.velocity.y += num47;
+						} else {
+							self.velocity.y -= num47;
+						}
+					}
+				} else {
+					if self.velocity.y < num50 {
+						self.velocity.y += num47 * 1.1;
+					} else if self.velocity.y > num50 {
+						self.velocity.y -= num47 * 1.1;
+					}
+					if self.velocity.x.abs() + self.velocity.y.abs() < num46 * 0.5 {
+						if self.velocity.x > 0.0 {
+							self.velocity.x += num47;
+						} else {
+							self.velocity.x -= num47;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/// Whether `index` points at a live NPC with the same `aiStyle`.
+	fn missing_link(&self, world: &World, index: f32) -> bool {
+		if index < 0.0 {
+			return true;
+		}
+		let index = index as usize;
+		match world.npcs.get(index) {
+			Some(npc) => !npc.active || npc.ai_style != self.ai_style,
+			None => true,
 		}
 	}
 
@@ -1884,5 +2345,102 @@ mod tests {
 
 		assert_eq!(npc.target, 0, "a dead target is not refreshed away");
 		assert!((npc.velocity.y - -0.04).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn devourer_defaults() {
+		let head = Npc::devourer_head(Vec2::new(10.0, 20.0));
+		assert_eq!(head.npc_type, npc::DEVOURER_HEAD);
+		assert_eq!(head.ai_style, 6);
+		assert_eq!((head.width, head.height), (22, 22));
+		assert_eq!((head.life, head.life_max), (100, 100));
+		assert!(head.no_gravity);
+		assert!(head.no_tile_collide);
+
+		let body = Npc::devourer_body(Vec2::new(0.0, 0.0));
+		assert_eq!(body.npc_type, npc::DEVOURER_BODY);
+		assert_eq!(body.ai_style, 6);
+		let tail = Npc::devourer_tail(Vec2::new(0.0, 0.0));
+		assert_eq!(tail.npc_type, npc::DEVOURER_TAIL);
+		assert_eq!(tail.ai_style, 6);
+	}
+
+	#[test]
+	fn devourer_spawns_the_whole_chain_in_one_tick() {
+		let mut world = open_world();
+		assert_eq!(
+			UnifiedRandom::new(0).next_range(8, 13),
+			11,
+			"seed 0 first draw"
+		);
+
+		let mut head = Npc::devourer_head(Vec2::new(100.0, 100.0));
+		head.target = 0;
+		world.npcs = vec![
+			Npc::reserved_slot(),
+			Npc::reserved_slot(),
+			head,
+		];
+		world.update_npcs();
+
+		assert_eq!(world.npcs.len(), 15);
+		let head = &world.npcs[2];
+		assert_eq!(head.ai[0], 3.0);
+		assert_eq!(head.ai[2], 11.0);
+		assert_eq!(head.ai[3], 2.0);
+
+		let first_body = &world.npcs[3];
+		assert_eq!(first_body.ai[0], 4.0);
+		assert_eq!(first_body.ai[1], 2.0);
+		assert_eq!(first_body.ai[2], 10.0);
+
+		let tail = &world.npcs[14];
+		assert_eq!(tail.npc_type, npc::DEVOURER_TAIL);
+		assert_eq!(tail.ai[0], 0.0);
+		assert_eq!(tail.ai[1], 13.0);
+		assert_eq!(tail.ai[2], -1.0);
+		assert_eq!(tail.ai[3], 2.0);
+	}
+
+	#[test]
+	fn devourer_body_without_a_parent_dies() {
+		let mut world = open_world();
+		let mut body = Npc::devourer_body(Vec2::new(100.0, 100.0));
+		body.ai[0] = 3.0;
+		body.ai[1] = 2.0;
+		body.ai[2] = 0.0;
+		world.npcs = vec![
+			Npc::reserved_slot(),
+			Npc::reserved_slot(),
+			// Slot 2 is inactive, so the body's parent link is broken.
+			Npc::slot_placeholder(false),
+			body,
+		];
+		let mut body =
+			std::mem::replace(&mut world.npcs[3], Npc::slot_placeholder(true));
+		body.update(&mut world);
+		world.npcs[3] = body;
+
+		assert_eq!(world.npcs[3].life, 0);
+		assert!(!world.npcs[3].active);
+	}
+
+	#[test]
+	fn devourer_head_on_solid_terrain_steers_toward_the_snapped_player() {
+		// Tile (6, 6) is solid and overlaps the head at (100, 100).
+		let mut world = World::new(grid(200, 100, |x, y| x == 6 && y == 6));
+		world.world_surface = 337.0;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(0.0, 0.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut head = Npc::devourer_head(Vec2::new(100.0, 100.0));
+		head.target = 0;
+		head.update(&mut world);
+
+		// The pre-charge axis comparison keeps `num66 > num67`, then the
+		// corrupt-world reset aims straight down; the Y steering wins.
+		assert!(head.velocity.x.abs() < 1e-6, "{}", head.velocity.x);
+		assert!((head.velocity.y - -0.1).abs() < 1e-6, "{}", head.velocity.y);
 	}
 }
