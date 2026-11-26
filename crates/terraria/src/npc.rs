@@ -6,15 +6,17 @@
 //! `aiStyle 8`), Burning Sphere (`NPC type 25`, `aiStyle 9`), Cursed Skull
 //! (`NPC type 34`, `aiStyle 10`), Man Eater (`NPC type 43`, `aiStyle 13`),
 //! Cave Bat (`NPC type 49`, `aiStyle 14`), Vulture (`NPC type 61`, `aiStyle
-//! 17`) and Pixie (`NPC type 75`, `aiStyle 22`) AIs.
+//! 17`), Pixie (`NPC type 75`, `aiStyle 22`) and Skeletron Hand (`NPC type
+//! 36`, `aiStyle 12`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
 //! `AI_003_Fighters`, `AI_005_EaterOfSouls`, `AI_006_Worms`, the inline
-//! `aiStyle == 4` boss, `aiStyle == 9` homing, the inline `aiStyle == 13`
-//! anchored plant, the inline `aiStyle == 14` flyer and the inline `aiStyle ==
-//! 22` flyer: gravity, steering, `Collision.TileCollision`, the slime jump
-//! thresholds and the small-hit path of `NPC.StrikeNPC`.
+//! `aiStyle == 4` boss, `aiStyle == 9` homing, the inline `aiStyle == 12`
+//! orphaned hand, `aiStyle == 13` anchored plant, the inline `aiStyle == 14`
+//! flyer and the inline `aiStyle == 22` flyer: gravity, steering,
+//! `Collision.TileCollision`, the slime jump thresholds and the small-hit path
+//! of `NPC.StrikeNPC`.
 //!
 //! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
 //! `NPCID.EaterOfSouls`; the Devourer head is type 7.
@@ -501,6 +503,12 @@ impl Npc {
 		npc
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.SkeletronHand` (`type 36`, `aiStyle 12`).
+	#[must_use]
+	pub fn skeletron_hand(position: Vec2) -> Self {
+		Self::from_stats(npc::SKELETRON_HAND, position)
+	}
+
 	/// `NPC.StrikeNPC`'s damage and knockback for one incoming hit.
 	///
 	/// `damage` is the pre-defense hit damage (the projectile's `damage`) and
@@ -591,6 +599,7 @@ impl Npc {
 			8 => self.ai_008_fire_imp(world),
 			9 => self.ai_009_burning_sphere(world),
 			10 => self.ai_010_cursed_skull(world),
+			12 => self.ai_012_skeletron_hand(world),
 			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
 			17 => self.ai_017_vulture(world),
@@ -1622,6 +1631,33 @@ impl Npc {
 			self.velocity.y += num146;
 		} else if self.velocity.y > num151 {
 			self.velocity.y -= num146;
+		}
+	}
+
+	/// The inline `aiStyle == 12` block of `NPC.AI`, restricted to an orphaned
+	/// Skeletron Hand (`type 36`).
+	///
+	/// `ai[1]` names the Skeletron head. When that slot is missing, inactive
+	/// or not `aiStyle 11`, the hand adds 10 to `ai[2]` each tick and despawns
+	/// once it passes 50 (or immediately when `Main.netMode != 2`). The
+	/// recorded hand has no live head, so it only takes this path.
+	///
+	/// shortcut: the live-head state machine (`ai[2]` 0-5 steering,
+	/// `TargetClosest` dives), `rotation`/`spriteDirection`, `localAI[3]`,
+	/// `EncourageDespawn`, `RedHatSkeletronAdjustmentsEnabled` and expert-mode
+	/// movement are not ported; the recording never reaches them.
+	fn ai_012_skeletron_hand(&mut self, world: &mut World) {
+		let parent_index = self.ai[1] as i32;
+		let parent_ok = parent_index >= 0
+			&& world.npcs.get(parent_index as usize).is_some_and(|parent| {
+				parent.active && parent.ai_style == 11
+			});
+		if !parent_ok {
+			self.ai[2] += 10.0;
+			if self.ai[2] > 50.0 || world.net_mode != 2 {
+				self.life = -1;
+				self.active = false;
+			}
 		}
 	}
 
@@ -3625,5 +3661,64 @@ mod tests {
 
 		assert_eq!(npc.life, 24);
 		assert_eq!(npc.velocity, Vec2::new(0.0, 0.0));
+	}
+
+	#[test]
+	fn skeletron_hand_defaults() {
+		let npc = Npc::skeletron_hand(Vec2::new(10.0, 20.0));
+
+		assert_eq!(npc.npc_type, npc::SKELETRON_HAND);
+		assert_eq!(npc.ai_style, 12);
+		assert_eq!((npc.width, npc.height), (52, 52));
+		assert_eq!((npc.life, npc.life_max), (600, 600));
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn orphaned_skeletron_hand_counts_up_and_despawns_on_a_server() {
+		let mut world = open_world();
+		let mut npc = Npc::skeletron_hand(Vec2::new(100.0, 200.0));
+		npc.ai[2] = 40.0;
+
+		npc.update(&mut world);
+		assert_eq!(npc.ai[2], 50.0);
+		assert!(npc.active);
+		assert_eq!(npc.life, 600);
+		assert_eq!(npc.position, Vec2::new(100.0, 200.0));
+
+		npc.update(&mut world);
+		assert_eq!(npc.ai[2], 60.0);
+		assert!(!npc.active);
+		assert_eq!(npc.life, -1);
+		assert_eq!(npc.position, Vec2::new(100.0, 200.0));
+	}
+
+	#[test]
+	fn orphaned_skeletron_hand_despawns_immediately_off_a_server() {
+		let mut world = open_world();
+		world.net_mode = 1;
+		let mut npc = Npc::skeletron_hand(Vec2::new(100.0, 200.0));
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], 10.0);
+		assert!(!npc.active);
+		assert_eq!(npc.life, -1);
+	}
+
+	#[test]
+	fn skeletron_hand_with_a_live_head_does_not_take_the_orphan_despawn() {
+		let mut world = open_world();
+		let mut head = Npc::reserved_slot();
+		head.ai_style = 11;
+		world.npcs.push(head);
+		let mut npc = Npc::skeletron_hand(Vec2::new(100.0, 200.0));
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], 0.0);
+		assert!(npc.active);
+		assert_eq!(npc.life, 600);
 	}
 }
