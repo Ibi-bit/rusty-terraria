@@ -15,6 +15,7 @@ outside the repository and are never committed; only the scripts are.
 | Cave Bat AI | `scripts/run-oracle.sh /tmp/dumps/npc49 --npc=49` |
 | Eye of Cthulhu | `scripts/run-oracle.sh /tmp/dumps/npc4 --npc=4` |
 | Eater of Souls | `scripts/run-oracle.sh /tmp/dumps/npc6 --npc=6` |
+| Merchant, Fire Imp, Burning Sphere, Man Eater, Goldfish, Vulture, Pixie | `scripts/run-oracle.sh /tmp/dumps/npcN --npc=N` |
 | Wooden arrow | `scripts/run-oracle.sh /tmp/dumps/projectile --projectile` |
 | Throwing knife | `scripts/run-oracle.sh /tmp/dumps/proj3 --projectile=3` |
 | Arrow hitting ground | `scripts/run-oracle.sh /tmp/dumps/projground --projground` |
