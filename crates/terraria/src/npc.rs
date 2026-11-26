@@ -4,15 +4,16 @@
 //! `aiStyle 5`), Servant of Cthulhu (`NPC type 5`, `aiStyle 5`), Devourer
 //! head/body/tail (`NPC types 7/8/9`, `aiStyle 6`), Fire Imp (`NPC type 24`,
 //! `aiStyle 8`), Cursed Skull (`NPC type 34`, `aiStyle 10`), Man Eater (`NPC
-//! type 43`, `aiStyle 13`), Cave Bat (`NPC type 49`, `aiStyle 14`) and
-//! Vulture (`NPC type 61`, `aiStyle 17`) AIs.
+//! type 43`, `aiStyle 13`), Cave Bat (`NPC type 49`, `aiStyle 14`), Vulture
+//! (`NPC type 61`, `aiStyle 17`) and Pixie (`NPC type 75`, `aiStyle 22`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
 //! `AI_003_Fighters`, `AI_005_EaterOfSouls`, `AI_006_Worms`, the inline
-//! `aiStyle == 4` boss, the inline `aiStyle == 13` anchored plant and the
-//! inline `aiStyle == 14` flyer: gravity, steering,
-//! `Collision.TileCollision` and the slime jump thresholds.
+//! `aiStyle == 4` boss, the inline `aiStyle == 13` anchored plant, the inline
+//! `aiStyle == 14` flyer and the inline `aiStyle == 22` flyer: gravity,
+//! steering, `Collision.TileCollision`, the slime jump thresholds and the
+//! small-hit path of `NPC.StrikeNPC`.
 //!
 //! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
 //! `NPCID.EaterOfSouls`; the Devourer head is type 7.
@@ -178,6 +179,9 @@ pub struct Npc {
 	no_gravity: bool,
 	/// `NPC.noTileCollide`; the Cursed Skull flies through tiles.
 	no_tile_collide: bool,
+	/// `NPC.justHit`; set by [`Npc::strike`] and cleared after the next
+	/// `NPC.UpdateNPC` tick, like the C# field.
+	just_hit: bool,
 }
 
 impl Npc {
@@ -206,6 +210,7 @@ impl Npc {
 			collide_y: false,
 			no_gravity: false,
 			no_tile_collide: false,
+			just_hit: false,
 		}
 	}
 
@@ -234,6 +239,7 @@ impl Npc {
 			collide_y: false,
 			no_gravity: false,
 			no_tile_collide: false,
+			just_hit: false,
 		}
 	}
 
@@ -262,6 +268,7 @@ impl Npc {
 			collide_y: false,
 			no_gravity: false,
 			no_tile_collide: false,
+			just_hit: false,
 		}
 	}
 
@@ -295,6 +302,7 @@ impl Npc {
 			collide_y: false,
 			no_gravity: stats.no_gravity,
 			no_tile_collide: stats.no_tile_collide,
+			just_hit: false,
 		}
 	}
 
@@ -354,6 +362,7 @@ impl Npc {
 			collide_y: false,
 			no_gravity: stats.no_gravity,
 			no_tile_collide: stats.no_tile_collide,
+			just_hit: false,
 		}
 	}
 
@@ -391,6 +400,7 @@ impl Npc {
 			collide_y: false,
 			no_gravity: true,
 			no_tile_collide: true,
+			just_hit: false,
 		}
 	}
 
@@ -419,6 +429,7 @@ impl Npc {
 			collide_y: false,
 			no_gravity: true,
 			no_tile_collide: true,
+			just_hit: false,
 		}
 	}
 
@@ -464,6 +475,7 @@ impl Npc {
 			collide_y: false,
 			no_gravity: stats.no_gravity,
 			no_tile_collide: stats.no_tile_collide,
+			just_hit: false,
 		}
 	}
 
@@ -471,6 +483,46 @@ impl Npc {
 	#[must_use]
 	pub fn vulture(position: Vec2) -> Self {
 		Self::from_stats(npc::VULTURE, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
+	#[must_use]
+	pub fn pixie(position: Vec2) -> Self {
+		let mut npc = Self::from_stats(npc::PIXIE, position);
+		// `SetDefaults` sets `value = 350f`; no ported AI reads it.
+		npc.value = 350.0;
+		npc
+	}
+
+	/// `NPC.StrikeNPC`'s damage and knockback for one incoming hit.
+	///
+	/// `damage` is the pre-defense hit damage (the projectile's `damage`) and
+	/// `knock_back` its knockback. Sets `just_hit`, subtracts the post-defense
+	/// life and applies the no-gravity knockback a flyer receives.
+	///
+	/// shortcut: crits, banners, buffs, the `damage * 10 > lifeMax` branch and
+	/// the knockback caps above 8 are not ported; the recorded hit stays below
+	/// all of them.
+	pub fn strike(&mut self, damage: i32, knock_back: f32, hit_direction: i32) {
+		if !self.active || self.life <= 0 {
+			return;
+		}
+		let Some(stats) = crate::data::npc(self.npc_type as u16) else {
+			return;
+		};
+		let taken =
+			(f64::from(damage) - f64::from(stats.defense) * 0.5).max(1.0) as i32;
+		self.just_hit = true;
+		self.life -= taken;
+		if knock_back > 0.0 && stats.knock_back_resist > 0.0 {
+			let num3 = knock_back * stats.knock_back_resist;
+			if self.no_gravity {
+				self.velocity.y = -num3 * 0.5 * stats.knock_back_resist;
+			} else {
+				self.velocity.y = -num3 * 0.75 * stats.knock_back_resist;
+			}
+			self.velocity.x = num3 * hit_direction as f32 * stats.knock_back_resist;
+		}
 	}
 
 	/// `NPC.SetDefaults` for `NPCID.EyeOfCthulhu` (`type 4`, `aiStyle 4`).
@@ -501,6 +553,7 @@ impl Npc {
 			collide_y: false,
 			no_gravity: stats.no_gravity,
 			no_tile_collide: stats.no_tile_collide,
+			just_hit: false,
 		}
 	}
 
@@ -517,6 +570,7 @@ impl Npc {
 
 		if self.life <= 0 {
 			self.active = false;
+			self.just_hit = false;
 			return;
 		}
 
@@ -532,6 +586,7 @@ impl Npc {
 			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
 			17 => self.ai_017_vulture(world),
+			22 => self.ai_022_pixie(world),
 			_ => {}
 		}
 
@@ -573,6 +628,8 @@ impl Npc {
 			self.position.x += self.velocity.x;
 			self.position.y += self.velocity.y;
 		}
+		// `UpdateNPC` clears `justHit` after `CheckActive`.
+		self.just_hit = false;
 	}
 
 	/// `UpdateNPC_UpdateGravity`: type 1 takes the default 0.3 gravity scaled by
@@ -1845,6 +1902,169 @@ impl Npc {
 			}
 			if self.velocity.y > 3.0 {
 				self.velocity.y = 3.0;
+			}
+		}
+	}
+
+	/// The inline `aiStyle == 22` block of `NPC.AI`, restricted to Pixie
+	/// (`type 75`) on the dry path.
+	///
+	/// `ai[0]`/`ai[1]` are the current patrol anchor and `ai[2]` counts ticks
+	/// inside its box; the body hovers up out of open air and steers toward the
+	/// target with the type-75 speed caps.
+	///
+	/// shortcut: the other type branches (122/169/253/268/316/330/490), their
+	/// projectile attacks and `npcTypeNoAggro` probe, the `wet` uplift and the
+	/// dust/sound draws are not ported. The recorded Pixie stays dry in open
+	/// sky and only takes the type-75 path.
+	fn ai_022_pixie(&mut self, world: &mut World) {
+		if self.npc_type != npc::PIXIE {
+			return;
+		}
+
+		if self.just_hit {
+			self.ai[2] = 0.0;
+		}
+
+		if self.ai[2] >= 0.0 {
+			// The 16 px horizontal window is widened to 40 px before the
+			// vertical check, so the `num309 == 16` `flag30` path is
+			// unreachable for this type.
+			let flag32 = (self.position.x > self.ai[0] - 16.0
+				&& self.position.x < self.ai[0] + 16.0)
+				|| (self.velocity.x < 0.0 && self.direction > 0)
+				|| (self.velocity.x > 0.0 && self.direction < 0);
+			let flag33 = self.position.y > self.ai[1] - 40.0
+				&& self.position.y < self.ai[1] + 40.0;
+			if flag32 && flag33 {
+				self.ai[2] += 1.0;
+				if self.ai[2] >= 60.0 {
+					self.ai[2] = -200.0;
+					self.direction *= -1;
+					self.velocity.x *= -1.0;
+					self.collide_x = false;
+				}
+			} else {
+				self.ai[0] = self.position.x;
+				self.ai[1] = self.position.y;
+				self.ai[2] = 0.0;
+			}
+			self.target_closest(world);
+		} else {
+			// The type-253 and type-330 counter steps do not apply.
+			self.ai[2] += 1.0;
+			let player_center_x =
+				world.player_position.x + (world.player_width / 2) as f32;
+			if player_center_x > self.center().x {
+				self.direction = -1;
+			} else {
+				self.direction = 1;
+			}
+		}
+
+		let center = self.center();
+		let num310 = (center.x / 16.0) as i32 + self.direction * 2;
+		let num311 = ((self.position.y + self.height as f32) / 16.0) as i32;
+		let mut flag34 = true;
+		let mut flag35 = false;
+		// Type 75 sets the scan height to 4.
+		let num312 = 4;
+
+		if self.position.y + self.height as f32 > world.player_position.y {
+			for num342 in num311..num311 + num312 {
+				let blocked = world.tiles.get(num310, num342).is_some_and(|tile| {
+					(tile.active && tile_traits::is_solid(tile.tile_type))
+						|| tile.liquid > 0
+				});
+				if blocked {
+					if num342 <= num311 + 1 {
+						flag35 = true;
+					}
+					flag34 = false;
+					break;
+				}
+			}
+		}
+
+		if flag34 {
+			// Type 75 climbs out of open air.
+			self.velocity.y += 0.2;
+			if self.velocity.y > 2.0 {
+				self.velocity.y = 2.0;
+			}
+		} else {
+			if (self.direction_y < 0 && self.velocity.y > 0.0) || flag35 {
+				self.velocity.y -= 0.2;
+			}
+			if self.velocity.y < -4.0 {
+				self.velocity.y = -4.0;
+			}
+		}
+
+		if self.collide_x {
+			self.velocity.x = self.old_velocity.x * -0.4;
+			if self.direction == -1 && self.velocity.x > 0.0 && self.velocity.x < 1.0 {
+				self.velocity.x = 1.0;
+			}
+			if self.direction == 1 && self.velocity.x < 0.0 && self.velocity.x > -1.0 {
+				self.velocity.x = -1.0;
+			}
+		}
+		if self.collide_y {
+			self.velocity.y = self.old_velocity.y * -0.25;
+			if self.velocity.y > 0.0 && self.velocity.y < 1.0 {
+				self.velocity.y = 1.0;
+			}
+			if self.velocity.y < 0.0 && self.velocity.y > -1.0 {
+				self.velocity.y = -1.0;
+			}
+		}
+
+		// Type 75 horizontal cap.
+		let mut num345 = 3.0f32;
+		if self.direction == -1 && self.velocity.x > -num345 {
+			self.velocity.x -= 0.1;
+			if self.velocity.x > num345 {
+				self.velocity.x -= 0.1;
+			} else if self.velocity.x > 0.0 {
+				self.velocity.x += 0.05;
+			}
+			if self.velocity.x < -num345 {
+				self.velocity.x = -num345;
+			}
+		} else if self.direction == 1 && self.velocity.x < num345 {
+			self.velocity.x += 0.1;
+			if self.velocity.x < -num345 {
+				self.velocity.x += 0.1;
+			} else if self.velocity.x < 0.0 {
+				self.velocity.x -= 0.05;
+			}
+			if self.velocity.x > num345 {
+				self.velocity.x = num345;
+			}
+		}
+
+		// Every non-490 style uses the 1.5 vertical cap.
+		num345 = 1.5;
+		if self.direction_y == -1 && self.velocity.y > -num345 {
+			self.velocity.y -= 0.04;
+			if self.velocity.y > num345 {
+				self.velocity.y -= 0.05;
+			} else if self.velocity.y > 0.0 {
+				self.velocity.y += 0.03;
+			}
+			if self.velocity.y < -num345 {
+				self.velocity.y = -num345;
+			}
+		} else if self.direction_y == 1 && self.velocity.y < num345 {
+			self.velocity.y += 0.04;
+			if self.velocity.y < -num345 {
+				self.velocity.y += 0.05;
+			} else if self.velocity.y < 0.0 {
+				self.velocity.y -= 0.03;
+			}
+			if self.velocity.y > num345 {
+				self.velocity.y = num345;
 			}
 		}
 	}
@@ -3152,5 +3372,125 @@ mod tests {
 		// corrupt-world reset aims straight down; the Y steering wins.
 		assert!(head.velocity.x.abs() < 1e-6, "{}", head.velocity.x);
 		assert!((head.velocity.y - -0.1).abs() < 1e-6, "{}", head.velocity.y);
+	}
+
+	#[test]
+	fn pixie_defaults() {
+		let npc = Npc::pixie(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::PIXIE);
+		assert_eq!(npc.ai_style, 22);
+		assert_eq!((npc.width, npc.height), (20, 20));
+		assert_eq!((npc.life, npc.life_max), (150, 150));
+		assert!(npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
+	fn pixie_flips_at_the_sixty_tick_patrol_limit() {
+		let mut world = open_world();
+		let mut npc = Npc::pixie(Vec2::new(50.0, 50.0));
+		npc.ai = [50.0, 50.0, 59.0, 0.0];
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.direction = 1;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], -200.0);
+		assert_eq!(npc.direction, -1);
+		assert!((npc.velocity.x - -1.1).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn pixie_negative_counter_steers_away_from_a_right_hand_player() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(1000.0, 0.0);
+		let mut npc = Npc::pixie(Vec2::new(50.0, 50.0));
+		npc.ai[2] = -5.0;
+		npc.direction = 1;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], -4.0);
+		assert_eq!(npc.direction, -1);
+		assert!((npc.velocity.x - -0.1).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn pixie_stops_climbing_when_the_scan_hits_a_tile() {
+		// The scan column is `(int)(Center.X / 16) + direction * 2`; with the
+		// player left, direction is -1 and the column is 8.
+		let mut world = World::new(grid(200, 100, |x, y| x == 8 && y == 11));
+		world.world_surface = 337.0;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(0.0, 0.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::pixie(Vec2::new(160.0, 160.0));
+		npc.velocity = Vec2::new(0.0, -3.9);
+		npc.update(&mut world);
+
+		assert!((npc.velocity.y - -4.0).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn pixie_bounces_off_a_horizontal_collision() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(1000.0, 0.0);
+		let mut npc = Npc::pixie(Vec2::new(50.0, 50.0));
+		npc.ai[2] = -5.0;
+		npc.collide_x = true;
+		npc.old_velocity = Vec2::new(-2.0, 0.0);
+		npc.update(&mut world);
+
+		assert!((npc.velocity.x - 0.95).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn pixie_bounces_off_a_vertical_collision() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(1000.0, 0.0);
+		let mut npc = Npc::pixie(Vec2::new(50.0, 50.0));
+		npc.ai[2] = -5.0;
+		npc.collide_y = true;
+		npc.old_velocity = Vec2::new(0.0, -2.0);
+		npc.update(&mut world);
+
+		assert!((npc.velocity.y - 1.0).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn pixie_strike_applies_the_oracle_knockback() {
+		let mut npc = Npc::pixie(Vec2::new(0.0, 0.0));
+		npc.strike(12, 2.75, 1);
+
+		assert_eq!(npc.life, 148);
+		assert!(npc.just_hit);
+		assert!((npc.velocity.x - 0.99).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!(
+			(npc.velocity.y - -0.495).abs() < 1e-6,
+			"{}",
+			npc.velocity.y
+		);
+	}
+
+	#[test]
+	fn strike_on_a_ground_npc_uses_the_taller_knockback() {
+		let mut npc = Npc::zombie(Vec2::new(0.0, 0.0));
+		npc.strike(4, 2.0, 1);
+
+		assert_eq!(npc.life, 44);
+		assert!((npc.velocity.x - 0.5).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!(
+			(npc.velocity.y - -0.375).abs() < 1e-6,
+			"{}",
+			npc.velocity.y
+		);
+	}
+
+	#[test]
+	fn strike_does_at_least_one_damage() {
+		let mut npc = Npc::blue_slime(Vec2::new(0.0, 0.0));
+		npc.strike(1, 0.0, 1);
+
+		assert_eq!(npc.life, 24);
+		assert_eq!(npc.velocity, Vec2::new(0.0, 0.0));
 	}
 }
