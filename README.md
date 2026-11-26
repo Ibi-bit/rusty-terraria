@@ -50,25 +50,25 @@ Model traffic for this port, from the local OpenCode database. It includes main 
 <!-- tokens:start -->
 | Category | Tokens | Share |
 |---|---:|---:|
-| Input | 29,913,929 | 2.1% |
-| Output | 2,934,859 | 0.2% |
-| Reasoning | 3,961,741 | 0.3% |
-| Cache read | 1,376,352,128 | 97.4% |
+| Input | 30,184,016 | 2.1% |
+| Output | 2,949,096 | 0.2% |
+| Reasoning | 3,978,009 | 0.3% |
+| Cache read | 1,388,582,528 | 97.4% |
 | Cache write | 9,262 | 0.0% |
-| **Total** | **1,413,171,919** | **100%** |
+| **Total** | **1,425,702,911** | **100%** |
 
 | Metric | Value |
 |---|---:|
-| Uncached tokens | 36,810,529 (2.6%) |
+| Uncached tokens | 37,111,121 (2.6%) |
 | Cache hit rate | 97.9% |
-| Active generation | 18h 12m |
-| Output rate | 44.7 tok/s |
-| Generated rate | 105.1 tok/s |
-| Sessions / subagents / steps | 142 / 6 / 12,298 |
+| Active generation | 18h 15m |
+| Output rate | 44.8 tok/s |
+| Generated rate | 105.3 tok/s |
+| Sessions / subagents / steps | 142 / 6 / 12,339 |
 | DCP saved (project / all time) | 2,712,508 / 62,623,866 |
 | Recorded cost | $0.00 |
 
-As of 2026-11-26 22:34 UTC.
+As of 2026-11-26 22:37 UTC.
 <!-- tokens:end -->
 
 Updated from the local OpenCode DB and DCP state: `scripts/token-stats.py --write`, checked with `--check`. The pre-commit hook refreshes both blocks.
@@ -76,8 +76,22 @@ Updated from the local OpenCode DB and DCP state: `scripts/token-stats.py --writ
 ## Viewer / runtime
 
 `terraria-view` opens a TRTL world snapshot with a controllable player and a
-60 Hz fixed-step loop. It is a debug runtime, not a game client: no assets,
-NPCs, items, lighting or save/load yet.
+60 Hz fixed-step loop. It is a debug runtime, not a game client: NPCs, items,
+lighting and save/load are still missing.
+
+Textures are optional and generated from your own install. The extractor
+downloads `xnbcli`, converts `Content/Images/*.xnb`, and writes a local
+ID-to-texture manifest under `assets/`:
+
+```bash
+./scripts/extract-assets.sh
+```
+
+`assets/` is gitignored and never committed. The viewer reads
+`assets/images/Tiles_<id>.png` and `Wall_<id>.png`, picks the most opaque frame
+of each sheet, and falls back to the palette for missing textures. The manifest
+`assets/asset-map.tsv` also covers NPC, item and projectile sprites for later
+renderers.
 
 ```bash
 cargo run -p terraria-view --release -- /tmp/wg30-a.trtl

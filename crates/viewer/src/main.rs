@@ -1,13 +1,15 @@
 //! Debug runtime: a controllable player in a TRTL world.
 //!
-//! The map viewer became a fixed-step play loop. It draws colored tiles, runs
-//! `PlayerBody` at 60 Hz, follows the player, and lets the mouse mine or place
-//! dirt. It is deliberately not a game client: no assets, NPCs, items, lighting
-//! or save/load.
+//! The map viewer became a fixed-step play loop. It draws tiles and walls with
+//! optional local textures, runs `PlayerBody` at 60 Hz, follows the player, and
+//! lets the mouse mine or place dirt. It is deliberately not a game client: no
+//! NPCs, items, lighting or save/load.
 
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::{self, Write};
+use std::path::PathBuf;
 
 use macroquad::prelude::*;
 use terraria::game::Game;
@@ -24,6 +26,7 @@ struct Args {
 	world: String,
 	ppm: Option<String>,
 	player: Option<(f32, f32)>,
+	assets: String,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -31,12 +34,17 @@ fn parse_args() -> Result<Args, String> {
 	let mut world = None;
 	let mut ppm = None;
 	let mut player = None;
+	let mut assets = "assets/images".to_string();
 	let mut i = 0;
 	while i < args.len() {
 		match args[i].as_str() {
 			"--ppm" => {
 				i += 1;
 				ppm = Some(args.get(i).ok_or("--ppm needs a path")?.clone());
+			}
+			"--assets" => {
+				i += 1;
+				assets = args.get(i).ok_or("--assets needs a directory")?.clone();
 			}
 			"--player" => {
 				i += 1;
@@ -59,15 +67,182 @@ fn parse_args() -> Result<Args, String> {
 	}
 
 	Ok(Args {
-		world: world.ok_or("usage: terraria-view <world.trtl> [--ppm out.ppm] [--player x,y]")?,
+		world: world.ok_or("usage: terraria-view <world.trtl> [--ppm out.ppm] [--player x,y] [--assets dir]")?,
 		ppm,
 		player,
+		assets,
 	})
 }
 
 fn load(path: &str) -> Result<TileGrid, String> {
 	let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
 	TileGrid::from_trtl(&bytes).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Lazily loaded local textures. Missing files fall back to the palette.
+#[derive(Default)]
+struct TileTextures {
+	dir: PathBuf,
+	tiles: HashMap<u16, Sheet>,
+	walls: HashMap<u16, Sheet>,
+}
+
+struct Sheet {
+	image: Image,
+	x: i32,
+	y: i32,
+}
+
+impl Sheet {
+	fn load(path: PathBuf, size: i32, stride: i32) -> Option<Self> {
+		let image = fs::read(path)
+			.ok()
+			.and_then(|bytes| Image::from_file_with_format(&bytes, None).ok())?;
+		if image.width < size as u16 || image.height < size as u16 {
+			return None;
+		}
+		let (x, y) = best_frame(&image, size, stride);
+		Some(Self { image, x, y })
+	}
+}
+
+/// Picks the frame with the most opaque pixels; frame 0 is often an edge
+/// variant with transparent borders.
+fn best_frame(image: &Image, size: i32, stride: i32) -> (i32, i32) {
+	let cols = image.width as i32 / stride;
+	let rows = image.height as i32 / stride;
+	let mut best = (0, 0);
+	let mut best_pixels = -1;
+	for row in 0..rows {
+		for col in 0..cols {
+			let mut opaque = 0;
+			for y in 0..size {
+				for x in 0..size {
+					let offset =
+						(((row * stride + y) as usize * image.width as usize)
+							+ (col * stride + x) as usize)
+							* 4;
+					if image.bytes.get(offset + 3).is_some_and(|alpha| *alpha > 0) {
+						opaque += 1;
+					}
+				}
+			}
+			if opaque > best_pixels {
+				best_pixels = opaque;
+				best = (col * stride, row * stride);
+			}
+		}
+	}
+	best
+}
+
+impl TileTextures {
+	fn new(dir: String) -> Self {
+		Self {
+			dir: PathBuf::from(dir),
+			..Default::default()
+		}
+	}
+
+	fn sheet(&mut self, wall: bool, id: u16, size: i32, stride: i32) -> Option<&Sheet> {
+		let cache = if wall { &mut self.walls } else { &mut self.tiles };
+		if !cache.contains_key(&id) {
+			let name = if wall {
+				format!("Wall_{id}.png")
+			} else {
+				format!("Tiles_{id}.png")
+			};
+			let sheet = Sheet::load(self.dir.join(name), size, stride);
+			if let Some(sheet) = sheet {
+				cache.insert(id, sheet);
+			} else {
+				return None;
+			}
+		}
+		cache.get(&id)
+	}
+
+	fn tile_pixel(&mut self, id: u16, x: i32, y: i32) -> Option<[u8; 4]> {
+		let sheet = self.sheet(false, id, 16, 18)?;
+		pixel_at(&sheet.image, sheet.x + x.clamp(0, 15), sheet.y + y.clamp(0, 15))
+	}
+
+	fn wall_pixel(&mut self, id: u16, x: i32, y: i32) -> Option<[u8; 4]> {
+		let sheet = self.sheet(true, id, 32, 36)?;
+		pixel_at(
+			&sheet.image,
+			sheet.x + (x * 2).clamp(0, 31),
+			sheet.y + (y * 2).clamp(0, 31),
+		)
+	}
+}
+
+fn pixel_at(image: &Image, x: i32, y: i32) -> Option<[u8; 4]> {
+	let offset = ((y as usize * image.width as usize) + x as usize) * 4;
+	let bytes = image.bytes.get(offset..offset + 4)?;
+	Some([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+fn tint_liquid(color: &mut [u8; 4], liquid: u8) {
+	if liquid == 0 {
+		return;
+	}
+	let level = f32::from(liquid) / 255.0;
+	let water = [56, 112, 220];
+	for channel in 0..3 {
+		color[channel] =
+			(color[channel] as f32 * (1.0 - level * 0.75) + water[channel] as f32 * level * 0.75)
+				as u8;
+	}
+}
+
+fn background_color(x: i32, y: i32) -> [u8; 4] {
+	let n = (x as u32).wrapping_mul(73_856_093) ^ (y as u32).wrapping_mul(19_349_663);
+	[
+		(8 + (n & 7)) as u8,
+		(10 + ((n >> 8) & 7)) as u8,
+		(18 + ((n >> 16) & 7)) as u8,
+		255,
+	]
+}
+
+fn blend_under(top: [u8; 4], base: [u8; 4]) -> [u8; 4] {
+	let alpha = f32::from(top[3]) / 255.0;
+	let mut out = [0u8; 4];
+	for channel in 0..3 {
+		out[channel] = (f32::from(top[channel]) * alpha
+			+ f32::from(base[channel]) * (1.0 - alpha)) as u8;
+	}
+	out[3] = 255;
+	out
+}
+
+/// One world pixel: wall first, then the tile, then a liquid tint.
+fn shade(world: &TileGrid, textures: &mut TileTextures, x: i32, y: i32) -> [u8; 4] {
+	let Some(tile) = world.get(x, y) else {
+		return background_color(x, y);
+	};
+
+	let background = background_color(x, y);
+	let wall = if tile.wall != 0 {
+		textures
+			.wall_pixel(tile.wall, x & 15, y & 15)
+			.map(|color| blend_under(color, background))
+	} else {
+		None
+	};
+
+	if tile.active {
+		if let Some(mut color) = textures.tile_pixel(tile.tile_type, x & 15, y & 15) {
+			color = blend_under(color, wall.unwrap_or(background));
+			tint_liquid(&mut color, tile.liquid);
+			return color;
+		}
+	} else if let Some(color) = wall {
+		return color;
+	}
+
+	tile_color(tile, x, y)
 }
 
 /// Rough palette. The dump has no textures; this is for reading structure.
@@ -141,30 +316,33 @@ fn tile_color(tile: &Tile, x: i32, y: i32) -> [u8; 4] {
 	color
 }
 
-fn render_rgba(world: &TileGrid) -> Vec<u8> {
+fn render_rgba(world: &TileGrid, textures: &mut TileTextures) -> Vec<u8> {
 	let mut pixels = vec![0u8; world.width as usize * world.height as usize * 4];
 	for y in 0..world.height {
 		for x in 0..world.width {
-			if let Some(tile) = world.get(x, y) {
-				let color = tile_color(tile, x, y);
-				// Image and PPM are row-major; the tile grid is x-major.
-				let offset = (y as usize * world.width as usize + x as usize) * 4;
-				pixels[offset..offset + 4].copy_from_slice(&color);
-			}
+			let color = shade(world, textures, x, y);
+			// Image and PPM are row-major; the tile grid is x-major.
+			let offset = (y as usize * world.width as usize + x as usize) * 4;
+			pixels[offset..offset + 4].copy_from_slice(&color);
 		}
 	}
 	pixels
 }
 
-fn region_rgba(world: &TileGrid, x0: i32, y0: i32, width: i32, height: i32) -> Vec<u8> {
+fn region_rgba(
+	world: &TileGrid,
+	textures: &mut TileTextures,
+	x0: i32,
+	y0: i32,
+	width: i32,
+	height: i32,
+) -> Vec<u8> {
 	let mut pixels = vec![0u8; (width * height * 4) as usize];
 	for row in 0..height {
 		for column in 0..width {
 			let x = x0 + column;
 			let y = y0 + row;
-			let color = world
-				.get(x, y)
-				.map_or([0, 0, 0, 255], |tile| tile_color(tile, x, y));
+			let color = shade(world, textures, x, y);
 			let offset = ((row * width + column) * 4) as usize;
 			pixels[offset..offset + 4].copy_from_slice(&color);
 		}
@@ -172,7 +350,13 @@ fn region_rgba(world: &TileGrid, x0: i32, y0: i32, width: i32, height: i32) -> V
 	pixels
 }
 
-fn upload_region(texture: &Texture2D, world: &TileGrid, x: i32, y: i32) {
+fn upload_region(
+	texture: &Texture2D,
+	world: &TileGrid,
+	textures: &mut TileTextures,
+	x: i32,
+	y: i32,
+) {
 	let x0 = (x - 3).max(0);
 	let y0 = (y - 3).max(0);
 	let x1 = (x + 4).min(world.width);
@@ -185,7 +369,7 @@ fn upload_region(texture: &Texture2D, world: &TileGrid, x: i32, y: i32) {
 	let image = Image {
 		width: width as u16,
 		height: height as u16,
-		bytes: region_rgba(world, x0, y0, width, height),
+		bytes: region_rgba(world, textures, x0, y0, width, height),
 	};
 	texture.update_part(&image, x0, y0, width, height);
 }
@@ -245,11 +429,11 @@ fn draw_player(game: &Game, view: Vec2, scale: f32) {
 	draw_rectangle_lines(x, y, width, height, 1.0, BLACK);
 }
 
-async fn run(mut game: Game, spawn: TVec2) {
+async fn run(mut game: Game, spawn: TVec2, mut textures: TileTextures) {
 	let image = Image {
 		width: game.world.width as u16,
 		height: game.world.height as u16,
-		bytes: render_rgba(&game.world),
+		bytes: render_rgba(&game.world, &mut textures),
 	};
 	let texture = Texture2D::from_image(&image);
 	texture.set_filter(FilterMode::Nearest);
@@ -317,11 +501,11 @@ async fn run(mut game: Game, spawn: TVec2) {
 			let right = is_mouse_button_down(MouseButton::Right);
 			if left {
 				game.mine(cursor_x, cursor_y, PICK_POWER);
-				upload_region(&texture, &game.world, cursor_x, cursor_y);
+				upload_region(&texture, &game.world, &mut textures, cursor_x, cursor_y);
 				action_cooldown = 0.12;
 			} else if right {
 				if game.place(cursor_x, cursor_y, 0) {
-					upload_region(&texture, &game.world, cursor_x, cursor_y);
+					upload_region(&texture, &game.world, &mut textures, cursor_x, cursor_y);
 				}
 				action_cooldown = 0.12;
 			}
@@ -424,7 +608,8 @@ fn main() {
 	};
 
 	if let Some(path) = args.ppm {
-		let pixels = render_rgba(&world);
+		let mut textures = TileTextures::new(args.assets.clone());
+		let pixels = render_rgba(&world, &mut textures);
 		if let Err(error) = write_ppm(&path, world.width, world.height, &pixels) {
 			eprintln!("{path}: {error}");
 			std::process::exit(1);
@@ -444,5 +629,6 @@ fn main() {
 	conf.window_width = 1280;
 	conf.window_height = 720;
 	conf.high_dpi = true;
-	macroquad::Window::from_config(conf, run(game, spawn));
+	let textures = TileTextures::new(args.assets.clone());
+	macroquad::Window::from_config(conf, run(game, spawn, textures));
 }

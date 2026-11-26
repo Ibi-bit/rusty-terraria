@@ -21,3 +21,6 @@ TerrariaServer.exe
 .DS_Store
 __pycache__/
 *.pyc
+
+# Locally extracted game assets (never commit)
+assets/
