@@ -2,7 +2,7 @@
 description: Maps one Terraria class read-only and writes a porting report
 mode: all
 model: opencode-go/deepseek-v4.1-flash
-steps: 50
+steps: 45
 permissions:
   - action: edit
     resource: "*"
@@ -40,6 +40,8 @@ Write one report to `reports/<Class>.md`, in this order:
 
 Rules:
 
+- Read in bounded slices. Prefer `rg -n` and then 50-150 lines around a match.
+  Never print or read a whole 60k-line file.
 - Summarise; do not paste code. No excerpt longer than 15 lines.
 - Name symbols exactly so a porter can grep them.
 - Be specific about counts and line numbers.

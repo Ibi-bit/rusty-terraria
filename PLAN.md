@@ -155,6 +155,26 @@ Recorded cases gate every tier: a cheaper model's branch merges only when all
 of its oracle tests pass. After every worker, check `git show --stat` to confirm
 it stayed inside the task's files.
 
+### Token discipline
+
+The dominant cost is workers re-reading 60k–96k-line C# files. Build a pack
+before launching a port:
+
+```sh
+scripts/task_pack.py npc 692
+scripts/task_pack.py projectile 76
+```
+
+The pack holds the exact `SetDefaults`/AI slice, one Rust exemplar, a replay
+test template, decoded dump summary and anchors. Workers read the pack, not the
+oracle. Land branches with `scripts/land.sh <branch>` (targeted test → merge →
+push → cleanup, one line of output) and audit usage with
+`scripts/token_budget.sh <log> --max N`. Full rules and model thresholds are in
+[docs/PORTING_PLAYBOOK.md](docs/PORTING_PLAYBOOK.md).
+
+Change prompts, `PLAN.md` and agent configs between waves, not during one: a
+prefix change invalidates the provider cache for every new worker.
+
 `opencode run` flags used:
 
 | Flag | Purpose |
@@ -170,10 +190,10 @@ it stayed inside the task's files.
 
 | Role | Access | Steps | Count |
 |---|---|---|---|
-| mapper | Read oracle, write `reports/` | 50 | One per major class |
+| mapper | Read oracle, write `reports/` | 45 | One per major class |
 | harness | Write patches/scripts | 120 | One, sequential |
 | recorder | Write recordings/dumps | 100 | Many |
-| porter | Write Rust | 150 | Many, one per module |
+| porter | Write Rust | 120 | Many, one per module |
 | triage | Read-only, write `repros/` | 40 | One |
 | reviewer | Read-only | 30 | One |
 

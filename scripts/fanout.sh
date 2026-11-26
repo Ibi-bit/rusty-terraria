@@ -58,6 +58,16 @@ run_task() {
 		return 1
 	fi
 
+	if [ -f "$log" ]; then
+		bash "$root/scripts/token_budget.sh" "$log" --short \
+			>>"$root/logs/$name.usage" 2>/dev/null || true
+		if [ "${TOKEN_MAX:-0}" -gt 0 ] &&
+			! bash "$root/scripts/token_budget.sh" "$log" --max "$TOKEN_MAX" >/dev/null 2>&1; then
+			echo "$name over token budget $TOKEN_MAX" >&2
+			return 1
+		fi
+	fi
+
 	if [ -n "$test" ] && [ "$test" != "true" ]; then
 		if ! (cd "$wt" && bash -lc "$test") >"$root/logs/$name.test.log" 2>&1; then
 			echo "tests failed for $name" >&2
