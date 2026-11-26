@@ -32,7 +32,8 @@
 //! vice and laser limbs (`NPC types 128-131`, `aiStyle 35/33/34/36`), The
 //! Destroyer head/body/tail (`NPC types 134/135/136`, `aiStyle 37`), Duke
 //! Fishron (`NPC type 370`, `aiStyle 69`), Ice Queen (`NPC type 345`,
-//! `aiStyle 60`), Santa-NK1 (`NPC type 346`, `aiStyle 61`) and the Golem
+//! `aiStyle 60`), Santa-NK1 (`NPC type 346`, `aiStyle 61`), Elf Copter (`NPC
+//! type 347`, `aiStyle 62`) and the Golem
 //! body, head and two fists (`NPC types
 //! 245/246/247/248`, `aiStyle 45/46/47`) AIs, the Martian Saucer core (`NPC
 //! type 395`, `aiStyle 76`) and the parts it spawns (`types 392/393/394`,
@@ -957,6 +958,12 @@ impl Npc {
 		Self::from_stats(npc::SANTA_NK1, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.ElfCopter` (`type 347`, `aiStyle 62`).
+	#[must_use]
+	pub fn elf_copter(position: Vec2) -> Self {
+		Self::from_stats(npc::ELF_COPTER, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Deerclops` (`type 668`, `aiStyle 123`).
 	#[must_use]
 	pub fn deerclops(position: Vec2) -> Self {
@@ -1330,6 +1337,7 @@ impl Npc {
 			59 => self.ai_059_pumpking_blade(world),
 			60 => self.ai_060_ice_queen(world),
 			61 => self.ai_061_santa_nk1(world),
+			62 => self.ai_062_elf_copter(world),
 			77 => self.ai_077_moon_lord_core(world),
 			78 => self.ai_078_moon_lord_hands(world),
 			79 => self.ai_079_moon_lord_head(world),
@@ -12783,6 +12791,94 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 62` Elf Copter AI (`NPC type 347`).
+	///
+	/// `EncourageDespawn(10)`, `netUpdate` and `rotation` only affect the
+	/// despawn timer, networking and presentation; they are not modelled.
+	/// The projectile timer lives in `localAI[0]`, which the dump does not
+	/// carry.
+	fn ai_062_elf_copter(&mut self, world: &mut World) {
+		self.target_closest(world);
+		self.rotation = self.velocity.x.abs() * self.direction as f32 * 0.1;
+		self.sprite_direction = self.direction;
+
+		let player_center = Vec2::new(
+			world.player_position.x + world.player_width as f32 * 0.5,
+			world.player_position.y + world.player_height as f32 * 0.5,
+		);
+		let mut num1009 = 7.0f32;
+		let vector120 = Vec2::new(
+			self.center().x + (self.direction * 20) as f32,
+			self.center().y + 6.0,
+		);
+		let mut num1010 = player_center.x - vector120.x;
+		let mut num1011 = world.player_position.y - vector120.y;
+		let mut num1012 = f64::from(num1010 * num1010 + num1011 * num1011).sqrt() as f32;
+		let mut num1013 = num1009 / num1012;
+		num1010 *= num1013;
+		num1011 *= num1013;
+		let flag67 = can_hit(
+			&world.tiles,
+			self.center(),
+			1,
+			1,
+			player_center,
+			1,
+			1,
+		);
+
+		if world.day_time {
+			let num1014 = 60;
+			self.velocity.x =
+				(self.velocity.x * (num1014 - 1) as f32 - num1010) / num1014 as f32;
+			self.velocity.y =
+				(self.velocity.y * (num1014 - 1) as f32 - num1011) / num1014 as f32;
+			return;
+		}
+
+		if num1012 > 600.0 || !flag67 {
+			let num1015 = 60;
+			self.velocity.x =
+				(self.velocity.x * (num1015 - 1) as f32 + num1010) / num1015 as f32;
+			self.velocity.y =
+				(self.velocity.y * (num1015 - 1) as f32 + num1011) / num1015 as f32;
+			return;
+		}
+
+		self.velocity.x *= 0.98;
+		self.velocity.y *= 0.98;
+		if self.velocity.x.abs() < 1.0
+			&& self.velocity.y.abs() < 1.0
+			&& world.net_mode != 1
+		{
+			self.local_ai[0] += 1.0;
+			if self.local_ai[0] >= 15.0 {
+				self.local_ai[0] = 0.0;
+				num1010 = player_center.x - vector120.x;
+				num1011 = player_center.y - vector120.y;
+				num1010 += world.rng.next_range(-35, 36) as f32;
+				num1011 += world.rng.next_range(-35, 36) as f32;
+				num1010 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.015;
+				num1011 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.015;
+				num1012 = f64::from(num1010 * num1010 + num1011 * num1011).sqrt() as f32;
+				num1009 = 10.0;
+				num1013 = num1009 / num1012;
+				num1010 *= num1013;
+				num1011 *= num1013;
+				num1010 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.0125;
+				num1011 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.0125;
+				spawn_npc_projectile(
+					world,
+					vector120,
+					Vec2::new(num1010, num1011),
+					180,
+					32,
+					[0.0, 0.0],
+				);
+			}
+		}
+	}
+
 	/// `AI_123_Deerclops` and its movement helper (`NPC type 668`).
 	///
 	/// The boss has `noGravity` and `noTileCollide`, so the shared update tail
@@ -19195,5 +19291,85 @@ mod tests {
 
 		assert_eq!(npc.direction, -1);
 		assert!((npc.velocity.x - -2.1).abs() < 1e-5, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn elf_copter_defaults() {
+		let npc = Npc::elf_copter(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::ELF_COPTER);
+		assert_eq!(npc.ai_style, 62);
+		assert_eq!((npc.width, npc.height), (50, 50));
+		assert_eq!((npc.life, npc.life_max), (1200, 1200));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn elf_copter_daytime_drifts_away_and_skips_the_projectile_timer() {
+		let mut world = open_world();
+		let mut npc = Npc::elf_copter(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		// The player sits left of the copter, so `direction == -1`; the daytime
+		// formula subtracts the homing step and pushes the copter right.
+		assert_eq!(npc.direction, -1);
+		assert!(npc.velocity.x > 0.0);
+		assert!(npc.velocity.y > 0.0);
+		assert_eq!(npc.local_ai[0], 0.0);
+		assert!(world.spawned_projectiles.is_empty());
+	}
+
+	#[test]
+	fn elf_copter_night_far_target_closes_in_without_firing() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut npc = Npc::elf_copter(Vec2::new(1000.0, 1000.0));
+		npc.update(&mut world);
+
+		// Distance exceeds 600 pixels, so the AI returns before the damping
+		// and projectile-timer block.
+		assert!(npc.velocity.x < 0.0);
+		assert!(npc.velocity.y < 0.0);
+		assert_eq!(npc.local_ai[0], 0.0);
+	}
+
+	#[test]
+	fn elf_copter_night_blocked_line_closes_in_without_firing() {
+		// A solid column with solid neighbours one tile above and below it at
+		// the first diagonal step makes `Collision.CanHit` fail.
+		let mut world = World::new(grid(200, 100, |x, y| x == 6 && (y == 6 || y == 8)));
+		world.world_surface = 337.0;
+		world.day_time = false;
+		world.net_mode = 2;
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::elf_copter(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		assert!(npc.velocity.x < 0.0);
+		assert_eq!(npc.local_ai[0], 0.0);
+	}
+
+	#[test]
+	fn elf_copter_night_close_target_fires_on_the_fifteenth_tick() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut npc = Npc::elf_copter(Vec2::new(100.0, 100.0));
+
+		for _ in 0..14 {
+			npc.update(&mut world);
+			assert!(world.spawned_projectiles.is_empty());
+		}
+		assert_eq!(npc.local_ai[0], 14.0);
+
+		npc.update(&mut world);
+		assert_eq!(npc.local_ai[0], 0.0);
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		let spawn = world.spawned_projectiles[0];
+		assert_eq!(spawn.projectile_type, 180);
+		assert_eq!(spawn.damage, 32);
+		assert!(spawn.velocity.x < 0.0);
+		assert!(spawn.velocity.y < 0.0);
 	}
 }
