@@ -10,7 +10,9 @@
 //! `aiStyle 20`), Blazing Wheel (`NPC type 72`, `aiStyle 21`), Pixie (`NPC
 //! type 75`, `aiStyle 22`), Skeletron Hand (`NPC type 36`, `aiStyle 12`),
 //! Blue Jellyfish (`NPC type 63`, `aiStyle 18`), Cursed Hammer (`NPC type
-//! 83`, `aiStyle 23`) and Bird (`NPC type 74`, `aiStyle 24`) AIs.
+//! 83`, `aiStyle 23`), Bird (`NPC type 74`, `aiStyle 24`) and the dry idle
+//! branch of the town-NPC AI shared by the Merchant (`NPC type 17`, `aiStyle
+//! 7`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -291,6 +293,12 @@ impl Npc {
 			no_tile_collide: false,
 			just_hit: false,
 		}
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.Merchant` (`type 17`, `aiStyle 7`).
+	#[must_use]
+	pub fn merchant(position: Vec2) -> Self {
+		Self::from_stats(npc::MERCHANT, position)
 	}
 
 	/// `NPC.SetDefaults` for `NPCID.EaterOfSouls` (`type 6`, `aiStyle 5`).
@@ -667,6 +675,7 @@ impl Npc {
 			4 => self.ai_004_eye_of_cthulhu(world),
 			5 => self.ai_005_eater_of_souls(world),
 			6 => self.ai_006_worms(world),
+			7 => self.ai_007_town_entities(world),
 			8 => self.ai_008_fire_imp(world),
 			9 => self.ai_009_burning_sphere(world),
 			10 => self.ai_010_cursed_skull(world),
@@ -1535,6 +1544,130 @@ impl Npc {
 			Some(npc) => !npc.active || npc.ai_style != self.ai_style,
 			None => true,
 		}
+	}
+
+	/// `AI_007_TownEntities`, restricted to the dry, sunny daylight idle path
+	/// reached by the Merchant (`type 17`).
+	///
+	/// The Merchant starts in the air, falls under gravity and, while its
+	/// `ai[1]` walk timer is positive, only damps horizontal velocity and
+	/// decrements the timer. The recorded run never reaches the AI's walking,
+	/// attacking, door, sitting or shimmer branches.
+	///
+	/// shortcut: rain/eclipse/slime-rain storms, the home tile, sitting,
+	/// doors, the town-critter/pet variants and the shimmer teleport are not
+	/// ported. The recorded Merchant never leaves this idle branch.
+	fn ai_007_town_entities(&mut self, world: &mut World) {
+		if self.npc_type != npc::MERCHANT {
+			return;
+		}
+
+		// Weather and shimmer variants are absent from this slice.
+		let flag = false;
+
+		// `homeTileX` is set from the starting centre on the first tick and
+		// then kept; the Merchant never moves horizontally in this recording,
+		// so the current centre tile is equivalent.
+		let my_tile_x = (self.position.x + (self.width / 2) as f32) as i32 / TILE;
+		let my_tile_y = (self.position.y + self.height as f32 + 1.0) as i32 / TILE;
+		let (floor_x, floor_y) = self.find_good_resting_spot(world, my_tile_x, my_tile_y);
+
+		self.direction_y = -1;
+		if self.direction == 0 {
+			self.direction = 1;
+		}
+
+		if self.ai[0] != 0.0 {
+			return;
+		}
+
+		if self.velocity.x > 0.1 {
+			self.velocity.x -= 0.1;
+		} else if self.velocity.x < -0.1 {
+			self.velocity.x += 0.1;
+		} else {
+			self.velocity.x = 0.0;
+		}
+
+		if world.net_mode != 1 {
+			if self.ai[1] > 0.0 {
+				self.ai[1] -= 1.0;
+			}
+
+			let tile_x = (self.position.x
+				+ (self.width / 2) as f32
+				+ (15 * self.direction) as f32) as i32
+				/ TILE;
+			let tile_y = (self.position.y + self.height as f32 - 16.0) as i32 / TILE;
+			let avoid_falling = self.walk_prediction(world, my_tile_x, floor_x, tile_x, tile_y);
+
+			if self.ai[1] <= 0.0 {
+				if avoid_falling {
+					self.direction *= -1;
+					self.ai[1] = 60.0 + world.rng.next_below(120) as f32;
+				} else {
+					self.ai[0] = 1.0;
+					self.ai[1] = 200.0 + world.rng.next_below(300) as f32;
+					self.ai[2] = 0.0;
+				}
+			}
+		}
+
+		if world.net_mode != 1 && (!flag || my_tile_x == floor_x && my_tile_y == floor_y) {
+			if my_tile_x < floor_x - 25 || my_tile_x > floor_x + 25 {
+				// The home-tile walk-back branch is not reached: the
+				// Merchant's home is its own tile.
+			} else if world.rng.next_below(80) == 0 {
+				self.direction *= -1;
+			}
+		}
+	}
+
+	/// `AI_007_FindGoodRestingSpot` for the day-time path. The oracle keeps
+	/// `homeTileX/Y`; the Merchant's home is its starting centre, so the scan
+	/// starts from the same column and the current feet row.
+	fn find_good_resting_spot(&self, world: &World, my_tile_x: i32, _my_tile_y: i32) -> (i32, i32) {
+		let floor_x = my_tile_x;
+		let mut floor_y = (self.position.y + self.height as f32 + 4.0) as i32 / TILE;
+		while !solid_or_platform(&world.tiles, floor_x, floor_y)
+			&& floor_y < world.tiles.height - 20
+		{
+			floor_y += 1;
+		}
+		(floor_x, floor_y)
+	}
+
+	/// `AI_007_TownEntities_GetWalkPrediction`, reduced to the dry branch.
+	/// `keepwalking` only feeds the walking state, which the Merchant does not
+	/// enter while its timer is positive.
+	fn walk_prediction(
+		&self,
+		world: &World,
+		my_tile_x: i32,
+		home_floor_x: i32,
+		tile_x: i32,
+		tile_y: i32,
+	) -> bool {
+		let home_range = my_tile_x >= home_floor_x - 35 && my_tile_x <= home_floor_x + 35;
+		let mut avoid_falling = true;
+
+		if !home_range && self.direction == (home_floor_x - my_tile_x).signum() {
+			avoid_falling = false;
+		}
+		if !avoid_falling {
+			return false;
+		}
+
+		for j in -1..=4 {
+			let Some(tile) = world.tiles.get(tile_x, tile_y + j) else {
+				continue;
+			};
+			if tile.active && tile_traits::is_solid(tile.tile_type) {
+				avoid_falling = false;
+				break;
+			}
+		}
+		avoid_falling
 	}
 
 	/// The inline `aiStyle == 8` block of `NPC.AI`, restricted to Fire Imp
@@ -2977,6 +3110,17 @@ fn tile_collision(
 		velocity: result,
 		up,
 	}
+}
+
+/// `SolidOrSlopedTileOrPlatform`: a solid non-top tile or a platform.
+fn solid_or_platform(world: &TileGrid, x: i32, y: i32) -> bool {
+	let Some(tile) = world.get(x, y) else {
+		return false;
+	};
+	tile.active
+		&& ((tile_traits::is_solid(tile.tile_type)
+			&& !tile_traits::SOLID_TOP[tile.tile_type as usize])
+			|| tile.tile_type == 19)
 }
 
 /// `Collision.SolidCollision` for full, non-top solid tiles.
@@ -4653,6 +4797,85 @@ mod tests {
 		assert_eq!(npc.ai[2], 0.0);
 		assert!(npc.active);
 		assert_eq!(npc.life, 600);
+	}
+
+	#[test]
+	fn merchant_defaults() {
+		let npc = Npc::merchant(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::MERCHANT);
+		assert_eq!(npc.ai_style, 7);
+		assert_eq!((npc.width, npc.height), (18, 40));
+		assert_eq!((npc.life, npc.life_max), (250, 250));
+		assert!(!npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
+	fn merchant_in_the_air_starts_a_walk_timer_and_falls() {
+		let mut expected_rng = UnifiedRandom::new(0);
+		let expected_ai1 = 60.0 + expected_rng.next_below(120) as f32;
+
+		let mut world = open_world();
+		world.rng = UnifiedRandom::new(0);
+		let mut npc = Npc::merchant(Vec2::new(100.0, 100.0));
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 0.0);
+		assert_eq!(npc.ai[1], expected_ai1);
+		assert_eq!(npc.direction, -1, "the walk prediction flips the NPC");
+		// The 200-tile test grid scales the surface gravity down to 0.075.
+		assert_eq!(npc.velocity.y, 0.075);
+		assert_eq!(npc.position.y, 100.075);
+	}
+
+	#[test]
+	fn merchant_on_ground_switches_to_the_walking_state_when_the_timer_expires() {
+		let mut world = World::new(grid(200, 100, |_, y| y == 8));
+		world.day_time = true;
+		world.net_mode = 2;
+		world.world_surface = 337.0;
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut expected_rng = UnifiedRandom::new(0);
+		let expected_ai1 = 200.0 + expected_rng.next_below(300) as f32;
+		world.rng = UnifiedRandom::new(0);
+
+		let mut npc = Npc::merchant(Vec2::new(50.0, 8.0 * 16.0 - 40.0));
+		npc.ai[1] = 1.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 1.0);
+		assert_eq!(npc.ai[1], expected_ai1);
+	}
+
+	#[test]
+	fn merchant_on_ground_turns_around_when_the_idle_roll_is_zero() {
+		// Find the first seed whose first `Next(80)` is zero; that is the idle
+		// turnaround roll.
+		let mut seed = 0;
+		loop {
+			if UnifiedRandom::new(seed).next_below(80) == 0 {
+				break;
+			}
+			seed += 1;
+		}
+
+		let mut world = World::new(grid(200, 100, |_, y| y == 8));
+		world.day_time = true;
+		world.net_mode = 2;
+		world.world_surface = 337.0;
+		world.player_width = 20;
+		world.player_height = 42;
+		world.rng = UnifiedRandom::new(seed);
+
+		let mut npc = Npc::merchant(Vec2::new(50.0, 8.0 * 16.0 - 40.0));
+		npc.ai[1] = 10.0;
+		npc.direction = 1;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[1], 9.0);
+		assert_eq!(npc.direction, -1);
 	}
 
 	#[test]
