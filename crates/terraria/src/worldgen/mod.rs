@@ -1,9 +1,10 @@
-//! World generation state and the first twenty-three passes (`Terrain`,
+//! World generation state and the first twenty-four passes (`Terrain`,
 //! `Dunes`, `OceanSand`, `SandPatches`, `Tunnels`, `MountainCaves`,
 //! `DirtWallBackgrounds`, `RocksInDirt`, `DirtInRocks`, `Clay`,
 //! `SmallHoles`, `DirtLayerCaves`, `RockLayerCaves`, `SurfaceCaves`,
 //! `WavyCaves`, `IceBiome`, `Grass`, `Jungle`, `MudCavesToJungleGrass`,
-//! `DesertBiome`, `GlowingMushroomPatches`, `Marble`, `Granite`).
+//! `DesertBiome`, `GlowingMushroomPatches`, `Marble`, `Granite`,
+//! `FloatingIslands`).
 //!
 //! The oracle starts every pass with `Main.rand = new UnifiedRandom(seed)`, so
 //! each pass owns a fresh RNG stream. `Reset` runs before the pass list and
@@ -16,6 +17,7 @@ pub mod dirt_in_rocks;
 pub mod dirt_layer_caves;
 pub mod dirt_walls;
 pub mod dunes;
+pub mod floating_islands;
 pub mod granite;
 pub mod grass;
 pub mod ice_biome;
@@ -90,6 +92,13 @@ pub struct GenVars {
 	/// array always has `GenVars.maxMushroomBiomes` (50) entries.
 	pub num_mushroom_biomes: i32,
 	pub mushroom_biomes_position: Vec<(i32, i32)>,
+	/// `GenVars.numIslandHouses` and its parallel arrays (300 entries).
+	pub num_island_houses: i32,
+	pub sky_island_house_count: i32,
+	pub sky_lake: Vec<bool>,
+	pub floating_island_house_x: Vec<i32>,
+	pub floating_island_house_y: Vec<i32>,
+	pub floating_island_style: Vec<i32>,
 }
 
 /// Worldgen state for the implemented passes.
@@ -141,6 +150,10 @@ impl World {
 				desert_hive_left: width,
 				desert_hive_right: 0,
 				mushroom_biomes_position: vec![(0, 0); 50],
+				sky_lake: vec![false; 300],
+				floating_island_house_x: vec![0; 300],
+				floating_island_house_y: vec![0; 300],
+				floating_island_style: vec![0; 300],
 				..GenVars::default()
 			},
 			main_world_surface: 0.0,
@@ -506,6 +519,22 @@ pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dir
 	);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	granite::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-23 (`Terrain` through `FloatingIslands`), each on its own
+/// `Main.rand` stream.
+#[must_use]
+pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_jungle_mud_caves_to_jungle_grass_desert_glowing_mushroom_patches_marble_granite_and_floating_islands(
+	seed: i32,
+	width: i32,
+	height: i32,
+) -> World {
+	let mut world = generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_jungle_mud_caves_to_jungle_grass_desert_glowing_mushroom_patches_marble_and_granite(
+		seed, width, height,
+	);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	floating_islands::apply_pass(&mut world, &mut rng);
 	world
 }
 
