@@ -39,7 +39,7 @@ Steam, audio, and rendering code still compiles but is not exercised headlessly.
 
 ## Oracle entry point
 
-`-oracle` replaces the interactive server:
+`-oracle`; `-worldgen-stop N` generates only the first N worldgen passes and `-tiles` exports the tile grid; `-worldgen-list` is reserved replaces the interactive server:
 
 1. Initializes `Main` as a dedicated server with `showSplash = false`.
 2. Seeds every RNG that was seeded from `Guid`, `DateTime`, or the clock.
