@@ -587,6 +587,12 @@ impl Npc {
 		Self::from_stats(npc::BLOOD_NAUTILUS, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.QueenSlimeBoss` (`type 657`, `aiStyle 121`).
+	#[must_use]
+	pub fn queen_slime_boss(position: Vec2) -> Self {
+		Self::from_stats(npc::QUEEN_SLIME_BOSS, position)
+	}
+
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
 	fn from_stats(npc_type: i16, position: Vec2) -> Self {
 		let stats = crate::data::npc(npc_type as u16).expect("ported NPC stats exist");
@@ -1401,6 +1407,7 @@ impl Npc {
 			102 => self.ai_102_sand_elemental(world),
 			103 => self.ai_103_sand_shark(world),
 			117 => self.ai_117_blood_nautilus(world),
+			121 => self.ai_121_queen_slime_boss(world),
 			122 => self.ai_122_pirate_ghost(world),
 			123 => self.ai_123_deerclops(world),
 			_ => {}
@@ -5715,6 +5722,132 @@ impl Npc {
 		}
 		self.local_ai[1] = world.player_position.x + (world.player_width / 2) as f32;
 		self.local_ai[2] = world.player_position.y + world.player_height as f32;
+	}
+
+	/// `AI_121_QueenSlime` for the Queen Slime Boss (`type 657`, `aiStyle 121`).
+	fn ai_121_queen_slime_boss(&mut self, world: &mut World) {
+		let num3 = 1.0f32;
+		let flag2 = self.life <= self.life_max / 2;
+		if self.local_ai[0] == 0.0 {
+			self.ai[1] = -100.0;
+			self.local_ai[0] = self.life_max as f32;
+			self.target_closest(world);
+		}
+
+		// `Lighting.AddLight` is a client-side effect.
+		let num4 = 500.0f32;
+		let player_center = player_center(world);
+		let center = self.center();
+		if world.player_dead || (center.x - player_center.x).abs() / 16.0 > num4 {
+			self.target_closest(world);
+			let center = self.center();
+			if world.player_dead || (center.x - player_center.x).abs() / 16.0 > num4 {
+				// `EncourageDespawn(10)` only touches network bookkeeping.
+				self.direction = if player_center.x < center.x { 1 } else { -1 };
+			}
+		}
+
+		// `timeLeft` is always above 10 in this slice.
+		if !world.player_dead
+			&& !flag2
+			&& self.ai[3] >= 300.0
+			&& self.ai[0] == 0.0
+			&& self.velocity.y == 0.0
+		{
+			self.ai[0] = 2.0;
+			self.ai[1] = 0.0;
+			if world.net_mode != 1 {
+				self.target_closest_without_facing(world);
+				let vector = Vec2::new(
+					player_center.x - self.center().x,
+					player_center.y - self.center().y,
+				);
+				let mut anti_cheese = false;
+				if self.ai[3] >= 360.0 || vector_length(vector) > 2000.0 {
+					if self.ai[3] >= 360.0 {
+						self.ai[3] = 360.0;
+					}
+					anti_cheese = true;
+				}
+				// shortcut: `FindTeleportSpot` is reduced to the player-bottom
+				// fallback, so its `false` return never resets `ai[3]`.
+				self.find_teleport_spot(anti_cheese, world);
+			}
+		}
+
+		if !flag2
+			&& (!can_hit_line(&world.tiles, self.center(), player_center)
+				|| (self.top().y - (world.player_position.y + world.player_height as f32)).abs()
+					> 320.0)
+		{
+			self.ai[3] += 1.5;
+		} else {
+			self.ai[3] -= 1.0;
+			if self.ai[3] < 0.0 {
+				self.ai[3] = 0.0;
+			}
+		}
+
+		self.no_tile_collide = false;
+		self.no_gravity = false;
+		// shortcut: the phase-2 fly movement and its `localAI[3]` timer, cases
+		// 1/2's dust bursts, case 3's jump, cases 4/5's smash projectiles and
+		// the final minion spawn are not ported; the recording stays in case 0
+		// with `ai[0] == 0` and full life.
+		if self.ai[0] == 0.0 {
+			if self.velocity.y == 0.0 {
+				self.velocity.x *= 0.8;
+				if self.velocity.x > -0.1 && self.velocity.x < 0.1 {
+					self.velocity.x = 0.0;
+				}
+			}
+			if self.velocity.y == 0.0 {
+				self.ai[1] += 1.0;
+				let num10 = 60.0;
+				if self.ai[1] > num10 {
+					self.ai[1] = 0.0;
+					match world.rng.next_below(3) {
+						1 => self.ai[0] = 4.0,
+						2 => self.ai[0] = 5.0,
+						_ => self.ai[0] = 3.0,
+					}
+				}
+			}
+		}
+
+		if num3 != self.scale {
+			self.position.x += (self.width / 2) as f32;
+			self.position.y += self.height as f32;
+			self.scale = num3;
+			self.width = (114.0 * self.scale) as i32;
+			self.height = (100.0 * self.scale) as i32;
+			self.position.x -= (self.width / 2) as f32;
+			self.position.y -= self.height as f32;
+		}
+
+		if self.life <= 0 {
+			return;
+		}
+		if world.net_mode == 1 {
+			return;
+		}
+		if self.local_ai[0] >= (self.life_max / 2) as f32 && self.life < self.life_max / 2 {
+			self.local_ai[0] = self.life as f32;
+			self.ai[0] = 0.0;
+			self.ai[1] = 0.0;
+			self.ai[2] = 0.0;
+		}
+		let mut num20 = (self.life_max as f32 * 0.02) as i32;
+		if flag2 {
+			num20 = (self.life_max as f32 * 0.015) as i32;
+		}
+		let next_life = (self.life + num20) as f32;
+		if next_life >= self.local_ai[0] {
+			return;
+		}
+		self.local_ai[0] = self.life as f32;
+		// shortcut: the type 658-660 minion spawns draw `Main.rand` and call
+		// `NewNPC`; the recorded life never drops below the threshold.
 	}
 
 	/// The NPC this limb follows, or an inactive placeholder when `ai[1]`
