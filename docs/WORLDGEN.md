@@ -30,6 +30,18 @@ hash. `-tiles` writes the 4200x1200 TRTL grid. Snapshots are deterministic:
 | 7 | Dirt Wall Backgrounds | `c9254a46c23b360b` |
 | 8 | Rocks In Dirt | `0776cc77033710bd` |
 | 9 | Dirt In Rocks | `134c1a620e2c8735` |
+| 10 | Clay | `6ee03d7820ff4989` |
+| 11 | Small Holes | `0e2a1abcf2e68a08` |
+| 12 | Dirt Layer Caves | `2d4659adcfd9f6cc` |
+| 13 | Rock Layer Caves | `b175c8dbe2218ab7` |
+| 14 | Surface Caves | `9ddf58e9e47e8f6f` |
+| 15 | Wavy Caves (no-op for this seed) | `9ddf58e9e47e8f6f` |
+| 16 | Ice Biome | `3bb40fb3ac5542eb` |
+| 17 | Grass | `365bbf9c5245230b` |
+| 18 | Jungle | `10b35eafe15b30b5` |
+| 19 | Mud Caves To Jungle Grass | `84925bdd5ec3f2c3` |
+
+Desert Biome (20, `a27fb0f05c001287`) is recorded but unported.
 
 A snapshot is raw tiles only: `WorldGen.Finish` has not run, so spawn point,
 chests and metadata are not meaningful. Compare tiles, not saved worlds.
