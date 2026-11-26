@@ -22,7 +22,9 @@ rm -f "$dumps"/tick-*.bin
 (
 	cd "$(dirname "$exe")"
 	args=(-nogns -oracle -ticks "$ticks")
-	if [ -n "$input" ]; then
+	if [ "$input" = "--npc" ]; then
+		args+=(-npc)
+	elif [ -n "$input" ]; then
 		case "$input" in
 		/*) args+=(-player -input "$input") ;;
 		*) args+=(-player -input "$PWD/$input") ;;

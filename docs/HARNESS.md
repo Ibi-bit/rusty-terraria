@@ -74,7 +74,7 @@ Expected: no output. The tile hash is printed before the tick loop and must also
 ## Remaining work
 
 - More input scenarios: jump heights, slopes, platforms, liquids, and item use.
-- NPC spawning needs an active player and a running `Main.Update` loop; the player loop currently steps `Player.Update` only.
+- Only Blue Slime (NPC type 1) and its aiStyle have been recorded so far; add per-AI-style scenarios next.
 - Per-phase RNG state is not yet in the dump header; only the restored global `Main.rand` is. Add the `_rngs` streams before AI tests depend on them.
 - Wall-clock reads still exist in presentation code. Dumps are stable over 100 ticks, but longer runs and time-of-day paths need verification.
 - The `netMode`/`gameMode` fields are writer invariants only; they are not validated by the decoder.
