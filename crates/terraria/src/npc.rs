@@ -230,6 +230,7 @@ impl Npc {
 			collide_x: false,
 			collide_y: false,
 			no_gravity: stats.no_gravity,
+			no_tile_collide: stats.no_tile_collide,
 		}
 	}
 
