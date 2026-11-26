@@ -16,6 +16,7 @@ pub mod dirt_walls;
 pub mod dunes;
 pub mod grass;
 pub mod ice_biome;
+pub mod jungle;
 pub mod mountain_caves;
 pub mod ocean_sand;
 pub mod reset;
@@ -44,6 +45,8 @@ pub struct GenVars {
 	pub left_beach_end: i32,
 	pub right_beach_start: i32,
 	pub jungle_origin_x: i32,
+	/// `GenVars.jungleX`, written by `JunglePass`.
+	pub jungle_x: i32,
 	pub snow_origin_left: i32,
 	pub snow_origin_right: i32,
 	pub snow_min_x: Vec<i32>,
@@ -361,6 +364,22 @@ pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dir
 	);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	grass::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-17 (`Terrain` through `Jungle`), each on its own `Main.rand`
+/// stream.
+#[must_use]
+pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_and_jungle(
+	seed: i32,
+	width: i32,
+	height: i32,
+) -> World {
+	let mut world = generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_and_grass(
+		seed, width, height,
+	);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	jungle::apply_pass(&mut world, &mut rng);
 	world
 }
 
