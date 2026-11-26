@@ -28,7 +28,9 @@
 //! Destroyer head/body/tail (`NPC types 134/135/136`, `aiStyle 37`), Duke
 //! Fishron (`NPC type 370`, `aiStyle 69`), Ice Queen (`NPC type 345`,
 //! `aiStyle 60`) and the Golem body, head and two fists (`NPC types
-//! 245/246/247/248`, `aiStyle 45/46/47`) AIs.
+//! 245/246/247/248`, `aiStyle 45/46/47`) AIs, the Martian Saucer core (`NPC
+//! type 395`, `aiStyle 76`) and the parts it spawns (`types 392/393/394`,
+//! `aiStyle 75`).
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -891,6 +893,33 @@ impl Npc {
 		Self::from_stats(npc::MOON_LORD_HEAD, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.MartianSaucerCore` (`type 395`,
+	/// `aiStyle 76`).
+	#[must_use]
+	pub fn martian_saucer_core(position: Vec2) -> Self {
+		Self::from_stats(npc::MARTIAN_SAUCER_CORE, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.MartianSaucer` (`type 392`, `aiStyle 75`).
+	#[must_use]
+	pub fn martian_saucer(position: Vec2) -> Self {
+		Self::from_stats(npc::MARTIAN_SAUCER, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.MartianSaucerTurret` (`type 393`,
+	/// `aiStyle 75`).
+	#[must_use]
+	pub fn martian_saucer_turret(position: Vec2) -> Self {
+		Self::from_stats(npc::MARTIAN_SAUCER_TURRET, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.MartianSaucerCannon` (`type 394`,
+	/// `aiStyle 75`).
+	#[must_use]
+	pub fn martian_saucer_cannon(position: Vec2) -> Self {
+		Self::from_stats(npc::MARTIAN_SAUCER_CANNON, position)
+	}
+
 	/// `NPC.StrikeNPC`'s damage and knockback for one incoming hit.
 	///
 	/// `damage` is the pre-defense hit damage (the projectile's `damage`) and
@@ -1198,6 +1227,8 @@ impl Npc {
 			35 => self.ai_035_prime_cannon(world),
 			36 => self.ai_036_prime_laser(world),
 			69 => self.ai_069_duke_fishron(world),
+			75 => self.ai_075_martian_saucer_parts(world),
+			76 => self.ai_076_martian_saucer_core(world),
 			37 => self.ai_037_destroyer(world),
 			38 => self.ai_038_snowman_gangsta(world),
 			44 => self.ai_044_flying_fish(world),
@@ -7453,6 +7484,585 @@ impl Npc {
 			(f64::from(num887).atan2(f64::from(num886)) as f32) - 1.57;
 	}
 
+	/// The inline `aiStyle == 75` block for the Martian Saucer's parts
+	/// (`types 392/393/394`): they pin themselves to the core's centre plus a
+	/// rotating offset and copy the core's `ai[3]` timer.
+	///
+	/// shortcut: dust and sounds are not modelled. Their `Main.rand` draws only
+	/// run when a child part is dead, which never happens in the recorded run
+	/// (the core then also switches out of its chase phase).
+	fn ai_075_martian_saucer_parts(&mut self, world: &mut World) {
+		if !matches!(
+			self.npc_type,
+			npc::MARTIAN_SAUCER
+				| npc::MARTIAN_SAUCER_TURRET
+				| npc::MARTIAN_SAUCER_CANNON
+		) {
+			return;
+		}
+
+		let mut num1120 = -1i32;
+		let mut vector132 = Vec2::ZERO;
+		let mut num1121 = 0i32;
+		let who_am_i = world.current_npc;
+
+		let parent = self.ai[0] as i32;
+		let parent_state = world.npcs.get(parent as usize).cloned();
+		let parent_ok = parent_state.as_ref().is_some_and(|npc| {
+			npc.active && npc.npc_type == npc::MARTIAN_SAUCER_CORE
+		});
+
+		if parent_ok {
+			let core = parent_state.clone().expect("checked above");
+			match self.npc_type {
+				npc::MARTIAN_SAUCER => {
+					num1120 = parent;
+					vector132 = Vec2::new(0.0, 2.0);
+					vector132 = multiply(vector132, core.scale);
+					vector132 = rotate(vector132, core.rotation);
+					self.rotation = core.rotation;
+				}
+				npc::MARTIAN_SAUCER_TURRET => {
+					num1120 = parent;
+					let side = if self.ai[1] == 1.0 { 1.0 } else { -1.0 };
+					vector132 = Vec2::new(side * 60.0, 29.0);
+					vector132 = multiply(vector132, core.scale);
+					vector132 = rotate(vector132, core.rotation);
+					self.rotation = core.rotation;
+				}
+				npc::MARTIAN_SAUCER_CANNON => {
+					num1120 = parent;
+					let side = if self.ai[1] == 1.0 { 1.0 } else { -1.0 };
+					vector132 = Vec2::new(side * 49.0, -13.0);
+					vector132 = multiply(vector132, core.scale);
+					vector132 = rotate(vector132, core.rotation);
+					self.rotation = core.rotation;
+					num1121 = if self.ai[1] == 1.0 { 1 } else { -1 };
+				}
+				_ => {}
+			}
+		}
+
+		if num1120 != -1 {
+			let core = world.npcs[num1120 as usize].clone();
+			self.velocity = Vec2::ZERO;
+			let core_center = core.center();
+			let base = Vec2::new(
+				core_center.x - (self.width / 2) as f32,
+				core_center.y - (self.height / 2) as f32,
+			);
+			self.position = Vec2::new(base.x + vector132.x, base.y + vector132.y);
+			self.direction = core.direction;
+			self.sprite_direction = if num1121 == 0 {
+				core.sprite_direction
+			} else {
+				num1121
+			};
+		}
+
+		match self.npc_type {
+			npc::MARTIAN_SAUCER => {
+				let core = match world.npcs.get(num1120 as usize) {
+					Some(core) if core.active && core.npc_type == npc::MARTIAN_SAUCER_CORE => {
+						core.clone()
+					}
+					_ => {
+						self.life = 0;
+						self.active = false;
+						return;
+					}
+				};
+
+				if world.net_mode != 1 {
+					let mut flag82 = true;
+					if core.ai[0] >= 1.0 || core.ai[0] < 0.0 {
+						flag82 = false;
+					}
+					if flag82 {
+						for slot in 0..2 {
+							if let Some(child) = world.npcs.get(self.local_ai[slot] as usize) {
+								if child.active && child.npc_type == npc::MARTIAN_SAUCER_TURRET {
+									flag82 = false;
+								}
+							}
+						}
+						for slot in 2..4 {
+							if let Some(child) = world.npcs.get(self.local_ai[slot] as usize) {
+								if child.active && child.npc_type == npc::MARTIAN_SAUCER_CANNON {
+									flag82 = false;
+								}
+							}
+						}
+					}
+					if flag82 {
+						if !world.expert_mode {
+							world.npcs[num1120 as usize].ai[0] = 3.0;
+						} else {
+							world.npcs[num1120 as usize].ai[0] = 1.0;
+						}
+						world.npcs[num1120 as usize].ai[1] = 0.0;
+						world.npcs[num1120 as usize].ai[2] = 0.0;
+						world.npcs[num1120 as usize].ai[3] = 0.0;
+					}
+				}
+
+				// `nPC6` is a reference, so a `flag82` reset above is visible.
+				let core = world.npcs[num1120 as usize].clone();
+				let flag86 = core.ai[0] != 1.0 && core.ai[0] != -1.0 && core.ai[0] != -2.0;
+				self.ai[3] = core.ai[3];
+				if core.ai[0] == 0.0
+					&& self.ai[3] >= 20.0
+					&& self.ai[3] < 260.0
+					&& flag86
+					&& self.ai[3] - 20.0 == 0.0
+				{
+					let center = self.center();
+					world.spawned_projectiles.push(SpawnedProjectile {
+						position: Vec2::new(center.x - 15.0, center.y - 46.0),
+						velocity: Vec2::ZERO,
+						projectile_type: 447,
+						damage: 50,
+						knock_back: 0.0,
+						ai: [who_am_i as f32 + 1.0, 0.0],
+					});
+				}
+			}
+			npc::MARTIAN_SAUCER_TURRET => {
+				let core = match world.npcs.get(num1120 as usize) {
+					Some(core) if core.active && core.npc_type == npc::MARTIAN_SAUCER_CORE => {
+						core.clone()
+					}
+					_ => {
+						self.life = 0;
+						self.active = false;
+						return;
+					}
+				};
+				let flag84 = core.ai[0] != 1.0 && core.ai[0] != -1.0 && core.ai[0] != -2.0;
+				self.ai[3] = core.ai[3];
+				let flag85 = self.ai[3] >= 280.0 && self.ai[3] < 420.0;
+				if !flag85 {
+					self.target_closest(world);
+					let player = player_center(world);
+					let center = self.center();
+					let mut vector = Vec2::new(player.x - center.x, player.y - center.y);
+					if vector.y < 0.0 {
+						vector.y = 0.0;
+					}
+					let unit = normalize(vector);
+					let unit = if unit.x.is_nan() || unit.y.is_nan() {
+						Vec2::new(0.0, 1.0)
+					} else {
+						unit
+					};
+					self.ai[2] = f64::from(unit.y).atan2(f64::from(unit.x)) as f32;
+				}
+				if flag85 && flag84 && (self.ai[3] - 280.0) % 6.0 == 0.0 {
+					let mut spinningpoint = Vec2::new(self.ai[2].cos(), self.ai[2].sin());
+					spinningpoint = rotate(
+						spinningpoint,
+						((world.rng.next_double() - 0.5) * 0.785_398_2 / 3.0) as f32,
+					);
+					spinningpoint = multiply(spinningpoint, 16.0);
+					let center = self.center();
+					world.spawned_projectiles.push(SpawnedProjectile {
+						position: Vec2::new(center.x + spinningpoint.x, center.y + spinningpoint.y),
+						velocity: spinningpoint,
+						projectile_type: 449,
+						damage: 30,
+						knock_back: 0.0,
+						ai: [0.0, 0.0],
+					});
+				}
+			}
+			npc::MARTIAN_SAUCER_CANNON => {
+				let core = match world.npcs.get(num1120 as usize) {
+					Some(core) if core.active && core.npc_type == npc::MARTIAN_SAUCER_CORE => {
+						core.clone()
+					}
+					_ => {
+						self.life = 0;
+						self.active = false;
+						return;
+					}
+				};
+				let flag83 = core.ai[0] != 1.0 && core.ai[0] != -1.0 && core.ai[0] != -2.0;
+				self.ai[3] = core.ai[3];
+				if flag83
+					&& self.ai[3] >= 440.0
+					&& self.ai[3] < 580.0
+					&& (self.ai[3] - 440.0) % 20.0 == 0.0
+				{
+					let side = num1121 as f32;
+					let mut spinningpoint = Vec2::new(side, 0.0);
+					spinningpoint = rotate(
+						spinningpoint,
+						((world.rng.next_double() - 0.5) * 0.785_398_2) as f32,
+					);
+					spinningpoint = multiply(spinningpoint, 8.0);
+					let center = self.center();
+					let position = Vec2::new(side * 36.0 + center.x, center.y + 8.0);
+					world.spawned_projectiles.push(SpawnedProjectile {
+						position,
+						velocity: spinningpoint,
+						projectile_type: 448,
+						damage: 37,
+						knock_back: 0.0,
+						ai: [0.0, 20.0],
+					});
+				}
+			}
+			_ => {}
+		}
+	}
+
+	/// `AI_076_MartianSaucerCore` (`type 395`, `aiStyle 76`).
+	///
+	/// The first tick spawns two turrets, two cannons and the central saucer,
+	/// then the core cycles a 600-tick attack timer that moves it from a hover
+	/// above the player to a ground-skimming run and back. Children copy
+	/// `ai[3]`.
+	///
+	/// shortcut: `timeLeft`, `dontTakeDamage`, the out-of-world despawn and the
+	/// sounds (`SoundEngine.PlaySound`) are not modelled; the recorded run
+	/// stays in phase 0/1. Projectile spawns are recorded in
+	/// [`World::spawned_projectiles`] so their RNG draws stay in order.
+	fn ai_076_martian_saucer_core(&mut self, world: &mut World) {
+		if self.local_ai[3] == 0.0
+			&& world.net_mode != 1
+			&& self.npc_type == npc::MARTIAN_SAUCER_CORE
+		{
+			self.local_ai[3] = 1.0;
+			let center = self.center();
+			let who_am_i = world.current_npc;
+			let mut array4 = [0i32; 4];
+			let mut num1162 = 0usize;
+			for num1163 in 0..2 {
+				let slot = world.spawn_npc(
+					who_am_i,
+					npc::MARTIAN_SAUCER_TURRET,
+					center.x as i32 + num1163 * 300 - 150,
+					center.y as i32,
+				);
+				world.npcs[slot as usize].ai[1] = num1163 as f32;
+				array4[num1162] = slot;
+				num1162 += 1;
+			}
+			for num1165 in 0..2 {
+				let slot = world.spawn_npc(
+					who_am_i,
+					npc::MARTIAN_SAUCER_CANNON,
+					center.x as i32 + num1165 * 300 - 150,
+					center.y as i32,
+				);
+				world.npcs[slot as usize].ai[1] = num1165 as f32;
+				array4[num1162] = slot;
+				num1162 += 1;
+			}
+			let slot = world.spawn_npc(
+				who_am_i,
+				npc::MARTIAN_SAUCER,
+				center.x as i32,
+				center.y as i32,
+			);
+			world.npcs[slot as usize].ai[0] = who_am_i as f32;
+			for entry in array4 {
+				world.npcs[entry as usize].ai[0] = who_am_i as f32;
+			}
+			for (index, entry) in array4.into_iter().enumerate() {
+				world.npcs[slot as usize].local_ai[index] = entry as f32;
+			}
+		}
+
+		if self.ai[0] == 3.0 {
+			self.strike_internal(None, 9999, 0.0, 0);
+			return;
+		}
+
+		let center26 = self.center();
+		let distance_limit = 5600.0f32;
+		if self.target < 0
+			|| self.target == 255
+			|| world.player_dead
+			|| distance(player_center(world), center26) > distance_limit
+		{
+			self.target_closest(world);
+		}
+		let player = player_center(world);
+		if (world.player_dead || distance(player, center26) > distance_limit)
+			&& self.ai[0] != 1.0
+		{
+			if self.ai[0] == 0.0 {
+				self.ai[0] = -1.0;
+			}
+			if self.ai[0] == 2.0 {
+				self.ai[0] = -2.0;
+			}
+		}
+
+		if self.ai[0] == -1.0 || self.ai[0] == -2.0 {
+			self.velocity.y -= 0.4;
+			if !world.player_dead {
+				if self.ai[0] == -2.0 {
+					self.ai[0] = 2.0;
+				}
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+		} else if self.ai[0] == 0.0 {
+			let mut num1171 = 0i32;
+			let num1172;
+			if self.ai[3] >= 580.0 {
+				num1171 = 0;
+			} else if self.ai[3] >= 440.0 {
+				num1171 = 5;
+			} else if self.ai[3] >= 420.0 {
+				num1171 = 4;
+			} else if self.ai[3] >= 280.0 {
+				num1171 = 3;
+			} else if self.ai[3] >= 260.0 {
+				num1171 = 2;
+			} else if self.ai[3] >= 20.0 {
+				num1171 = 1;
+			}
+			self.ai[3] += 1.0;
+			if self.ai[3] >= 600.0 {
+				self.ai[3] = 0.0;
+			}
+			num1172 = num1171;
+			if self.ai[3] >= 580.0 {
+				num1171 = 0;
+			} else if self.ai[3] >= 440.0 {
+				num1171 = 5;
+			} else if self.ai[3] >= 420.0 {
+				num1171 = 4;
+			} else if self.ai[3] >= 280.0 {
+				num1171 = 3;
+			} else if self.ai[3] >= 260.0 {
+				num1171 = 2;
+			} else if self.ai[3] >= 20.0 {
+				num1171 = 1;
+			}
+			if num1171 != num1172 {
+				if num1171 == 0 {
+					self.ai[2] = 0.0;
+				}
+				if num1171 == 1 {
+					self.ai[2] = if math_sign((player.x - center26.x) as f32) == 1 {
+						1.0
+					} else {
+						-1.0
+					};
+				}
+				if num1171 == 2 {
+					self.ai[2] = 0.0;
+				}
+			}
+			if num1171 == 0 {
+				if self.ai[2] == 0.0 {
+					self.ai[2] = -600.0 * math_sign((center26.x - player.x) as f32) as f32;
+				}
+				let mut vector = Vec2::new(
+					player.x + self.ai[2] - center26.x,
+					player.y - 250.0 - center26.y,
+				);
+				if vector_length(vector) < 50.0 {
+					self.ai[3] = 19.0;
+				} else {
+					vector = normalize(vector);
+					self.velocity = lerp(self.velocity, multiply(vector, 16.0), 0.1);
+				}
+			}
+			if num1171 == 1 {
+				let num1175 = saucer_ground_distance(world, self.center().x, self.position.y + self.height as f32);
+				let num1177 = num1175 as f32 * 16.0;
+				let num1178 = 250.0f32;
+				if num1177 < num1178 {
+					let mut num1179 = -4.0f32;
+					if 0.0 - num1179 > num1177 {
+						num1179 = 0.0 - num1177;
+					}
+					self.velocity.y = lerp_scalar(self.velocity.y, num1179, 0.05);
+				} else {
+					self.velocity.y *= 0.95;
+				}
+				self.velocity.x = 3.5 * self.ai[2];
+			}
+			match num1171 {
+				2 => {
+					if self.ai[2] == 0.0 {
+						self.ai[2] = 300.0 * math_sign((center26.x - player.x) as f32) as f32;
+					}
+					let mut vector = Vec2::new(
+						player.x + self.ai[2] - center26.x,
+						player.y - 170.0 - center26.y,
+					);
+					let num1190 = saucer_ground_distance(
+						world,
+						self.center().x,
+						self.position.y + self.height as f32,
+					);
+					let num1192 = num1190 as f32 * 16.0;
+					let num1193 = 170.0f32;
+					if num1192 < num1193 {
+						vector.y -= num1193 - num1192;
+					}
+					if vector_length(vector) < 70.0 {
+						self.ai[3] = 279.0;
+					} else {
+						vector = normalize(vector);
+						self.velocity = lerp(self.velocity, multiply(vector, 20.0), 0.1);
+					}
+				}
+				3 => {
+					let num1180 = 0.85f32;
+					let num1183 = saucer_ground_distance(
+						world,
+						self.center().x,
+						self.position.y + self.height as f32,
+					);
+					let num1185 = num1183 as f32 * 16.0;
+					let num1186 = 170.0f32;
+					if num1185 < num1186 {
+						let mut num1187 = -4.0f32;
+						if 0.0 - num1187 > num1185 {
+							num1187 = 0.0 - num1185;
+						}
+						self.velocity.y = lerp_scalar(self.velocity.y, num1187, 0.05);
+					} else {
+						self.velocity.y *= num1180;
+					}
+					self.velocity.x *= num1180;
+				}
+				4 => {
+					let mut vector = Vec2::new(
+						player.x - center26.x,
+						player.y - 250.0 - center26.y,
+					);
+					if vector_length(vector) < 50.0 {
+						self.ai[3] = 439.0;
+					} else {
+						vector = normalize(vector);
+						self.velocity = lerp(self.velocity, multiply(vector, 16.0), 0.1);
+					}
+				}
+				5 => {
+					self.velocity = multiply(self.velocity, 0.85);
+				}
+				_ => {}
+			}
+		} else if self.ai[0] == 1.0 {
+			self.velocity = multiply(self.velocity, 0.96);
+			let num1194 = 150.0f32;
+			self.ai[1] += 1.0;
+			if self.ai[1] >= num1194 {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+				self.rotation = 0.0;
+			} else if self.ai[1] < 40.0 {
+				self.rotation =
+					(self.ai[1] / 40.0 * (std::f32::consts::PI * 2.0)).cos() * 0.2;
+			} else if self.ai[1] < 80.0 {
+				self.rotation =
+					(self.ai[1] / 20.0 * (std::f32::consts::PI * 2.0)).cos() * 0.3;
+			} else if self.ai[1] < 120.0 {
+				self.rotation =
+					(self.ai[1] / 10.0 * (std::f32::consts::PI * 2.0)).cos() * 0.4;
+			} else {
+				self.rotation = (self.ai[1] - 120.0) / 30.0 * (std::f32::consts::PI * 2.0);
+			}
+		} else if self.ai[0] == 2.0 {
+			let num1195 = 80;
+			let num1196 = 3600.0f32;
+			let num1197 = 120.0f32;
+			let num1198 = 60.0f32;
+			let mut num1199 = 0i32;
+			if self.ai[3] % num1197 >= num1198 {
+				num1199 = 1;
+			}
+			let num1200 = num1199;
+			num1199 = 0;
+			self.ai[3] += 1.0;
+			if self.ai[3] % num1197 >= num1198 {
+				num1199 = 1;
+			}
+			if num1199 != num1200 {
+				if num1199 == 1 {
+					self.ai[2] = if math_sign((player.x - center26.x) as f32) == 1 {
+						1.0
+					} else {
+						-1.0
+					};
+					if world.net_mode != 1 {
+						let center = self.center();
+						world.spawned_projectiles.push(SpawnedProjectile {
+							position: center,
+							velocity: Vec2::ZERO,
+							projectile_type: 447,
+							damage: num1195,
+							knock_back: 0.0,
+							ai: [world.current_npc as f32 + 1.0, 0.0],
+						});
+					}
+				}
+			}
+			if self.ai[3] >= num1196 {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			} else if num1199 == 0 {
+				let mut vector = Vec2::new(
+					player.x + self.ai[2] * 350.0 - center26.x,
+					player.y - 250.0 - center26.y,
+				);
+				vector = normalize(vector);
+				self.velocity = lerp(self.velocity, multiply(vector, 16.0), 0.1);
+			} else {
+				let num1203 = saucer_ground_distance(
+					world,
+					self.center().x,
+					self.position.y + self.height as f32,
+				);
+				let num1205 = num1203 as f32 * 16.0;
+				let num1206 = 250.0f32;
+				if num1205 < num1206 {
+					let mut num1207 = -4.0f32;
+					if 0.0 - num1207 > num1205 {
+						num1207 = 0.0 - num1205;
+					}
+					self.velocity.y = lerp_scalar(self.velocity.y, num1207, 0.05);
+				} else {
+					self.velocity.y *= 0.95;
+				}
+				self.velocity.x = 8.0 * self.ai[2];
+			}
+			self.rotation = 0.0;
+		}
+
+		let mut flag94 = false;
+		if self.position.y < -100.0 {
+			flag94 = true;
+		}
+		if self.position.x < -100.0 {
+			flag94 = true;
+		}
+		if self.position.y > (world.tiles.height * 16 + 100) as f32 {
+			flag94 = true;
+		}
+		if self.position.x > (world.tiles.width * 16 + 100) as f32 {
+			flag94 = true;
+		}
+		if flag94 {
+			self.position = Vec2::new(
+				self.position.x.clamp(-100.0, (world.tiles.width * 16 + 100) as f32),
+				self.position.y.clamp(-100.0, (world.tiles.height * 16 + 100) as f32),
+			);
+			self.active = false;
+		}
+	}
+
 	/// The inline `aiStyle == 80` Martian Probe AI. Phase 0 scans for ground,
 	/// phase 1 idles for 60 ticks and phase 2 flees upward, triggering the
 	/// Martian invasion when off-screen; `Lighting.AddLight` is not ported.
@@ -10676,6 +11286,49 @@ fn normalize(vector: Vec2) -> Vec2 {
 /// `Vector2 * float`.
 fn multiply(vector: Vec2, scale: f32) -> Vec2 {
 	Vec2::new(vector.x * scale, vector.y * scale)
+}
+
+/// `Vector2.RotatedBy`: `(x cos - y sin, x sin + y cos)`.
+fn rotate(vector: Vec2, radians: f32) -> Vec2 {
+	let sin = radians.sin();
+	let cos = radians.cos();
+	Vec2::new(
+		vector.x * cos - vector.y * sin,
+		vector.x * sin + vector.y * cos,
+	)
+}
+
+/// `MathHelper.Lerp`.
+fn lerp_scalar(value1: f32, value2: f32, amount: f32) -> f32 {
+	value1 + (value2 - value1) * amount
+}
+
+/// The ground scan shared by the `aiStyle == 76` phases: distance in tiles
+/// from the `feet` row down to the first solid non-solid-top tile, capped at
+/// 150, with the C# loop's `-1` when the search finds one after the first
+/// step.
+fn saucer_ground_distance(world: &World, center_x: f32, feet_y: f32) -> i32 {
+	let x = (center_x as i32) / TILE;
+	let y = (feet_y as i32) / TILE;
+	let solid_at = |tile_y: i32| {
+		world
+			.tiles
+			.get(x, tile_y)
+			.is_some_and(|tile| solid_tile(tile) && !solid_top_tile(tile))
+	};
+	let mut distance = 0i32;
+	if solid_at(y) {
+		distance = 1;
+	} else {
+		while distance < 150 && y + distance < world.tiles.height {
+			if solid_at(y + distance) {
+				distance -= 1;
+				break;
+			}
+			distance += 1;
+		}
+	}
+	distance
 }
 
 /// `Math.Sign` for a float, including the zero case.
@@ -14998,5 +15651,127 @@ mod tests {
 		assert_eq!(fist.ai[0], 3.0);
 		assert!(fist.velocity.x > 0.0);
 		assert!((fist.velocity.x - 0.4).abs() < 1e-6);
+	}
+
+	#[test]
+	fn saucer_core_spawns_its_five_parts_once() {
+		let mut world = open_world();
+		let mut core = Npc::martian_saucer_core(Vec2::new(100.0, 100.0));
+		core.target = 0;
+		world.npcs = vec![core];
+		world.update_npcs();
+
+		let types: Vec<i16> = world
+			.npcs
+			.iter()
+			.filter(|npc| npc.active)
+			.map(|npc| npc.npc_type)
+			.collect();
+		assert_eq!(types.len(), 6, "core plus five parts");
+		assert_eq!(
+			types.iter().filter(|&&t| t == npc::MARTIAN_SAUCER_TURRET).count(),
+			2
+		);
+		assert_eq!(
+			types.iter().filter(|&&t| t == npc::MARTIAN_SAUCER_CANNON).count(),
+			2
+		);
+		assert_eq!(
+			types.iter().filter(|&&t| t == npc::MARTIAN_SAUCER).count(),
+			1
+		);
+		let slot_count = world.npcs.len();
+		world.update_npcs();
+		assert_eq!(world.npcs.len(), slot_count, "spawn only happens once");
+	}
+
+	#[test]
+	fn saucer_part_dies_without_its_core() {
+		let mut world = open_world();
+		let mut part = Npc::martian_saucer_turret(Vec2::new(100.0, 100.0));
+		part.ai[0] = 42.0;
+		part.update(&mut world);
+
+		assert!(!part.active);
+		assert_eq!(part.life, 0);
+	}
+
+	#[test]
+	fn saucer_core_phase_one_uses_the_ground_skim_speed() {
+		let mut world = open_world();
+		let mut core = Npc::martian_saucer_core(Vec2::new(100.0, 100.0));
+		core.target = 0;
+		core.local_ai[3] = 1.0;
+		core.ai[0] = 0.0;
+		core.ai[2] = -1.0;
+		core.ai[3] = 19.0;
+		core.velocity = Vec2::new(0.0, -2.0);
+		core.update(&mut world);
+
+		assert_eq!(core.ai[3], 20.0);
+		assert_eq!(core.velocity.x, -3.5);
+		assert!((core.velocity.y + 1.9).abs() < 1e-6);
+	}
+
+	#[test]
+	fn saucer_core_phases_three_to_five_damp_and_reaim() {
+		for (ai3, player_x, expected_x, expected_y) in [
+			(279.0, 0.0, 0.85, -0.85),
+			(419.0, 150.0, 0.9, -2.5),
+			(439.0, 0.0, 0.85, -0.85),
+		] {
+			let mut world = open_world();
+			world.player_position = Vec2::new(player_x, 0.0);
+			let mut core = Npc::martian_saucer_core(Vec2::new(100.0, 100.0));
+			core.target = 0;
+			core.local_ai[3] = 1.0;
+			core.ai[0] = 0.0;
+			core.ai[3] = ai3;
+			core.velocity = Vec2::new(1.0, -1.0);
+			core.update(&mut world);
+
+			assert_eq!(core.ai[3], ai3 + 1.0);
+			assert!((core.velocity.x - expected_x).abs() < 1e-6, "x at {ai3}");
+			assert!((core.velocity.y - expected_y).abs() < 1e-6, "y at {ai3}");
+		}
+	}
+
+	#[test]
+	fn saucer_core_attack_phase_then_volley_spawns_projectile() {
+		let mut world = open_world();
+		let mut core = Npc::martian_saucer_core(Vec2::new(100.0, 100.0));
+		core.target = 0;
+		core.local_ai[3] = 1.0;
+		core.ai[0] = 1.0;
+		core.ai[1] = 149.0;
+		core.update(&mut world);
+		assert_eq!(core.ai[0], 2.0);
+		assert_eq!(core.ai[1], 0.0);
+
+		let mut world = open_world();
+		let mut core = Npc::martian_saucer_core(Vec2::new(100.0, 100.0));
+		core.target = 0;
+		core.local_ai[3] = 1.0;
+		core.ai[0] = 2.0;
+		core.ai[3] = 59.0;
+		core.update(&mut world);
+		assert_eq!(core.ai[3], 60.0);
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		assert_eq!(world.spawned_projectiles[0].projectile_type, 447);
+
+		core.ai[3] = 3599.0;
+		core.update(&mut world);
+		assert_eq!(core.ai[3], 0.0);
+	}
+
+	#[test]
+	fn saucer_core_despawns_outside_the_world() {
+		let mut world = open_world();
+		let mut core = Npc::martian_saucer_core(Vec2::new(-500.0, 10.0));
+		core.target = 0;
+		core.local_ai[3] = 1.0;
+		core.update(&mut world);
+
+		assert!(!core.active);
 	}
 }
