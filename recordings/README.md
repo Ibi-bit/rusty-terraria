@@ -12,6 +12,7 @@ outside the repository and are never committed; only the scripts are.
 | Demon Eye AI | `scripts/run-oracle.sh /tmp/dumps/npc2 --npc=2` |
 | Zombie AI | `scripts/run-oracle.sh /tmp/dumps/npc3 --npc=3` |
 | Wooden arrow | `scripts/run-oracle.sh /tmp/dumps/projectile --projectile` |
+| Throwing knife | `scripts/run-oracle.sh /tmp/dumps/proj3 --projectile=3` |
 | Arrow hitting ground | `scripts/run-oracle.sh /tmp/dumps/projground --projground` |
 
 `scripts/verify-recordings.sh` runs every scenario twice and diffs the dumps.
