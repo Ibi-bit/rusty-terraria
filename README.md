@@ -12,7 +12,7 @@ Private, agent-driven port of Terraria **1.4.6.1** from C# to Rust, checked tick
 | 2. Determinism harness | Headless oracle with recorded input; repeated runs produce byte-identical dumps |
 | 3. Dump format | v1 frozen; Rust codec and `dump-inspect` in `crates/dump` |
 | 4. Recordings | Worldgen, walk/jump, Blue Slime AI, wooden arrow; all repeat byte-identically |
-| 5. Rust port | RNG, ID tables, tile grid, arrow physics, dump codec; CI on Linux/Windows/macOS |
+| 5. Rust port | RNG, IDs, 29 worldgen passes, player, NPCs, projectiles; CI on Linux/Windows/macOS; debug map viewer |
 
 The installed game is 1.4.6.1. tModLoader's setup is pinned to 1.4.4.9 and refuses it, so the oracle is produced by decompiling `TerrariaServer.exe` directly with ILSpy. Details in [docs/ORACLE.md](docs/ORACLE.md).
 
@@ -50,28 +50,57 @@ Model traffic for this port, from the local OpenCode database. It includes main 
 <!-- tokens:start -->
 | Category | Tokens | Share |
 |---|---:|---:|
-| Input | 28,737,815 | 2.2% |
-| Output | 2,789,879 | 0.2% |
-| Reasoning | 3,789,281 | 0.3% |
-| Cache read | 1,289,088,980 | 97.3% |
+| Input | 29,363,466 | 2.2% |
+| Output | 2,847,056 | 0.2% |
+| Reasoning | 3,857,135 | 0.3% |
+| Cache read | 1,313,303,680 | 97.3% |
 | Cache write | 9,262 | 0.0% |
-| **Total** | **1,324,415,217** | **100%** |
+| **Total** | **1,349,380,599** | **100%** |
 
 | Metric | Value |
 |---|---:|
-| Uncached tokens | 35,316,975 (2.7%) |
+| Uncached tokens | 36,067,657 (2.7%) |
 | Cache hit rate | 97.8% |
-| Active generation | 17h 16m |
-| Output rate | 44.8 tok/s |
-| Generated rate | 105.7 tok/s |
-| Sessions / subagents / steps | 135 / 6 / 11,691 |
-| DCP saved (project / all time) | 2,539,843 / 62,451,201 |
+| Active generation | 17h 33m |
+| Output rate | 45.0 tok/s |
+| Generated rate | 106.0 tok/s |
+| Sessions / subagents / steps | 139 / 6 / 11,934 |
+| DCP saved (project / all time) | 2,551,269 / 62,462,627 |
 | Recorded cost | $0.00 |
 
-As of 2026-11-26 22:06 UTC.
+As of 2026-11-26 22:12 UTC.
 <!-- tokens:end -->
 
 Updated from the local OpenCode DB and DCP state: `scripts/token-stats.py --write`, checked with `--check`. The pre-commit hook refreshes both blocks.
+
+## Viewer
+
+`terraria-view` opens a TRTL world snapshot as a colored tile map. It is a debug
+viewer, not a game client: no assets, entities or simulation yet.
+
+```bash
+cargo run -p terraria-view --release -- /tmp/wg29-a.trtl
+```
+
+WASD/arrows pan, the wheel zooms at the cursor, left-drag pans, `R` resets, and
+`Esc` quits. The default marker is the oracle spawn (33520, 3926); pass
+`--player x,y` for another point.
+
+For a headless render:
+
+```bash
+cargo run -p terraria-view --release -- /tmp/wg29-a.trtl --ppm /tmp/world.ppm
+```
+
+Generate the snapshot from your own install with the oracle:
+
+```bash
+cd /tmp/sv
+TERRARIA_DIR=~/.local/share/Steam/steamapps/common/Terraria \
+  mono bin/Debug/net40/TerrariaServer.exe -oracle -nogns \
+  -seed oracle-1 -worldgen-seed oracle-1 -worldgen-stop 29 \
+  -tiles /tmp/wg29-a.trtl
+```
 
 ## Quickstart
 
