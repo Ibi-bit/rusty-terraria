@@ -1,13 +1,15 @@
-//! NPC record and the Blue Slime AI (`NPC type 1`, `aiStyle 1`).
+//! NPC record plus the Blue Slime (`NPC type 1`, `aiStyle 1`) and Demon Eye
+//! (`NPC type 2`, `aiStyle 2`) AIs.
 //!
-//! This is the dry, non-ballooned path through `NPC.UpdateNPC` and
-//! `AI_001_Slimes`: gravity from `UpdateNPC_UpdateGravity`, the slime's ground
-//! and airborne steering, `Collision.TileCollision`, and the jump thresholds.
+//! This is the dry, non-ballooned path through `NPC.UpdateNPC`: gravity from
+//! `UpdateNPC_UpdateGravity`, the slime's ground and airborne steering, the
+//! floating eye's bounce and chase steering, `Collision.TileCollision`, and the
+//! slime jump thresholds.
 //!
 //! shortcut: body-item selection, paint tint, water/lava, slopes, half bricks,
-//! platforms and all variant slime types are not ported. Add them with their
-//! own subsystems; the recorded surface Blue Slime never reaches those
-//! branches.
+//! platforms, dust and the eye's type-116/133/170 variant branches are not
+//! ported. Add them with their own subsystems; the recorded surface Blue Slime
+//! and Demon Eye never reach those branches.
 
 use crate::ids::npc;
 use crate::projectile::Vec2;
@@ -33,6 +35,8 @@ pub struct World {
 	pub net_mode: u8,
 	/// `Main.slimeRain`.
 	pub slime_rain: bool,
+	/// `Main.player[target].ZoneGraveyard`; the single tracked player.
+	pub player_zone_graveyard: bool,
 }
 
 impl World {
@@ -47,6 +51,7 @@ impl World {
 			world_surface: 0.0,
 			net_mode: 0,
 			slime_rain: false,
+			player_zone_graveyard: false,
 		}
 	}
 }
@@ -74,6 +79,8 @@ pub struct Npc {
 	old_velocity: Vec2,
 	collide_x: bool,
 	collide_y: bool,
+	/// `NPC.noGravity`, set by the AI and read by the shared update tail.
+	no_gravity: bool,
 }
 
 impl Npc {
@@ -98,6 +105,32 @@ impl Npc {
 			old_velocity: Vec2::new(0.0, 0.0),
 			collide_x: false,
 			collide_y: false,
+			no_gravity: false,
+		}
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.DemonEye`.
+	#[must_use]
+	pub fn demon_eye(position: Vec2) -> Self {
+		Self {
+			npc_type: npc::DEMON_EYE,
+			ai_style: 2,
+			position,
+			velocity: Vec2::new(0.0, 0.0),
+			direction: 0,
+			direction_y: 0,
+			width: 30,
+			height: 32,
+			life: 60,
+			life_max: 60,
+			ai: [0.0; 4],
+			target: 255,
+			active: true,
+			value: 75.0,
+			old_velocity: Vec2::new(0.0, 0.0),
+			collide_x: false,
+			collide_y: false,
+			no_gravity: false,
 		}
 	}
 
@@ -107,7 +140,7 @@ impl Npc {
 			return;
 		}
 
-		// UpdateNPC_UpdateGravity, before the life check. Type 1 uses the
+		// UpdateNPC_UpdateGravity, before the life check. Types 1 and 2 use the
 		// default gravity; water is not modelled.
 		let gravity = self.gravity(world);
 		let max_fall_speed = 10.0;
@@ -117,11 +150,18 @@ impl Npc {
 			return;
 		}
 
-		self.ai_001_slimes(world);
+		match self.ai_style {
+			1 => self.ai_001_slimes(world),
+			2 => self.ai_002_floating_eye(world),
+			_ => {}
+		}
 
-		self.velocity.y += gravity;
-		if self.velocity.y > max_fall_speed {
-			self.velocity.y = max_fall_speed;
+		// AI_002 sets noGravity; the slime leaves it false.
+		if !self.no_gravity {
+			self.velocity.y += gravity;
+			if self.velocity.y > max_fall_speed {
+				self.velocity.y = max_fall_speed;
+			}
 		}
 		if self.velocity.x < 0.005 && self.velocity.x > -0.005 {
 			self.velocity.x = 0.0;
@@ -294,6 +334,106 @@ impl Npc {
 				self.velocity.x *= 0.93;
 			}
 		}
+	}
+
+	/// `AI_002_FloatingEye`, restricted to `NPCID.DemonEye` (`type 2`).
+	///
+	/// The 116/133/170/171/180 sub-branches and the dust roll are not ported;
+	/// the recorded Demon Eye is never one of those types.
+	fn ai_002_floating_eye(&mut self, world: &World) {
+		self.no_gravity = true;
+
+		// `noTileCollide` stays false for type 2.
+		if self.collide_x {
+			self.velocity.x = self.old_velocity.x * -0.5;
+			if self.direction == -1 && self.velocity.x > 0.0 && self.velocity.x < 2.0 {
+				self.velocity.x = 2.0;
+			}
+			if self.direction == 1 && self.velocity.x < 0.0 && self.velocity.x > -2.0 {
+				self.velocity.x = -2.0;
+			}
+		}
+		if self.collide_y {
+			self.velocity.y = self.old_velocity.y * -0.5;
+			if self.velocity.y > 0.0 && self.velocity.y < 1.0 {
+				self.velocity.y = 1.0;
+			}
+			if self.velocity.y < 0.0 && self.velocity.y > -1.0 {
+				self.velocity.y = -1.0;
+			}
+		}
+
+		// DespawnEncouragement_AIStyle2_FloatingEye_IsDiscouraged, with
+		// `Main.IsItDay() == Main.dayTime` (remix world is false).
+		let discouraged = !world.player_zone_graveyard
+			&& world.day_time
+			&& f64::from(self.position.y) <= world.world_surface * 16.0;
+		if discouraged {
+			// EncourageDespawn(10) only touches timeLeft/despawnEncouraged.
+			self.direction_y = -1;
+			if self.velocity.y > 0.0 {
+				self.direction = 1;
+			}
+			self.direction = -1;
+			if self.velocity.x > 0.0 {
+				self.direction = 1;
+			}
+		} else {
+			self.target_closest(world);
+		}
+
+		// `scale` is 1 for the plain Demon Eye.
+		let scale = 1.0f32;
+		let mut num2 = 4.0f32;
+		let mut num3 = 1.5f32;
+		num2 *= 1.0 + (1.0 - scale);
+		num3 *= 1.0 + (1.0 - scale);
+
+		if self.direction == -1 && self.velocity.x > -num2 {
+			self.velocity.x -= 0.1;
+			if self.velocity.x > num2 {
+				self.velocity.x -= 0.1;
+			} else if self.velocity.x > 0.0 {
+				self.velocity.x += 0.05;
+			}
+			if self.velocity.x < -num2 {
+				self.velocity.x = -num2;
+			}
+		} else if self.direction == 1 && self.velocity.x < num2 {
+			self.velocity.x += 0.1;
+			if self.velocity.x < -num2 {
+				self.velocity.x += 0.1;
+			} else if self.velocity.x < 0.0 {
+				self.velocity.x -= 0.05;
+			}
+			if self.velocity.x > num2 {
+				self.velocity.x = num2;
+			}
+		}
+
+		if self.direction_y == -1 && self.velocity.y > -num3 {
+			self.velocity.y -= 0.04;
+			if self.velocity.y > num3 {
+				self.velocity.y -= 0.05;
+			} else if self.velocity.y > 0.0 {
+				self.velocity.y += 0.03;
+			}
+			if self.velocity.y < -num3 {
+				self.velocity.y = -num3;
+			}
+		} else if self.direction_y == 1 && self.velocity.y < num3 {
+			self.velocity.y += 0.04;
+			if self.velocity.y < -num3 {
+				self.velocity.y += 0.05;
+			} else if self.velocity.y < 0.0 {
+				self.velocity.y -= 0.03;
+			}
+			if self.velocity.y > num3 {
+				self.velocity.y = num3;
+			}
+		}
+
+		// `wet` is false in this dry slice.
 	}
 
 	/// `TargetClosest` for a single active player, including the facing update
@@ -628,6 +768,76 @@ mod tests {
 			}
 		}
 		assert_eq!(npc.velocity.x, -3.000_000_5);
+	}
+
+	#[test]
+	fn demon_eye_defaults() {
+		let npc = Npc::demon_eye(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::DEMON_EYE);
+		assert_eq!(npc.ai_style, 2);
+		assert_eq!((npc.width, npc.height), (30, 32));
+		assert_eq!((npc.life, npc.life_max), (60, 60));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert_eq!(npc.value, 75.0);
+		assert!(!npc.no_gravity, "gravity is disabled by the AI");
+	}
+
+	#[test]
+	fn demon_eye_daytime_despawn_course_steers_up_left() {
+		let mut world = open_world();
+		let mut npc = Npc::demon_eye(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		assert!(npc.no_gravity);
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.direction_y, -1);
+		assert!((npc.velocity.x - -0.1).abs() < 1e-6);
+		assert!((npc.velocity.y - -0.04).abs() < 1e-6);
+		assert!((npc.position.x - 99.9).abs() < 1e-5);
+		assert!((npc.position.y - 99.96).abs() < 1e-5);
+	}
+
+	#[test]
+	fn demon_eye_night_targets_the_player_and_ignores_gravity() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(0.0, 1000.0);
+		let mut npc = Npc::demon_eye(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.direction_y, 1);
+		assert!((npc.velocity.x - -0.1).abs() < 1e-6);
+		assert!(
+			(npc.velocity.y - 0.04).abs() < 1e-6,
+			"gravity must not be added to a floating eye: {}",
+			npc.velocity.y
+		);
+	}
+
+	#[test]
+	fn demon_eye_horizontal_collision_bounces_off_old_velocity() {
+		let mut world = open_world();
+		let mut npc = Npc::demon_eye(Vec2::new(100.0, 100.0));
+		npc.collide_x = true;
+		npc.old_velocity = Vec2::new(4.0, 0.0);
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.update(&mut world);
+
+		assert!((npc.velocity.x - -2.1).abs() < 1e-5, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn demon_eye_vertical_collision_bounces_off_old_velocity() {
+		let mut world = open_world();
+		let mut npc = Npc::demon_eye(Vec2::new(100.0, 100.0));
+		npc.collide_y = true;
+		npc.old_velocity = Vec2::new(0.0, 2.0);
+		npc.velocity = Vec2::new(0.0, 1.0);
+		npc.update(&mut world);
+
+		assert!((npc.velocity.y - -1.04).abs() < 1e-6, "{}", npc.velocity.y);
 	}
 
 	#[test]
