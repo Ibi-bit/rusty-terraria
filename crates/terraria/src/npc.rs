@@ -2,8 +2,9 @@
 //! (`NPC type 2`, `aiStyle 2`), Zombie (`NPC type 3`, `aiStyle 3`), Eye of
 //! Cthulhu (`NPC type 4`, `aiStyle 4`), Eater of Souls (`NPC type 6`,
 //! `aiStyle 5`), Servant of Cthulhu (`NPC type 5`, `aiStyle 5`), Devourer
-//! head/body/tail (`NPC types 7/8/9`, `aiStyle 6`), Cursed Skull (`NPC type
-//! 34`, `aiStyle 10`) and Cave Bat (`NPC type 49`, `aiStyle 14`) AIs.
+//! head/body/tail (`NPC types 7/8/9`, `aiStyle 6`), Fire Imp (`NPC type 24`,
+//! `aiStyle 8`), Cursed Skull (`NPC type 34`, `aiStyle 10`) and Cave Bat
+//! (`NPC type 49`, `aiStyle 14`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -416,6 +417,12 @@ impl Npc {
 		}
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.FireImp` (`type 24`, `aiStyle 8`).
+	#[must_use]
+	pub fn fire_imp(position: Vec2) -> Self {
+		Self::from_stats(npc::FIRE_IMP, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.CaveBat` (`type 49`, `aiStyle 14`).
 	#[must_use]
 	pub fn cave_bat(position: Vec2) -> Self {
@@ -500,6 +507,7 @@ impl Npc {
 			4 => self.ai_004_eye_of_cthulhu(world),
 			5 => self.ai_005_eater_of_souls(world),
 			6 => self.ai_006_worms(world),
+			8 => self.ai_008_fire_imp(world),
 			10 => self.ai_010_cursed_skull(world),
 			14 => self.ai_014_bat(world),
 			_ => {}
@@ -1334,6 +1342,80 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 8` block of `NPC.AI`, restricted to Fire Imp
+	/// (`type 24`). The caster stands under gravity, decays horizontal
+	/// velocity, counts `ai[0]` and fires a Burning Sphere through the
+	/// `ai[1]` timer.
+	///
+	/// shortcut: the `ai[0] >= 650` teleport destination search, the Burning
+	/// Sphere `NPC.NewNPC` at `ai[1] == 10`, the good-world type-113/flag4
+	/// counter adjustments and the dust/light calls are not ported. The
+	/// recorded Fire Imp stays below `ai[0] == 650` and outside those paths.
+	/// The teleport snap itself is kept for callers that seed `ai[2]/ai[3]`.
+	fn ai_008_fire_imp(&mut self, world: &mut World) {
+		if self.npc_type != npc::FIRE_IMP {
+			return;
+		}
+
+		self.target_closest(world);
+
+		self.velocity.x *= 0.93;
+		if self.velocity.x > -0.1 && self.velocity.x < 0.1 {
+			self.velocity.x = 0.0;
+		}
+		if self.ai[0] == 0.0 {
+			self.ai[0] = 500.0;
+		}
+
+		// `ai[2]`/`ai[3]` hold a destination tile set by the teleport search.
+		// The search is omitted above; snapping here still keeps a seeded
+		// destination deterministic.
+		if self.ai[2] != 0.0 && self.ai[3] != 0.0 {
+			self.position.x = self.ai[2] * 16.0 - (self.width / 2) as f32 + 8.0;
+			self.position.y = self.ai[3] * 16.0 - self.height as f32;
+			self.velocity = Vec2::new(0.0, 0.0);
+			self.ai[2] = 0.0;
+			self.ai[3] = 0.0;
+		}
+
+		self.ai[0] += 1.0;
+
+		let player_center = Vec2::new(
+			world.player_position.x + (world.player_width / 2) as f32,
+			world.player_position.y + (world.player_height / 2) as f32,
+		);
+		if Self::firing_distance_check(self.center(), player_center)
+			&& (self.ai[0] == 100.0 || self.ai[0] == 200.0 || self.ai[0] == 300.0)
+		{
+			self.ai[1] = 30.0;
+		}
+
+		if self.ai[0] >= 650.0 && world.net_mode != 1 {
+			// The destination search needs wall/lava/player-velocity state the
+			// dump does not carry; only the counter reset is modelled.
+			self.ai[0] = 1.0;
+		}
+
+		if self.ai[1] > 0.0 {
+			self.ai[1] -= 1.0;
+		}
+	}
+
+	/// `AI_GlobalFiringDistanceCheck`: a 1920x1200 rectangle centred on the
+	/// target, inflated by -50, contains the shooter point.
+	fn firing_distance_check(shoot_pos: Vec2, target_pos: Vec2) -> bool {
+		let x = target_pos.x as i32 - 1920 / 2 + 50;
+		let y = target_pos.y as i32 - 1200 / 2 + 50;
+		let width = 1920 - 100;
+		let height = 1200 - 100;
+		let shoot_x = shoot_pos.x as i32;
+		let shoot_y = shoot_pos.y as i32;
+		shoot_x >= x
+			&& shoot_x < x + width
+			&& shoot_y >= y
+			&& shoot_y < y + height
+	}
+
 	/// The inline `aiStyle == 10` block of `NPC.AI`, restricted to plain
 	/// Cursed Skull (`type 34`).
 	///
@@ -1525,6 +1607,14 @@ impl Npc {
 				self.velocity.y = 1.5;
 			}
 		}
+	}
+
+	/// `NPC.Center`.
+	fn center(&self) -> Vec2 {
+		Vec2::new(
+			self.position.x + (self.width / 2) as f32,
+			self.position.y + (self.height / 2) as f32,
+		)
 	}
 
 	/// `TargetClosest` for a single active player, including the facing update
@@ -2423,6 +2513,94 @@ mod tests {
 
 		assert_eq!(world.npcs[3].life, 0);
 		assert!(!world.npcs[3].active);
+	}
+
+	#[test]
+	fn fire_imp_defaults() {
+		let npc = Npc::fire_imp(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::FIRE_IMP);
+		assert_eq!(npc.ai_style, 8);
+		assert_eq!((npc.width, npc.height), (18, 40));
+		assert_eq!((npc.life, npc.life_max), (70, 70));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(!npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
+	fn fire_imp_initialises_ai0_and_faces_the_player() {
+		let mut world = open_world();
+		let mut npc = Npc::fire_imp(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.direction_y, -1);
+		assert_eq!(npc.ai[0], 501.0, "initial 500 then the counter tick");
+	}
+
+	#[test]
+	fn fire_imp_decays_horizontal_velocity() {
+		let mut world = open_world();
+		let mut npc = Npc::fire_imp(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 400.0;
+		npc.velocity.x = 1.0;
+		npc.update(&mut world);
+
+		assert!((npc.velocity.x - 0.93).abs() < 1e-6, "{}", npc.velocity.x);
+		assert_eq!(npc.ai[0], 401.0);
+	}
+
+	#[test]
+	fn fire_imp_fires_on_the_hundred_tick_boundaries() {
+		let mut world = open_world();
+		let mut npc = Npc::fire_imp(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 299.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 300.0);
+		// The firing distance check passes, then the same tick's `ai[1] > 0`
+		// block spends one of the thirty charge ticks.
+		assert_eq!(npc.ai[1], 29.0);
+	}
+
+	#[test]
+	fn fire_imp_does_not_fire_outside_the_view_rectangle() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(100_000.0, 100_000.0);
+		let mut npc = Npc::fire_imp(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 299.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 300.0);
+		assert_eq!(npc.ai[1], 0.0);
+	}
+
+	#[test]
+	fn fire_imp_snaps_a_seeded_teleport_destination() {
+		let mut world = open_world();
+		let mut npc = Npc::fire_imp(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 400.0;
+		npc.ai[2] = 100.0;
+		npc.ai[3] = 100.0;
+		npc.velocity = Vec2::new(3.0, 4.0);
+		npc.update(&mut world);
+
+		assert_eq!(npc.position.x, 1599.0);
+		assert_eq!(npc.velocity.x, 0.0);
+		assert_eq!(npc.ai[2], 0.0);
+		assert_eq!(npc.ai[3], 0.0);
+		assert_eq!(npc.ai[0], 401.0);
+	}
+
+	#[test]
+	fn fire_imp_resets_the_ai0_counter_at_the_teleport_threshold() {
+		let mut world = open_world();
+		let mut npc = Npc::fire_imp(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 650.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 1.0);
 	}
 
 	#[test]
