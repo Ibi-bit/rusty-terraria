@@ -32,6 +32,8 @@ rm -f "$dumps"/tick-*.bin
 		args+=(-projectile -projectile-type "${input#--projectile=}")
 	elif [ "$input" = "--projground" ]; then
 		args+=(-projground)
+	elif [ "$input" = "--mine" ]; then
+		args+=(-mine)
 	elif [ -n "$input" ]; then
 		case "$input" in
 		/*) args+=(-player -input "$input") ;;

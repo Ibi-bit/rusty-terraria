@@ -212,8 +212,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/OracleHarness.cs	2026-11-26 15:33:40.352146815 +0000
-@@ -0,0 +1,398 @@
++++ sv/OracleHarness.cs	2026-11-26 15:50:30.741773098 +0000
+@@ -0,0 +1,447 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -289,6 +289,11 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			string dumpDir = Arg("-dumpdir", Environment.GetEnvironmentVariable("ORACLE_DUMP_DIR") ?? "/tmp/oracle-dumps");
 +			Directory.CreateDirectory(dumpDir);
 +
++			if (Program.LaunchParameters.ContainsKey("-mine"))
++			{
++				RunMine(game, dumpDir, ticks);
++				Environment.Exit(0);
++			}
 +			if (Program.LaunchParameters.ContainsKey("-projectile"))
 +			{
 +				RunProjectile(game, dumpDir, ticks, projectileType);
@@ -338,6 +343,50 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			Main.blockInput = false;
 +			Main.ActivePlayerFileData = new PlayerFileData();
 +			Main.ActivePlayerFileData.Player = player;
++		}
++
++		private static void RunMine(Main game, string dumpDir, int ticks)
++		{
++			SetupPlayer();
++			Main.myPlayer = 0;
++			Player player = Main.player[0];
++			int tx = Main.spawnTileX + 1;
++			int ty = Main.spawnTileY;
++			while (ty < Main.maxTilesY - 60 && !(Main.tile[tx, ty].active() && Main.tileSolid[Main.tile[tx, ty].type]))
++				ty++;
++			player.position = new Vector2(tx * 16, ty * 16 - player.height);
++			player.velocity = Vector2.Zero;
++			player.selectedItemState.Select(0);
++			player.inventory[0] = new Item();
++			player.inventory[0].SetDefaults(1);
++			Main.screenPosition = Vector2.Zero;
++			Main.mouseX = (int)(tx * 16 + 8 - Main.screenPosition.X);
++			Main.mouseY = (int)(ty * 16 + 8 - Main.screenPosition.Y);
++			player.releaseUseItem = true;
++			Console.WriteLine("oracle: mine target=" + tx + "," + ty + " tile=" + Main.tile[tx, ty].type);
++			bool[,] beforeActive = new bool[17, 17];
++			ushort[,] beforeType = new ushort[17, 17];
++			for (int dx = -8; dx <= 8; dx++)
++				for (int dy = -8; dy <= 8; dy++)
++				{
++					beforeActive[dx + 8, dy + 8] = Main.tile[tx + dx, ty + dy].active();
++					beforeType[dx + 8, dy + 8] = Main.tile[tx + dx, ty + dy].type;
++				}
++			Dump(0, dumpDir, 1);
++			for (int tick = 1; tick <= ticks; tick++)
++			{
++				player.PickTile(tx, ty, 40);
++				game.OracleTick();
++				Dump((ulong)tick, dumpDir, 1);
++			}
++			Console.WriteLine("oracle: mine tile end=" + Main.tile[tx, ty].type + " active=" + Main.tile[tx, ty].active());
++			for (int dx = -8; dx <= 8; dx++)
++				for (int dy = -8; dy <= 8; dy++)
++				{
++					Tile now = Main.tile[tx + dx, ty + dy];
++					if (now.active() != beforeActive[dx + 8, dy + 8] || now.type != beforeType[dx + 8, dy + 8])
++						Console.WriteLine("changed " + (tx + dx) + "," + (ty + dy) + " " + beforeType[dx + 8, dy + 8] + "/" + beforeActive[dx + 8, dy + 8] + " -> " + now.type + "/" + now.active());
++				}
 +		}
 +
 +		private static void RunProjectile(Main game, string dumpDir, int ticks, int type)
