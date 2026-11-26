@@ -190,8 +190,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/OracleHarness.cs	2026-11-26 15:06:35.099241739 +0000
-@@ -0,0 +1,260 @@
++++ sv/OracleHarness.cs	2026-11-26 15:10:16.880715327 +0000
+@@ -0,0 +1,265 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -219,7 +219,11 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +
 +			string seed = Arg("-seed", "oracle-1");
 +			int ticks = int.Parse(Arg("-ticks", "100"), CultureInfo.InvariantCulture);
-+			string path = "/tmp/oracle-test.wld";
++			string path = "/tmp/oracle-" + seed + ".wld";
++			if (File.Exists(path))
++			{
++				File.Delete(path);
++			}
 +
 +			Main.worldName = "Oracle";
 +			Main.AutogenSeedName = seed;
@@ -227,11 +231,12 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			WorldFileData data = WorldFile.CreateMetadata("Oracle", false, 0);
 +			data.SetAsActive();
 +			Main.ActiveWorldFileData = data;
++			Main.autoGenFileLocation = path;
 +
 +			Console.WriteLine("oracle: generating seed=" + seed);
 +			Task task = WorldGen.serverLoadWorld();
 +			task.Wait();
-+			Console.WriteLine("oracle: loadFailed=" + WorldGen.loadFailed);
++			Console.WriteLine("oracle: loadFailed=" + WorldGen.loadFailed + " world=" + path + " saved=" + File.Exists(path));
 +			Console.WriteLine("oracle: tiles=" + Main.maxTilesX + "x" + Main.maxTilesY);
 +
 +			Console.WriteLine("oracle: tilehash=" + DumpWriter.TileHash().ToString("x16"));
