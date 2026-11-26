@@ -26,7 +26,7 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 		let y = rng.next_range(0, low_surface + 1);
 		let strength = rng.next_range(4, 15);
 		let steps = rng.next_range(5, 40);
-		tile_runner(world, rng, x, y, f64::from(strength), steps, STONE);
+		tile_runner(world, rng, x, y, f64::from(strength), steps, i32::from(STONE));
 		i += 1;
 	}
 
@@ -46,7 +46,7 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 		}
 		let strength = rng.next_range(4, 10);
 		let steps = rng.next_range(5, 30);
-		tile_runner(world, rng, x, y, f64::from(strength), steps, STONE);
+		tile_runner(world, rng, x, y, f64::from(strength), steps, i32::from(STONE));
 		j += 1;
 	}
 
@@ -57,14 +57,15 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 		let y = rng.next_range(high_surface, high_rock + 1);
 		let strength = rng.next_range(2, 7);
 		let steps = rng.next_range(2, 23);
-		tile_runner(world, rng, x, y, f64::from(strength), steps, STONE);
+		tile_runner(world, rng, x, y, f64::from(strength), steps, i32::from(STONE));
 		k += 1;
 	}
 }
 
-/// `WorldGen.TileRunner` for the arguments passes 7-9 use: `addTile = false`,
+/// `WorldGen.TileRunner` for the arguments passes 7-10 use: `addTile = false`,
 /// zero speeds, `noYChange = false`, `overRide = true` and
-/// `ignoreTileType = -1`, with `type` stone (1), dirt (0) or clay (40).
+/// `ignoreTileType = -1`, with `type` stone (1), dirt (0), clay (40) or the
+/// negative hole sentinels -1/-2.
 ///
 /// shortcut: the passes only pass strengths up to 39, so the `num > 50` chain of
 /// extra steps is unreachable and omitted. Extend it when a pass passes a
@@ -76,11 +77,13 @@ pub(super) fn tile_runner(
 	j: i32,
 	strength: f64,
 	steps: i32,
-	tile_type: u16,
+	tile_type: i32,
 ) {
 	let max_x = world.tiles.width;
 	let max_y = world.tiles.height;
 	let world_surface = world.main_world_surface;
+	let water_line = world.gen.water_line;
+	let lava_line = world.gen.lava_line;
 
 	let mut num = strength;
 	let mut num2 = f64::from(steps);
@@ -131,6 +134,22 @@ pub(super) fn tile_runner(
 					.get_mut(k, l)
 					.expect("TileRunner loop bounds are inside the world");
 
+				// Negative types carve holes instead of writing a tile type.
+				if tile_type < 0 {
+					// Sand is never carved.
+					if tile.active && tile.tile_type == SAND {
+						continue;
+					}
+					// `-2` floods an active tile above the water line or below
+					// the lava line before clearing it. The liquid type bits are
+					// not in the tile hash or the `Tile` model.
+					if tile_type == -2 && tile.active && (l < water_line || l > lava_line) {
+						tile.liquid = u8::MAX;
+					}
+					tile.active = false;
+					continue;
+				}
+
 				// `Main.tileStone[0]` and `[1]` are both false and
 				// `CanBeClearedDuringGeneration` is true for every tile type,
 				// so only the explicit switch cases can keep the old type.
@@ -140,7 +159,7 @@ pub(super) fn tile_runner(
 						SAND => {
 							// Sand above `Main.worldSurface` is kept, and the
 							// clay pass (`type == 40`) keeps sand at every depth.
-							if tile_type == CLAY || f64::from(l) < world_surface {
+							if tile_type == i32::from(CLAY) || f64::from(l) < world_surface {
 								keep_type = true;
 							}
 						}
@@ -152,7 +171,7 @@ pub(super) fn tile_runner(
 				}
 
 				if !keep_type {
-					tile.tile_type = tile_type;
+					tile.tile_type = tile_type as u16;
 				}
 				// `addTile` is false: the type is written but the tile's active
 				// flag and liquid stay untouched.
@@ -195,7 +214,7 @@ mod tests {
 		dirt.tile_type = 0;
 		let mut rng = UnifiedRandom::new(7);
 
-		tile_runner(&mut world, &mut rng, 20, 20, 6.0, 8, STONE);
+		tile_runner(&mut world, &mut rng, 20, 20, 6.0, 8, i32::from(STONE));
 
 		assert_eq!(world.tiles.get(20, 20).unwrap().tile_type, STONE);
 		// `addTile` is false, so an air tile gets the type but stays air.
@@ -213,7 +232,7 @@ mod tests {
 		sand.tile_type = SAND;
 		let mut rng = UnifiedRandom::new(3);
 
-		tile_runner(&mut world, &mut rng, 20, 20, 6.0, 1, STONE);
+		tile_runner(&mut world, &mut rng, 20, 20, 6.0, 1, i32::from(STONE));
 
 		let tile = world.tiles.get(20, 20).unwrap();
 		assert_eq!(tile.tile_type, SAND);
@@ -229,7 +248,7 @@ mod tests {
 		sand.tile_type = SAND;
 		let mut rng = UnifiedRandom::new(3);
 
-		tile_runner(&mut world, &mut rng, 20, 20, 6.0, 1, STONE);
+		tile_runner(&mut world, &mut rng, 20, 20, 6.0, 1, i32::from(STONE));
 
 		assert_eq!(world.tiles.get(20, 20).unwrap().tile_type, STONE);
 	}

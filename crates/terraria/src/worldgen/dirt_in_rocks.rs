@@ -22,7 +22,7 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 		let y = rng.next_range(low_rock, max_y);
 		let strength = rng.next_range(2, 6);
 		let steps = rng.next_range(2, 40);
-		tile_runner(world, rng, x, y, f64::from(strength), steps, DIRT);
+		tile_runner(world, rng, x, y, f64::from(strength), steps, i32::from(DIRT));
 		i += 1;
 	}
 }

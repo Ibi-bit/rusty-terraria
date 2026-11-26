@@ -30,7 +30,7 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 		let y = rng.next_range(0, low_surface);
 		let strength = rng.next_range(4, 14);
 		let steps = rng.next_range(10, 50);
-		tile_runner(world, rng, x, y, f64::from(strength), steps, CLAY);
+		tile_runner(world, rng, x, y, f64::from(strength), steps, i32::from(CLAY));
 	}
 
 	// `remixWorldGen` is false.
@@ -40,7 +40,7 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 		let y = rng.next_range(low_surface, high_surface + 1);
 		let strength = rng.next_range(8, 14);
 		let steps = rng.next_range(15, 45);
-		tile_runner(world, rng, x, y, f64::from(strength), steps, CLAY);
+		tile_runner(world, rng, x, y, f64::from(strength), steps, i32::from(CLAY));
 	}
 
 	let count = (f64::from(max_x * max_y) * 2e-5) as i32;
@@ -49,7 +49,7 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 		let y = rng.next_range(high_surface, high_rock + 1);
 		let strength = rng.next_range(8, 15);
 		let steps = rng.next_range(5, 50);
-		tile_runner(world, rng, x, y, f64::from(strength), steps, CLAY);
+		tile_runner(world, rng, x, y, f64::from(strength), steps, i32::from(CLAY));
 	}
 
 	surface_clay_to_dirt(world);
