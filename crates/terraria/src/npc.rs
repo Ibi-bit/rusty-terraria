@@ -21,8 +21,9 @@
 //! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Angry Nimbus
 //! (`NPC type 250`, `aiStyle 49`), Granite Flyer (`NPC type 483`, `aiStyle
 //! 91`), Herpling (`NPC type 174`, `aiStyle 41`), Pumpking (`NPC type 327`,
-//! `aiStyle 58`), its blades (`NPC type 328`, `aiStyle 59`) and Retinazer
-//! (`NPC type 125`, `aiStyle 30`) AIs.
+//! `aiStyle 58`), its blades (`NPC type 328`, `aiStyle 59`), Retinazer
+//! (`NPC type 125`, `aiStyle 30`) and Spazmatism (`NPC type 126`, `aiStyle
+//! 31`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -972,6 +973,12 @@ impl Npc {
 		Self::from_stats(npc::RETINAZER, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Spazmatism` (`type 126`, `aiStyle 31`).
+	#[must_use]
+	pub fn spazmatism(position: Vec2) -> Self {
+		Self::from_stats(npc::SPAZMATISM, position)
+	}
+
 	/// One `NPC.UpdateNPC` tick for the ported dry slice.
 	pub fn update(&mut self, world: &mut World) {
 		if !self.active {
@@ -1022,6 +1029,7 @@ impl Npc {
 			25 => self.ai_025_mimic(world),
 			26 => self.ai_026_unicorn(world),
 			30 => self.ai_030_retinazer(world),
+			31 => self.ai_031_spazmatism(world),
 			38 => self.ai_038_snowman_gangsta(world),
 			44 => self.ai_044_flying_fish(world),
 			49 => self.ai_049_angry_nimbus(world),
@@ -4492,6 +4500,459 @@ impl Npc {
 				|| !solid(num22 + self.direction, num23 + 3))
 		{
 			self.velocity.y = -8.0;
+		}
+	}
+
+	/// The inline `aiStyle == 31` block of `NPC.AI`, `NPCID.Spazmatism`
+	/// (`type 126`): target tracking, the rotating mouth aim, the daytime
+	/// despawn rise, the aiming/dashing/charging phases and the two projectile
+	/// attacks.
+	///
+	/// shortcut: `IsMechQueenUp` (the `Mechdusa` seed, `NPC type 127`) is not
+	/// modelled, `EncourageDespawn`/`DiscourageDespawn` only touch the despawn
+	/// timer which this port does not carry, and the dust/gore/sound draws are
+	/// presentation only. The recorded run is in daylight, so it only takes the
+	/// `Main.IsItDay()` branch.
+	fn ai_031_spazmatism(&mut self, world: &mut World) {
+		if self.target < 0 || self.target == 255 || world.player_dead {
+			self.target_closest(world);
+		}
+		let dead = world.player_dead;
+		let num469 = self.position.x + (self.width / 2) as f32
+			- world.player_position.x
+			- (world.player_width / 2) as f32;
+		let num470 = self.position.y + self.height as f32
+			- 59.0
+			- world.player_position.y
+			- (world.player_height / 2) as f32;
+		let mut num471 = (f64::from(num470).atan2(f64::from(num469)) as f32) + 1.57;
+		if num471 < 0.0 {
+			num471 += 6.283;
+		} else if f64::from(num471) > 6.283 {
+			num471 -= 6.283;
+		}
+
+		// `IsMechQueenUp` is false, so `num472` stays 0.15.
+		let num472 = 0.15f32;
+		if self.rotation < num471 {
+			if f64::from(num471 - self.rotation) > 3.1415 {
+				self.rotation -= num472;
+			} else {
+				self.rotation += num472;
+			}
+		} else if self.rotation > num471 {
+			if f64::from(self.rotation - num471) > 3.1415 {
+				self.rotation += num472;
+			} else {
+				self.rotation -= num472;
+			}
+		}
+		if self.rotation > num471 - num472 && self.rotation < num471 + num472 {
+			self.rotation = num471;
+		}
+		if self.rotation < 0.0 {
+			self.rotation += 6.283;
+		} else if f64::from(self.rotation) > 6.283 {
+			self.rotation -= 6.283;
+		}
+		if self.rotation > num471 - num472 && self.rotation < num471 + num472 {
+			self.rotation = num471;
+		}
+
+		// `Main.rand.Next(5)` followed by a dust puff. Dust is presentation
+		// only, and `Dust.NewDust` consumes no RNG on a server (`netMode == 2`).
+
+		// `!IsMechQueenUp`, so the mech-queen anchor `vector42` stays zero.
+
+		if world.day_time || dead {
+			self.velocity.y -= 0.04;
+			return;
+		}
+
+		if self.ai[0] == 0.0 {
+			if self.ai[1] == 0.0 {
+				self.target_closest(world);
+				let mut num476 = 12.0f32;
+				let mut num477 = 0.4f32;
+				if world.get_good_world {
+					num476 *= 1.15;
+					num477 *= 1.15;
+				}
+				let mut num478 = 1;
+				if self.position.x + ((self.width / 2) as f32)
+					< world.player_position.x + world.player_width as f32
+				{
+					num478 = -1;
+				}
+				let mut vector44 = self.center();
+				let mut num479 = world.player_position.x
+					+ (world.player_width / 2) as f32
+					+ (num478 * 400) as f32
+					- vector44.x;
+				let mut num480 =
+					world.player_position.y + (world.player_height / 2) as f32 - vector44.y;
+				let mut num481 = f64::from(num479 * num479 + num480 * num480).sqrt() as f32;
+				num481 = num476 / num481;
+				num479 *= num481;
+				num480 *= num481;
+				if self.velocity.x < num479 {
+					self.velocity.x += num477;
+					if self.velocity.x < 0.0 && num479 > 0.0 {
+						self.velocity.x += num477;
+					}
+				} else if self.velocity.x > num479 {
+					self.velocity.x -= num477;
+					if self.velocity.x > 0.0 && num479 < 0.0 {
+						self.velocity.x -= num477;
+					}
+				}
+				if self.velocity.y < num480 {
+					self.velocity.y += num477;
+					if self.velocity.y < 0.0 && num480 > 0.0 {
+						self.velocity.y += num477;
+					}
+				} else if self.velocity.y > num480 {
+					self.velocity.y -= num477;
+					if self.velocity.y > 0.0 && num480 < 0.0 {
+						self.velocity.y -= num477;
+					}
+				}
+
+				self.ai[2] += 1.0;
+				if self.ai[2] >= 600.0 {
+					self.ai[1] = 1.0;
+					self.ai[2] = 0.0;
+					self.ai[3] = 0.0;
+					self.target = 255;
+				} else {
+					if !world.player_dead {
+						self.ai[3] += 1.0;
+						if world.expert_mode
+							&& f64::from(self.life) < f64::from(self.life_max) * 0.8
+						{
+							self.ai[3] += 0.6;
+						}
+						if world.get_good_world {
+							self.ai[3] += 0.4;
+						}
+					}
+					if self.ai[3] >= 60.0 {
+						self.ai[3] = 0.0;
+						vector44 = self.center();
+						num479 =
+							world.player_position.x + (world.player_width / 2) as f32 - vector44.x;
+						num480 =
+							world.player_position.y + (world.player_height / 2) as f32 - vector44.y;
+						if world.net_mode != 1 {
+							let mut num484 = 12.0f32;
+							if world.expert_mode {
+								num484 = 14.0;
+							}
+							num481 = f64::from(num479 * num479 + num480 * num480).sqrt() as f32;
+							num481 = num484 / num481;
+							num479 *= num481;
+							num480 *= num481;
+							num479 += (world.rng.next_range(-40, 41) as f32) * 0.05;
+							num480 += (world.rng.next_range(-40, 41) as f32) * 0.05;
+							vector44.x += num479 * 4.0;
+							vector44.y += num480 * 4.0;
+							world.spawned_projectiles.push(SpawnedProjectile {
+								// Projectile 96 is 20x20; `NewProjectile` centres
+								// it on the argument.
+								position: Vec2::new(vector44.x - 10.0, vector44.y - 10.0),
+								velocity: Vec2::new(num479, num480),
+								projectile_type: 96,
+								damage: if world.expert_mode { 22 } else { 25 },
+								knock_back: 0.0,
+								ai: [0.0, 0.0],
+							});
+						}
+					}
+				}
+			} else if self.ai[1] == 1.0 {
+				self.rotation = num471;
+				let mut num487 = 13.0f32;
+				if world.expert_mode {
+					if f64::from(self.life) < f64::from(self.life_max) * 0.9 {
+						num487 += 0.5;
+					}
+					if f64::from(self.life) < f64::from(self.life_max) * 0.8 {
+						num487 += 0.5;
+					}
+					if f64::from(self.life) < f64::from(self.life_max) * 0.7 {
+						num487 += 0.55;
+					}
+					if f64::from(self.life) < f64::from(self.life_max) * 0.6 {
+						num487 += 0.6;
+					}
+					if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+						num487 += 0.65;
+					}
+				}
+				if world.get_good_world {
+					num487 *= 1.2;
+				}
+				let vector45 = self.center();
+				let num488 = world.player_position.x + (world.player_width / 2) as f32 - vector45.x;
+				let num489 =
+					world.player_position.y + (world.player_height / 2) as f32 - vector45.y;
+				let mut num490 = f64::from(num488 * num488 + num489 * num489).sqrt() as f32;
+				num490 = num487 / num490;
+				self.velocity.x = num488 * num490;
+				self.velocity.y = num489 * num490;
+				self.ai[1] = 2.0;
+			} else if self.ai[1] == 2.0 {
+				self.ai[2] += 1.0;
+				if self.ai[2] >= 8.0 {
+					self.velocity.x *= 0.9;
+					self.velocity.y *= 0.9;
+					if f64::from(self.velocity.x) > -0.1 && f64::from(self.velocity.x) < 0.1 {
+						self.velocity.x = 0.0;
+					}
+					if f64::from(self.velocity.y) > -0.1 && f64::from(self.velocity.y) < 0.1 {
+						self.velocity.y = 0.0;
+					}
+				} else {
+					self.rotation =
+						f64::from(self.velocity.y).atan2(f64::from(self.velocity.x)) as f32 - 1.57;
+				}
+				if self.ai[2] >= 42.0 {
+					self.ai[3] += 1.0;
+					self.ai[2] = 0.0;
+					self.target = 255;
+					self.rotation = num471;
+					if self.ai[3] >= 10.0 {
+						self.ai[1] = 0.0;
+						self.ai[3] = 0.0;
+					} else {
+						self.ai[1] = 1.0;
+					}
+				}
+			}
+			if f64::from(self.life) < f64::from(self.life_max) * 0.4 {
+				self.ai[0] = 1.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+			return;
+		}
+		if self.ai[0] == 1.0 || self.ai[0] == 2.0 {
+			if self.ai[0] == 1.0 {
+				self.ai[2] += 0.005;
+				if f64::from(self.ai[2]) > 0.5 {
+					self.ai[2] = 0.5;
+				}
+			} else {
+				self.ai[2] -= 0.005;
+				if self.ai[2] < 0.0 {
+					self.ai[2] = 0.0;
+				}
+			}
+			self.rotation += self.ai[2];
+			self.ai[1] += 1.0;
+			if self.ai[1] >= 100.0 {
+				self.ai[0] += 1.0;
+				self.ai[1] = 0.0;
+				if self.ai[0] == 3.0 {
+					self.ai[2] = 0.0;
+				}
+				// The second transition's gore, dust and sound are
+				// presentation only.
+			}
+			// `Dust.NewDust` is presentation only.
+			self.velocity.x *= 0.98;
+			self.velocity.y *= 0.98;
+			if f64::from(self.velocity.x) > -0.1 && f64::from(self.velocity.x) < 0.1 {
+				self.velocity.x = 0.0;
+			}
+			if f64::from(self.velocity.y) > -0.1 && f64::from(self.velocity.y) < 0.1 {
+				self.velocity.y = 0.0;
+			}
+			return;
+		}
+
+		// `HitSound`, `damage` and `defense` are combat bookkeeping the dip
+		// does not record.
+		if self.ai[1] == 0.0 {
+			let mut num493 = 4.0f32;
+			let mut num494 = 0.1f32;
+			let mut num495 = 1;
+			if self.position.x + ((self.width / 2) as f32)
+				< world.player_position.x + world.player_width as f32
+			{
+				num495 = -1;
+			}
+			let mut vector46 = self.center();
+			let mut num496 =
+				world.player_position.x + (world.player_width / 2) as f32 + (num495 * 180) as f32
+					- vector46.x;
+			let mut num497 =
+				world.player_position.y + (world.player_height / 2) as f32 - vector46.y;
+			let mut num498 = f64::from(num496 * num496 + num497 * num497).sqrt() as f32;
+			if world.expert_mode {
+				if num498 > 300.0 {
+					num493 += 0.5;
+				}
+				if num498 > 400.0 {
+					num493 += 0.5;
+				}
+				if num498 > 500.0 {
+					num493 += 0.55;
+				}
+				if num498 > 600.0 {
+					num493 += 0.55;
+				}
+				if num498 > 700.0 {
+					num493 += 0.6;
+				}
+				if num498 > 800.0 {
+					num493 += 0.6;
+				}
+			}
+			if world.get_good_world {
+				num493 *= 1.15;
+				num494 *= 1.15;
+			}
+			num498 = num493 / num498;
+			num496 *= num498;
+			num497 *= num498;
+			if self.velocity.x < num496 {
+				self.velocity.x += num494;
+				if self.velocity.x < 0.0 && num496 > 0.0 {
+					self.velocity.x += num494;
+				}
+			} else if self.velocity.x > num496 {
+				self.velocity.x -= num494;
+				if self.velocity.x > 0.0 && num496 < 0.0 {
+					self.velocity.x -= num494;
+				}
+			}
+			if self.velocity.y < num497 {
+				self.velocity.y += num494;
+				if self.velocity.y < 0.0 && num497 > 0.0 {
+					self.velocity.y += num494;
+				}
+			} else if self.velocity.y > num497 {
+				self.velocity.y -= num494;
+				if self.velocity.y > 0.0 && num497 < 0.0 {
+					self.velocity.y -= num494;
+				}
+			}
+
+			self.ai[2] += 1.0;
+			if self.ai[2] >= 400.0 {
+				self.ai[1] = 1.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+				self.target = 255;
+			}
+			if can_hit(
+				&world.tiles,
+				self.position,
+				self.width,
+				self.height,
+				world.player_position,
+				world.player_width,
+				world.player_height,
+			) {
+				self.local_ai[2] += 1.0;
+				if self.local_ai[2] > 22.0 {
+					self.local_ai[2] = 0.0;
+					// `SoundID.Item34`.
+				}
+				if world.net_mode != 1 {
+					self.local_ai[1] += 1.0;
+					if f64::from(self.life) < f64::from(self.life_max) * 0.75 {
+						self.local_ai[1] += 1.0;
+					}
+					if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+						self.local_ai[1] += 1.0;
+					}
+					if f64::from(self.life) < f64::from(self.life_max) * 0.25 {
+						self.local_ai[1] += 1.0;
+					}
+					if f64::from(self.life) < f64::from(self.life_max) * 0.1 {
+						self.local_ai[1] += 2.0;
+					}
+					if self.local_ai[1] > 8.0 {
+						self.local_ai[1] = 0.0;
+						let num500 = 6.0f32;
+						vector46 = self.center();
+						num496 =
+							world.player_position.x + (world.player_width / 2) as f32 - vector46.x;
+						num497 =
+							world.player_position.y + (world.player_height / 2) as f32 - vector46.y;
+						num498 = f64::from(num496 * num496 + num497 * num497).sqrt() as f32;
+						num498 = num500 / num498;
+						num496 *= num498;
+						num497 *= num498;
+						num497 += (world.rng.next_range(-40, 41) as f32) * 0.01;
+						num496 += (world.rng.next_range(-40, 41) as f32) * 0.01;
+						num497 += self.velocity.y * 0.5;
+						num496 += self.velocity.x * 0.5;
+						vector46.x -= num496;
+						vector46.y -= num497;
+						world.spawned_projectiles.push(SpawnedProjectile {
+							// Projectile 101 is 6x6; `NewProjectile` centres it
+							// on the argument.
+							position: Vec2::new(vector46.x - 3.0, vector46.y - 3.0),
+							velocity: Vec2::new(num496, num497),
+							projectile_type: 101,
+							damage: if world.expert_mode { 27 } else { 30 },
+							knock_back: 0.0,
+							ai: [0.0, 0.0],
+						});
+					}
+				}
+			}
+		} else if self.ai[1] == 1.0 {
+			self.rotation = num471;
+			let mut num504 = 14.0f32;
+			if world.expert_mode {
+				num504 += 2.5;
+			}
+			let vector48 = self.center();
+			let num505 = world.player_position.x + (world.player_width / 2) as f32 - vector48.x;
+			let num506 = world.player_position.y + (world.player_height / 2) as f32 - vector48.y;
+			let mut num507 = f64::from(num505 * num505 + num506 * num506).sqrt() as f32;
+			num507 = num504 / num507;
+			self.velocity.x = num505 * num507;
+			self.velocity.y = num506 * num507;
+			self.ai[1] = 2.0;
+		} else {
+			if self.ai[1] != 2.0 {
+				return;
+			}
+			self.ai[2] += 1.0;
+			if world.expert_mode {
+				self.ai[2] += 0.5;
+			}
+			if self.ai[2] >= 50.0 {
+				self.velocity.x *= 0.93;
+				self.velocity.y *= 0.93;
+				if f64::from(self.velocity.x) > -0.1 && f64::from(self.velocity.x) < 0.1 {
+					self.velocity.x = 0.0;
+				}
+				if f64::from(self.velocity.y) > -0.1 && f64::from(self.velocity.y) < 0.1 {
+					self.velocity.y = 0.0;
+				}
+			} else {
+				self.rotation =
+					f64::from(self.velocity.y).atan2(f64::from(self.velocity.x)) as f32 - 1.57;
+			}
+			if self.ai[2] >= 80.0 {
+				self.ai[3] += 1.0;
+				self.ai[2] = 0.0;
+				self.target = 255;
+				self.rotation = num471;
+				if self.ai[3] >= 6.0 {
+					self.ai[1] = 0.0;
+					self.ai[3] = 0.0;
+				} else {
+					self.ai[1] = 1.0;
+				}
+			}
 		}
 	}
 
@@ -8971,6 +9432,262 @@ mod tests {
 
 		assert_eq!(npc.target, 0, "a dead target is not refreshed away");
 		assert!((npc.velocity.y - -0.04).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn spazmatism_defaults() {
+		let npc = Npc::spazmatism(Vec2::new(10.0, 20.0));
+
+		assert_eq!(npc.npc_type, npc::SPAZMATISM);
+		assert_eq!(npc.ai_style, 31);
+		assert_eq!((npc.width, npc.height), (100, 110));
+		assert_eq!((npc.life, npc.life_max), (23_000, 23_000));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn spazmatism_daytime_rises_without_gravity() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(33_520.0, 3_734.0);
+		let mut npc = Npc::spazmatism(Vec2::new(33_790.0, 3_666.0));
+		npc.target = 0;
+
+		npc.update(&mut world);
+
+		assert!((npc.velocity.y - -0.04).abs() < 1e-6, "{}", npc.velocity.y);
+		assert!(
+			(npc.position.y - 3_665.96).abs() < 1e-4,
+			"{}",
+			npc.position.y
+		);
+		assert_eq!(npc.ai, [0.0; 4]);
+	}
+
+	#[test]
+	fn spazmatism_dead_player_takes_the_rise_branch_at_night() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_dead = true;
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+
+		npc.ai_031_spazmatism(&mut world);
+
+		assert_eq!(npc.target, 0, "a dead target is not refreshed away");
+		assert!((npc.velocity.y - -0.04).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn spazmatism_aims_at_the_player_and_steers_toward_the_flank() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+
+		npc.ai_031_spazmatism(&mut world);
+
+		// centre (450, 455), player centre (10, 21): atan2(430, 440).
+		assert!((npc.rotation - 0.15).abs() < 1e-5, "{}", npc.rotation);
+		assert_eq!(npc.ai[2], 1.0);
+		assert!((npc.velocity.x - -0.4).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - -0.4).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn spazmatism_lunge_sets_the_aimed_velocity_and_phase_two() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.ai[1] = 1.0;
+		npc.rotation = 1.0;
+
+		npc.ai_031_spazmatism(&mut world);
+
+		assert_eq!(npc.ai[1], 2.0);
+		let speed = (npc.velocity.x * npc.velocity.x + npc.velocity.y * npc.velocity.y).sqrt();
+		assert!((speed - 13.0).abs() < 1e-4, "speed {speed}");
+		assert!(npc.velocity.x < 0.0 && npc.velocity.y < 0.0);
+		assert!(npc.rotation > 1.0);
+	}
+
+	#[test]
+	fn spazmatism_expert_lunge_uses_the_low_life_speed_boost() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.expert_mode = true;
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.ai[1] = 1.0;
+		// 43% life trips all five expert thresholds (0.9 .. 0.5).
+		npc.life = 10_000;
+
+		npc.ai_031_spazmatism(&mut world);
+
+		let speed = (npc.velocity.x * npc.velocity.x + npc.velocity.y * npc.velocity.y).sqrt();
+		assert!((speed - 15.8).abs() < 1e-4, "speed {speed}");
+	}
+
+	#[test]
+	fn spazmatism_dash_decays_after_eight_ticks_then_returns_to_charge() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.ai = [0.0, 2.0, 7.0, 0.0];
+		npc.velocity = Vec2::new(1.0, 1.0);
+
+		npc.ai_031_spazmatism(&mut world);
+		assert_eq!(npc.ai[2], 8.0);
+		assert!((npc.velocity.x - 0.9).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - 0.9).abs() < 1e-6, "{}", npc.velocity.y);
+
+		npc.ai[2] = 41.0;
+		npc.velocity = Vec2::new(1.0, 1.0);
+		npc.ai_031_spazmatism(&mut world);
+		assert_eq!(npc.ai[1], 1.0);
+		assert_eq!(npc.ai[2], 0.0);
+		assert_eq!(npc.ai[3], 1.0);
+		assert_eq!(npc.target, 255);
+	}
+
+	#[test]
+	fn spazmatism_low_life_switches_to_the_spin_phase() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.life = 9_199;
+
+		npc.ai_031_spazmatism(&mut world);
+
+		assert_eq!(npc.ai, [1.0, 0.0, 0.0, 0.0]);
+	}
+
+	#[test]
+	fn spazmatism_spin_phase_advances_then_reverses() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.ai = [1.0, 99.0, 0.499, 0.0];
+		npc.velocity = Vec2::new(1.0, 1.0);
+		npc.rotation = 0.0;
+
+		npc.ai_031_spazmatism(&mut world);
+		assert_eq!(npc.ai[0], 2.0);
+		assert!((npc.rotation - 0.65).abs() < 1e-6, "{}", npc.rotation);
+		assert!((npc.velocity.x - 0.98).abs() < 1e-6, "{}", npc.velocity.x);
+
+		npc.ai = [2.0, 0.0, 0.5, 0.0];
+		npc.rotation = 0.5;
+		npc.ai_031_spazmatism(&mut world);
+		assert_eq!(npc.ai[1], 1.0);
+		assert!((npc.ai[2] - 0.495).abs() < 1e-6, "{}", npc.ai[2]);
+		assert!((npc.rotation - 1.145).abs() < 1e-6, "{}", npc.rotation);
+	}
+
+	#[test]
+	fn spazmatism_charge_times_out_into_the_dash() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.ai = [3.0, 0.0, 399.0, 0.0];
+
+		npc.ai_031_spazmatism(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (3.0, 1.0));
+		assert_eq!((npc.ai[2], npc.ai[3]), (0.0, 0.0));
+		assert_eq!(npc.target, 255);
+	}
+
+	#[test]
+	fn spazmatism_initial_windup_fires_a_cursed_flame() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.ai = [0.0, 0.0, 0.0, 59.0];
+
+		npc.ai_031_spazmatism(&mut world);
+
+		assert_eq!(npc.ai[3], 0.0);
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		let spawn = world.spawned_projectiles[0];
+		assert_eq!(spawn.projectile_type, 96);
+		assert_eq!(spawn.damage, 25);
+		assert_eq!(spawn.knock_back, 0.0);
+		assert!(spawn.velocity.x < 0.0 && spawn.velocity.y < 0.0);
+	}
+
+	#[test]
+	fn spazmatism_charge_attack_fires_the_flame_burst() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.ai = [3.0, 0.0, 0.0, 0.0];
+		npc.local_ai[1] = 8.0;
+
+		npc.ai_031_spazmatism(&mut world);
+
+		assert_eq!(npc.local_ai[1], 0.0);
+		let flames: Vec<_> = world
+			.spawned_projectiles
+			.iter()
+			.filter(|spawn| spawn.projectile_type == 101)
+			.collect();
+		assert_eq!(flames.len(), 1);
+		assert_eq!(flames[0].damage, 30);
+	}
+
+	#[test]
+	fn spazmatism_expert_charge_attack_uses_the_expert_damage() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.expert_mode = true;
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.ai = [3.0, 0.0, 0.0, 0.0];
+		npc.local_ai[1] = 8.0;
+
+		npc.ai_031_spazmatism(&mut world);
+
+		let flame = world
+			.spawned_projectiles
+			.iter()
+			.find(|spawn| spawn.projectile_type == 101)
+			.expect("flame spawn");
+		assert_eq!(flame.damage, 27);
+	}
+
+	#[test]
+	fn spazmatism_recovery_dash_cycles_back_after_six_lunges() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut npc = Npc::spazmatism(Vec2::new(400.0, 400.0));
+		npc.target = 0;
+		npc.ai = [3.0, 2.0, 79.0, 5.0];
+		npc.velocity = Vec2::new(1.0, 1.0);
+
+		npc.ai_031_spazmatism(&mut world);
+		assert_eq!((npc.ai[1], npc.ai[2], npc.ai[3]), (0.0, 0.0, 0.0));
+		assert_eq!(npc.target, 255);
+		assert!((npc.velocity.x - 0.93).abs() < 1e-6, "{}", npc.velocity.x);
+
+		npc.ai = [3.0, 2.0, 79.0, 1.0];
+		npc.velocity = Vec2::new(1.0, 1.0);
+		npc.ai_031_spazmatism(&mut world);
+		assert_eq!((npc.ai[1], npc.ai[2], npc.ai[3]), (1.0, 0.0, 2.0));
 	}
 
 	#[test]
