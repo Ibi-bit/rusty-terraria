@@ -18,8 +18,8 @@
 //! (`NPC type 153`, `aiStyle 39`), Dungeon Spirit (`NPC type 288`, `aiStyle 56`),
 //! Martian Probe (`NPC type 399`, `aiStyle 80`), Lost Girl (`NPC type 195`,
 //! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Granite Flyer
-//! (`NPC type 483`, `aiStyle 91`) and Herpling (`NPC type 174`, `aiStyle 41`)
-//! AIs.
+//! (`NPC type 483`, `aiStyle 91`), Herpling (`NPC type 174`, `aiStyle 41`) and
+//! The Destroyer head/body/tail (`NPC types 134/135/136`, `aiStyle 37`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -27,11 +27,11 @@
 //! `aiStyle == 4` boss, `aiStyle == 9` homing, the inline `aiStyle == 12`
 //! orphaned hand, `aiStyle == 13` anchored plant, the inline `aiStyle == 14`
 //! flyer, the inline `aiStyle == 18` dry fall, the inline `aiStyle == 21`
-//! bouncer, the inline `aiStyle == 22` flyer, `AI_026_Unicorns`, the inline
-//! `aiStyle == 39` walker, the inline `aiStyle == 56` homing, the inline
-//! `aiStyle == 80` Martian Probe and the inline `aiStyle == 91` flyer: gravity,
-//! steering, `Collision.TileCollision`, the slime jump thresholds and the
-//! small-hit path of `NPC.StrikeNPC`.
+//! bouncer, the inline `aiStyle == 22` flyer, `AI_026_Unicorns`,
+//! `AI_037_Destroyer`, the inline `aiStyle == 39` walker, the inline `aiStyle
+//! == 56` homing, the inline `aiStyle == 80` Martian Probe and the inline
+//! `aiStyle == 91` flyer: gravity, steering, `Collision.TileCollision`, the
+//! slime jump thresholds and the small-hit path of `NPC.StrikeNPC`.
 //!
 //! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
 //! `NPCID.EaterOfSouls`; the Devourer head is type 7.
@@ -851,6 +851,26 @@ impl Npc {
 		}
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.TheDestroyer` (`type 134`, `aiStyle 37`).
+	#[must_use]
+	pub fn destroyer(position: Vec2) -> Self {
+		Self::from_stats(npc::THE_DESTROYER, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.TheDestroyerBody` (`type 135`,
+	/// `aiStyle 37`).
+	#[must_use]
+	pub fn destroyer_body(position: Vec2) -> Self {
+		Self::from_stats(npc::THE_DESTROYER_BODY, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.TheDestroyerTail` (`type 136`,
+	/// `aiStyle 37`).
+	#[must_use]
+	pub fn destroyer_tail(position: Vec2) -> Self {
+		Self::from_stats(npc::THE_DESTROYER_TAIL, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.EyeOfCthulhu` (`type 4`, `aiStyle 4`).
 	#[must_use]
 	pub fn eye_of_cthulhu(position: Vec2) -> Self {
@@ -935,6 +955,7 @@ impl Npc {
 			24 => self.ai_024_bird(world),
 			25 => self.ai_025_mimic(world),
 			26 => self.ai_026_unicorn(world),
+			37 => self.ai_037_destroyer(world),
 			38 => self.ai_038_snowman_gangsta(world),
 			44 => self.ai_044_flying_fish(world),
 			56 => self.ai_056_dungeon_spirit(world),
@@ -4567,6 +4588,318 @@ impl Npc {
 		}
 		self.local_ai[1] = world.player_position.x + (world.player_width / 2) as f32;
 		self.local_ai[2] = world.player_position.y + world.player_height as f32;
+	}
+
+	/// `AI_037_Destroyer` for The Destroyer head/body/tail (`types 134/135/136`).
+	///
+	/// On its first server-side tick the head spawns 81 segments (80 bodies and
+	/// a tail) in the next free slots, each chained through `ai[1]`, and records
+	/// the head's slot in every `ai[3]`. Bodies and the tail then pin themselves
+	/// one segment length (`44 * scale`) behind their parent; only the head
+	/// steers.
+	///
+	/// shortcut: `alpha`/dust, `realLife`, the mech-queen orbit, sounds and the
+	/// probe projectile are not modelled. `Dust.NewDust` is a no-op under
+	/// `netMode == 2`, and the probe interval never elapses inside the recorded
+	/// 101 ticks; the body's two `Main.rand` draws per tick are still consumed.
+	fn ai_037_destroyer(&mut self, world: &mut World) {
+		if !matches!(
+			self.npc_type,
+			npc::THE_DESTROYER | npc::THE_DESTROYER_BODY | npc::THE_DESTROYER_TAIL
+		) {
+			return;
+		}
+
+		let who_am_i = world.current_npc;
+
+		if self.target < 0 || self.target == 255 || world.player_dead {
+			self.target_closest(world);
+		}
+
+		// A segment whose parent is missing or dead dies with it.
+		if self.npc_type > npc::THE_DESTROYER {
+			let flag = self.ai[1] <= 0.0
+				|| match world.npcs.get(self.ai[1] as usize) {
+					Some(parent) => parent.life <= 0,
+					None => true,
+				};
+			if flag {
+				self.life = 0;
+				self.active = false;
+				return;
+			}
+		}
+
+		if world.net_mode != 1 {
+			if self.ai[0] == 0.0 && self.npc_type == npc::THE_DESTROYER {
+				self.ai[3] = who_am_i as f32;
+				let segments = if world.get_good_world { 100 } else { 80 };
+				let x = (self.position.x + (self.width / 2) as f32) as i32;
+				let y = (self.position.y + self.height as f32) as i32;
+				let mut previous = who_am_i;
+				for j in 0..=segments {
+					let segment_type = if j == segments {
+						npc::THE_DESTROYER_TAIL
+					} else {
+						npc::THE_DESTROYER_BODY
+					};
+					let child = world.spawn_npc(who_am_i, segment_type, x, y);
+					if child >= MAX_NPCS {
+						break;
+					}
+					world.npcs[child as usize].ai[3] = who_am_i as f32;
+					world.npcs[child as usize].ai[1] = previous as f32;
+					if previous == who_am_i {
+						self.ai[0] = child as f32;
+					} else {
+						world.npcs[previous as usize].ai[0] = child as f32;
+					}
+					previous = child;
+				}
+			}
+
+			if self.npc_type == npc::THE_DESTROYER_BODY {
+				// The probe threshold needs at least 1400 local ticks; the
+				// recorded run never gets there, but the draws advance the
+				// shared phase RNG.
+				self.local_ai[0] += world.rng.next_below(4) as f32;
+				if self.local_ai[0] >= world.rng.next_range(1400, 26000) as f32 {
+					self.local_ai[0] = 0.0;
+				}
+			}
+		}
+
+		let mut num13 = (self.position.x / 16.0) as i32 - 1;
+		let mut num14 = ((self.position.x + self.width as f32) / 16.0) as i32 + 2;
+		let mut num15 = (self.position.y / 16.0) as i32 - 1;
+		let mut num16 = ((self.position.y + self.height as f32) / 16.0) as i32 + 2;
+		if num13 < 0 {
+			num13 = 0;
+		}
+		if num14 > world.tiles.width {
+			num14 = world.tiles.width;
+		}
+		if num15 < 0 {
+			num15 = 0;
+		}
+		if num16 > world.tiles.height {
+			num16 = world.tiles.height;
+		}
+
+		let mut flag2 = false;
+		'search: for k in num13..num14 {
+			for l in num15..num16 {
+				let Some(tile) = world.tiles.get(k, l) else {
+					continue;
+				};
+				let solid = tile.active
+					&& (tile_traits::SOLID
+						.get(usize::from(tile.tile_type))
+						.copied()
+						.unwrap_or(false)
+						|| tile_traits::SOLID_TOP
+							.get(usize::from(tile.tile_type))
+							.copied()
+							.unwrap_or(false));
+				if !(solid || tile.liquid > 64) {
+					continue;
+				}
+				let vector2_x = (k * 16) as f32;
+				let vector2_y = (l * 16) as f32;
+				if self.position.x + self.width as f32 > vector2_x
+					&& self.position.x < vector2_x + 16.0
+					&& self.position.y + self.height as f32 > vector2_y
+					&& self.position.y < vector2_y + 16.0
+				{
+					flag2 = true;
+					break 'search;
+				}
+			}
+		}
+
+		if !flag2 {
+			self.local_ai[1] = 1.0;
+			if self.npc_type == npc::THE_DESTROYER && self.position.y > world.player_position.y {
+				let npc_rect = self.hitbox();
+				let allow = 1000;
+				let player_rect = Rect {
+					x: world.player_position.x as i32 - allow,
+					y: world.player_position.y as i32 - allow,
+					width: allow * 2,
+					height: allow * 2,
+				};
+				if !npc_rect.intersects(&player_rect) {
+					flag2 = true;
+				}
+			}
+		} else {
+			self.local_ai[1] = 0.0;
+		}
+
+		let mut num18 = 16.0f32;
+		if world.day_time || world.player_dead {
+			flag2 = false;
+			self.velocity.y += 1.0;
+			if f64::from(self.position.y) > world.world_surface * 16.0 {
+				self.velocity.y += 1.0;
+				num18 = 32.0;
+			}
+		}
+
+		let mut num19 = 0.1f32;
+		let mut num20 = 0.15f32;
+		if world.get_good_world {
+			num19 *= 1.2;
+			num20 *= 1.2;
+		}
+
+		let mut vector3 = Vec2::new(
+			self.position.x + self.width as f32 * 0.5,
+			self.position.y + self.height as f32 * 0.5,
+		);
+		let mut num21 = world.player_position.x + (world.player_width / 2) as f32;
+		let mut num22 = world.player_position.y + (world.player_height / 2) as f32;
+		num21 = ((num21 / 16.0) as i32 * 16) as f32;
+		num22 = ((num22 / 16.0) as i32 * 16) as f32;
+		vector3.x = ((vector3.x / 16.0) as i32 * 16) as f32;
+		vector3.y = ((vector3.y / 16.0) as i32 * 16) as f32;
+		num21 -= vector3.x;
+		num22 -= vector3.y;
+		let mut num23: f32;
+
+		if self.ai[1] > 0.0 && self.ai[1] < MAX_NPCS as f32 {
+			let num24 = (44.0f32 * self.scale) as i32;
+			vector3 = Vec2::new(
+				self.position.x + self.width as f32 * 0.5,
+				self.position.y + self.height as f32 * 0.5,
+			);
+			if let Some(parent) = world.npcs.get(self.ai[1] as usize) {
+				num21 = parent.position.x + (parent.width / 2) as f32 - vector3.x;
+				num22 = parent.position.y + (parent.height / 2) as f32 - vector3.y;
+			}
+			num23 = (f64::from(num21 * num21 + num22 * num22)).sqrt() as f32;
+			num23 = (num23 - num24 as f32) / num23;
+			num21 *= num23;
+			num22 *= num23;
+			self.velocity = Vec2::new(0.0, 0.0);
+			self.position.x += num21;
+			self.position.y += num22;
+		} else {
+			if !flag2 {
+				self.target_closest(world);
+				self.velocity.y += 0.15;
+				if self.velocity.y > num18 {
+					self.velocity.y = num18;
+				}
+				if f64::from(self.velocity.x.abs() + self.velocity.y.abs())
+					< f64::from(num18) * 0.4
+				{
+					if self.velocity.x < 0.0 {
+						self.velocity.x -= num19 * 1.1;
+					} else {
+						self.velocity.x += num19 * 1.1;
+					}
+				} else if self.velocity.y == num18 {
+					if self.velocity.x < num21 {
+						self.velocity.x += num19;
+					} else if self.velocity.x > num21 {
+						self.velocity.x -= num19;
+					}
+				} else if self.velocity.y > 4.0 {
+					if self.velocity.x < 0.0 {
+						self.velocity.x += num19 * 0.9;
+					} else {
+						self.velocity.x -= num19 * 0.9;
+					}
+				}
+			} else {
+				num23 = (f64::from(num21 * num21 + num22 * num22)).sqrt() as f32;
+				let num27 = num21.abs();
+				let num28 = num22.abs();
+				let num29 = num18 / num23;
+				num21 *= num29;
+				num22 *= num29;
+
+				if ((self.velocity.x > 0.0 && num21 > 0.0)
+					|| (self.velocity.x < 0.0 && num21 < 0.0))
+					&& ((self.velocity.y > 0.0 && num22 > 0.0)
+						|| (self.velocity.y < 0.0 && num22 < 0.0))
+				{
+					if self.velocity.x < num21 {
+						self.velocity.x += num20;
+					} else if self.velocity.x > num21 {
+						self.velocity.x -= num20;
+					}
+					if self.velocity.y < num22 {
+						self.velocity.y += num20;
+					} else if self.velocity.y > num22 {
+						self.velocity.y -= num20;
+					}
+				}
+				if (self.velocity.x > 0.0 && num21 > 0.0)
+					|| (self.velocity.x < 0.0 && num21 < 0.0)
+					|| (self.velocity.y > 0.0 && num22 > 0.0)
+					|| (self.velocity.y < 0.0 && num22 < 0.0)
+				{
+					if self.velocity.x < num21 {
+						self.velocity.x += num19;
+					} else if self.velocity.x > num21 {
+						self.velocity.x -= num19;
+					}
+					if self.velocity.y < num22 {
+						self.velocity.y += num19;
+					} else if self.velocity.y > num22 {
+						self.velocity.y -= num19;
+					}
+					if num22.abs() < num18 * 0.2
+						&& ((self.velocity.x > 0.0 && num21 < 0.0)
+							|| (self.velocity.x < 0.0 && num21 > 0.0))
+					{
+						if self.velocity.y > 0.0 {
+							self.velocity.y += num19 * 2.0;
+						} else {
+							self.velocity.y -= num19 * 2.0;
+						}
+					}
+					if num21.abs() < num18 * 0.2
+						&& ((self.velocity.y > 0.0 && num22 < 0.0)
+							|| (self.velocity.y < 0.0 && num22 > 0.0))
+					{
+						if self.velocity.x > 0.0 {
+							self.velocity.x += num19 * 2.0;
+						} else {
+							self.velocity.x -= num19 * 2.0;
+						}
+					}
+				} else if num27 > num28 {
+					if self.velocity.x < num21 {
+						self.velocity.x += num19 * 1.1;
+					} else if self.velocity.x > num21 {
+						self.velocity.x -= num19 * 1.1;
+					}
+					if self.velocity.x.abs() + self.velocity.y.abs() < num18 * 0.5 {
+						if self.velocity.y > 0.0 {
+							self.velocity.y += num19;
+						} else {
+							self.velocity.y -= num19;
+						}
+					}
+				} else {
+					if self.velocity.y < num22 {
+						self.velocity.y += num19 * 1.1;
+					} else if self.velocity.y > num22 {
+						self.velocity.y -= num19 * 1.1;
+					}
+					if self.velocity.x.abs() + self.velocity.y.abs() < num18 * 0.5 {
+						if self.velocity.x > 0.0 {
+							self.velocity.x += num19;
+						} else {
+							self.velocity.x -= num19;
+						}
+					}
+				}
+			}
+		}
 	}
 
 	/// The inline `aiStyle == 38` block of `NPC.AI`, restricted to Snowman
@@ -9061,5 +9394,81 @@ mod tests {
 
 		assert_eq!((npc.ai[0], npc.ai[1]), (4.0, 1.0));
 		assert!((npc.velocity.x + 1.595).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn destroyer_head_spawns_body_chain_and_tail() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.get_good_world = false;
+		let mut head = Npc::destroyer(Vec2::new(100.0, 100.0));
+		head.target = 0;
+		world.npcs.push(head);
+		world.update_npcs();
+
+		assert_eq!(world.npcs.len(), 82, "head plus 80 bodies plus tail");
+		assert_eq!(world.npcs[0].npc_type, npc::THE_DESTROYER);
+		assert_eq!(world.npcs[0].ai[0], 1.0);
+		assert_eq!(world.npcs[0].ai[3], 0.0);
+		for index in 1..=80 {
+			let npc = &world.npcs[index];
+			assert_eq!(npc.npc_type, npc::THE_DESTROYER_BODY);
+			assert_eq!(npc.ai[1], (index - 1) as f32);
+			assert_eq!(npc.ai[3], 0.0);
+			if index < 80 {
+				assert_eq!(npc.ai[0], (index + 1) as f32);
+			}
+		}
+		let tail = &world.npcs[81];
+		assert_eq!(tail.npc_type, npc::THE_DESTROYER_TAIL);
+		assert_eq!(tail.ai[1], 80.0);
+		assert_eq!(tail.ai[0], 0.0);
+	}
+
+	#[test]
+	fn destroyer_good_world_spawns_one_more_body() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.get_good_world = true;
+		let mut head = Npc::destroyer(Vec2::new(100.0, 100.0));
+		head.target = 0;
+		world.npcs.push(head);
+		world.update_npcs();
+
+		assert_eq!(world.npcs.len(), 102, "head plus 100 bodies plus tail");
+		assert_eq!(world.npcs[101].npc_type, npc::THE_DESTROYER_TAIL);
+	}
+
+	#[test]
+	fn destroyer_segment_dies_when_parent_is_missing() {
+		let mut world = open_world();
+		let mut body = Npc::destroyer_body(Vec2::new(100.0, 100.0));
+		body.target = 0;
+		body.ai[1] = 5.0;
+		world.npcs.push(body);
+		world.update_npcs();
+
+		assert_eq!(world.npcs[0].life, 0);
+		assert!(!world.npcs[0].active);
+	}
+
+	#[test]
+	fn destroyer_probe_counter_resets_at_its_threshold() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut head = Npc::destroyer(Vec2::new(100.0, 100.0));
+		head.target = 0;
+		// Skip the initial segment spawn so the body keeps its slot.
+		head.ai[0] = 1.0;
+		let mut body = Npc::destroyer_body(Vec2::new(200.0, 100.0));
+		body.target = 0;
+		body.ai[1] = 1.0;
+		body.local_ai[0] = 30_000.0;
+		world.npcs.push(Npc::reserved_slot());
+		world.npcs.push(head);
+		world.npcs.push(body);
+		world.update_npcs();
+
+		assert_eq!(world.npcs[2].local_ai[0], 0.0);
 	}
 }
