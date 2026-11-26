@@ -1,0 +1,669 @@
+//! NPC record and the Blue Slime AI (`NPC type 1`, `aiStyle 1`).
+//!
+//! This is the dry, non-ballooned path through `NPC.UpdateNPC` and
+//! `AI_001_Slimes`: gravity from `UpdateNPC_UpdateGravity`, the slime's ground
+//! and airborne steering, `Collision.TileCollision`, and the jump thresholds.
+//!
+//! shortcut: body-item selection, paint tint, water/lava, slopes, half bricks,
+//! platforms and all variant slime types are not ported. Add them with their
+//! own subsystems; the recorded surface Blue Slime never reaches those
+//! branches.
+
+use crate::ids::npc;
+use crate::projectile::Vec2;
+use crate::world::{tile_traits, Tile, TileGrid};
+
+/// Tile size in pixels (`Main.tileWidth`).
+const TILE: i32 = 16;
+
+/// The world state an NPC update reads, passed by `&mut` so future AI can
+/// mutate it without adding globals.
+pub struct World {
+	pub tiles: TileGrid,
+	/// Player 0's position; targeting reads only this player.
+	pub player_position: Vec2,
+	pub player_width: i32,
+	pub player_height: i32,
+	/// `Main.dayTime`.
+	pub day_time: bool,
+	/// `Main.worldSurface` in tiles. The oracle world stores this in its `.wld`
+	/// header, not in the dump, so callers supply it.
+	pub world_surface: f64,
+	/// `Main.netMode`.
+	pub net_mode: u8,
+	/// `Main.slimeRain`.
+	pub slime_rain: bool,
+}
+
+impl World {
+	#[must_use]
+	pub fn new(tiles: TileGrid) -> Self {
+		Self {
+			tiles,
+			player_position: Vec2::new(0.0, 0.0),
+			player_width: 0,
+			player_height: 0,
+			day_time: true,
+			world_surface: 0.0,
+			net_mode: 0,
+			slime_rain: false,
+		}
+	}
+}
+
+/// The part of `NPC` that carries simulation state for the ported slice.
+#[derive(Clone, Debug)]
+pub struct Npc {
+	pub npc_type: i16,
+	pub ai_style: i16,
+	pub position: Vec2,
+	pub velocity: Vec2,
+	pub direction: i32,
+	pub direction_y: i32,
+	pub width: i32,
+	pub height: i32,
+	pub life: i32,
+	pub life_max: i32,
+	pub ai: [f32; 4],
+	pub target: i32,
+	pub active: bool,
+	/// `NPC.value`; Blue Slime is 25.
+	pub value: f32,
+	/// `NPC.oldVelocity`, refreshed by the collision pass and read by next
+	/// tick's steering.
+	old_velocity: Vec2,
+	collide_x: bool,
+	collide_y: bool,
+}
+
+impl Npc {
+	/// `NPC.SetDefaults` for `NPCID.BlueSlime`.
+	#[must_use]
+	pub fn blue_slime(position: Vec2) -> Self {
+		Self {
+			npc_type: npc::BLUE_SLIME,
+			ai_style: 1,
+			position,
+			velocity: Vec2::new(0.0, 0.0),
+			direction: 0,
+			direction_y: 0,
+			width: 24,
+			height: 18,
+			life: 25,
+			life_max: 25,
+			ai: [0.0; 4],
+			target: 255,
+			active: true,
+			value: 25.0,
+			old_velocity: Vec2::new(0.0, 0.0),
+			collide_x: false,
+			collide_y: false,
+		}
+	}
+
+	/// One `NPC.UpdateNPC` tick for the ported dry slice.
+	pub fn update(&mut self, world: &mut World) {
+		if !self.active {
+			return;
+		}
+
+		// UpdateNPC_UpdateGravity, before the life check. Type 1 uses the
+		// default gravity; water is not modelled.
+		let gravity = self.gravity(world);
+		let max_fall_speed = 10.0;
+
+		if self.life <= 0 {
+			self.active = false;
+			return;
+		}
+
+		self.ai_001_slimes(world);
+
+		self.velocity.y += gravity;
+		if self.velocity.y > max_fall_speed {
+			self.velocity.y = max_fall_speed;
+		}
+		if self.velocity.x < 0.005 && self.velocity.x > -0.005 {
+			self.velocity.x = 0.0;
+		}
+
+		// UpdateCollision -> Collision_MoveNormal -> Collision_MoveWhileDry.
+		self.collide_x = false;
+		self.collide_y = false;
+		self.old_velocity = self.velocity;
+		let collision = tile_collision(
+			&world.tiles,
+			self.position,
+			self.velocity,
+			self.width,
+			self.height,
+		);
+		self.velocity = collision.velocity;
+		if collision.up {
+			self.velocity.y = 0.01;
+		}
+		self.collide_x = self.old_velocity.x != self.velocity.x;
+		self.collide_y = self.old_velocity.y != self.velocity.y;
+		self.position.x += self.velocity.x;
+		self.position.y += self.velocity.y;
+	}
+
+	/// `UpdateNPC_UpdateGravity`: type 1 takes the default 0.3 gravity scaled by
+	/// world size and surface depth.
+	fn gravity(&self, world: &World) -> f32 {
+		let mut gravity = 0.3;
+
+		let mut num = world.tiles.width as f32 / 4200.0;
+		num *= num;
+		let mut num2 = (((self.position.y / 16.0 - (60.0 + 10.0 * num)) as f64)
+			/ (world.world_surface / 6.0)) as f32;
+		if num2 < 0.25 {
+			num2 = 0.25;
+		}
+		if num2 > 1.0 {
+			num2 = 1.0;
+		}
+		gravity *= num2;
+		gravity
+	}
+
+	/// `AI_001_Slimes`, restricted to the branches a plain Blue Slime reaches.
+	fn ai_001_slimes(&mut self, world: &mut World) {
+		// SlimeCanContainItems holds type 1. The oracle's surface Blue Slime
+		// rolls no item and stays at -1.
+		if self.npc_type == npc::BLUE_SLIME
+			&& self.ai[1] == 0.0
+			&& world.net_mode != 1
+			&& self.value > 0.0
+		{
+			self.ai[1] = -1.0;
+		}
+
+		// type == 1 paint-colour sampling only changes NPC.color.
+
+		if self.npc_type == npc::BLUE_SLIME && self.direction == 0 {
+			self.direction = 1;
+		}
+
+		if self.ai[0] == -999.0 {
+			return;
+		}
+
+		let flag3 = !world.day_time
+			|| self.life != self.life_max
+			|| f64::from(self.position.y) > world.world_surface * 16.0
+			|| world.slime_rain;
+
+		if self.ai[2] > 1.0 {
+			self.ai[2] -= 1.0;
+		}
+
+		// Dry: `wet` is always false in this slice.
+
+		if self.ai[2] == 0.0 {
+			self.ai[0] = -100.0;
+			self.ai[2] = 1.0;
+			self.target_closest(world);
+		}
+
+		if self.velocity.y == 0.0 {
+			if self.collide_y
+				&& self.old_velocity.y != 0.0
+				&& solid_collision(&world.tiles, self.position, self.width, self.height)
+			{
+				self.position.x -= self.velocity.x + self.direction as f32;
+			}
+			if self.ai[3] == self.position.x {
+				self.direction *= -1;
+				self.ai[2] = 200.0;
+			}
+			self.ai[3] = 0.0;
+
+			if self.ai[1] == 3609.0 {
+				// Conveyor Belt Slime only.
+				if self.direction < 0 {
+					self.velocity.x -= 0.1;
+				} else {
+					self.velocity.x += 0.1;
+				}
+				self.velocity.x = self.velocity.x.clamp(-2.5, 2.5);
+			} else {
+				self.velocity.x *= 0.8;
+				if self.velocity.x > -0.1 && self.velocity.x < 0.1 {
+					self.velocity.x = 0.0;
+				}
+			}
+
+			if flag3 {
+				self.ai[0] += 1.0;
+			}
+			self.ai[0] += 1.0;
+
+			let num54 = -1000.0;
+			let mut num55 = 0;
+			if self.ai[0] >= 0.0 {
+				num55 = 1;
+			}
+			if self.ai[0] >= num54 && self.ai[0] <= num54 * 0.5 {
+				num55 = 2;
+			}
+			if self.ai[0] >= num54 * 2.0 && self.ai[0] <= num54 * 1.5 {
+				num55 = 3;
+			}
+
+			if num55 > 0 {
+				if flag3 && self.ai[2] == 1.0 {
+					self.target_closest(world);
+				}
+				if num55 == 3 {
+					self.velocity.y = -8.0;
+					self.velocity.x += 3.0 * self.direction as f32;
+					self.ai[0] = -200.0;
+					self.ai[3] = self.position.x;
+				} else {
+					self.velocity.y = -6.0;
+					self.velocity.x += 2.0 * self.direction as f32;
+					self.ai[0] = -120.0;
+					if num55 == 1 {
+						self.ai[0] += num54;
+					} else {
+						self.ai[0] += num54 * 2.0;
+					}
+				}
+			} else if self.ai[0] >= -30.0 {
+				// aiAction = 1 (animation only).
+			}
+		} else if self.target < 255
+			&& ((self.direction == 1 && self.velocity.x < 3.0)
+				|| (self.direction == -1 && self.velocity.x > -3.0))
+		{
+			if self.collide_x && self.velocity.x.abs() == 0.2 {
+				self.position.x -= 1.4 * self.direction as f32;
+			}
+			if self.collide_y
+				&& self.old_velocity.y != 0.0
+				&& solid_collision(&world.tiles, self.position, self.width, self.height)
+			{
+				self.position.x -= self.velocity.x + self.direction as f32;
+			}
+			if (self.direction == -1 && self.velocity.x < 0.01)
+				|| (self.direction == 1 && self.velocity.x > -0.01)
+			{
+				self.velocity.x += 0.2 * self.direction as f32;
+			} else {
+				self.velocity.x *= 0.93;
+			}
+		}
+	}
+
+	/// `TargetClosest` for a single active player, including the facing update
+	/// in `SetTargetTrackingValues`.
+	fn target_closest(&mut self, world: &World) {
+		self.target = 0;
+
+		let rect_x = world.player_position.x as i32;
+		let rect_y = world.player_position.y as i32;
+		let rect_width = world.player_width;
+		let rect_height = world.player_height;
+
+		self.direction = 1;
+		if ((rect_x + rect_width / 2) as f32) < self.position.x + (self.width / 2) as f32 {
+			self.direction = -1;
+		}
+		self.direction_y = 1;
+		if ((rect_y + rect_height / 2) as f32) < self.position.y + (self.height / 2) as f32 {
+			self.direction_y = -1;
+		}
+	}
+}
+
+/// `Collision.TileCollision` for full solid tiles. Slopes, half bricks,
+/// platforms and actuation need fields the tile record does not carry yet.
+fn tile_collision(
+	world: &TileGrid,
+	position: Vec2,
+	velocity: Vec2,
+	width: i32,
+	height: i32,
+) -> Collision {
+	let mut result = velocity;
+	let vector = velocity;
+	let vector2 = Vec2::new(position.x + velocity.x, position.y + velocity.y);
+	let vector3 = position;
+
+	let value = (position.x / 16.0) as i32 - 1;
+	let mut value2 = ((position.x + width as f32) / 16.0) as i32 + 2;
+	let value3 = (position.y / 16.0) as i32 - 1;
+	let mut value4 = ((position.y + height as f32) / 16.0) as i32 + 2;
+
+	let num5 = value.clamp(0, world.width - 1);
+	value2 = value2.clamp(0, world.width - 1);
+	let value3 = value3.clamp(0, world.height - 40);
+	value4 = value4.clamp(0, world.height - 40);
+
+	let mut num6 = ((value4 + 3) * TILE) as f32;
+	let mut num = -1;
+	let mut num2 = -1;
+	let mut num3 = -1;
+	let mut num4 = -1;
+	let mut up = false;
+
+	for i in num5..value2 {
+		for j in value3..value4 {
+			let Some(tile) = world.get(i, j) else {
+				continue;
+			};
+			if !tile.active {
+				continue;
+			}
+			let solid_top = tile_traits::SOLID_TOP[tile.tile_type as usize];
+			if !collision_flag(tile) {
+				continue;
+			}
+
+			let vector4_x = (i * TILE) as f32;
+			let vector4_y = (j * TILE) as f32;
+			let num7 = TILE;
+
+			if !(vector2.x + width as f32 > vector4_x
+				&& vector2.x < vector4_x + 16.0
+				&& vector2.y + height as f32 > vector4_y
+				&& vector2.y < vector4_y + num7 as f32)
+			{
+				continue;
+			}
+
+			if vector3.y + height as f32 <= vector4_y {
+				if num6 > vector4_y {
+					num3 = i;
+					num4 = j;
+					if num3 != num {
+						result.y = vector4_y - (vector3.y + height as f32);
+						num6 = vector4_y;
+					}
+				}
+			} else if vector3.x + width as f32 <= vector4_x && !solid_top {
+				num = i;
+				num2 = j;
+				if num2 != num4 {
+					result.x = vector4_x - (vector3.x + width as f32);
+				}
+				if num3 == num {
+					result.y = vector.y;
+				}
+			} else if vector3.x >= vector4_x + 16.0 && !solid_top {
+				num = i;
+				num2 = j;
+				if num2 != num4 {
+					result.x = vector4_x + 16.0 - vector3.x;
+				}
+				if num3 == num {
+					result.y = vector.y;
+				}
+			} else if vector3.y >= vector4_y + num7 as f32 && !solid_top {
+				up = true;
+				num3 = i;
+				num4 = j;
+				result.y = vector4_y + num7 as f32 - vector3.y + 0.01;
+				if num4 == num2 {
+					result.x = vector.x;
+				}
+			}
+		}
+	}
+
+	Collision {
+		velocity: result,
+		up,
+	}
+}
+
+/// `Collision.SolidCollision` for full, non-top solid tiles.
+fn solid_collision(world: &TileGrid, position: Vec2, width: i32, height: i32) -> bool {
+	let value = (position.x / 16.0) as i32 - 1;
+	let mut value2 = ((position.x + width as f32) / 16.0) as i32 + 2;
+	let value3 = (position.y / 16.0) as i32 - 1;
+	let mut value4 = ((position.y + height as f32) / 16.0) as i32 + 2;
+
+	let num = value.clamp(0, world.width - 1);
+	value2 = value2.clamp(0, world.width - 1);
+	let value3 = value3.clamp(0, world.height - 40);
+	value4 = value4.clamp(0, world.height - 40);
+
+	for i in num..value2 {
+		for j in value3..value4 {
+			let Some(tile) = world.get(i, j) else {
+				continue;
+			};
+			if !tile.active || !tile_traits::is_solid(tile.tile_type) {
+				continue;
+			}
+			if tile_traits::SOLID_TOP[tile.tile_type as usize] {
+				continue;
+			}
+			let vector_x = (i * TILE) as f32;
+			let vector_y = (j * TILE) as f32;
+			if position.x + width as f32 > vector_x
+				&& position.x < vector_x + 16.0
+				&& position.y + height as f32 > vector_y
+				&& position.y < vector_y + 16.0
+			{
+				return true;
+			}
+		}
+	}
+	false
+}
+
+/// `Main.tileSolid[type]` plus solid-top platforms. The tile record has no
+/// `frameY`, so every solid-top tile is treated as its top frame.
+fn collision_flag(tile: &Tile) -> bool {
+	tile_traits::is_solid(tile.tile_type) || tile_traits::SOLID_TOP[tile.tile_type as usize]
+}
+
+struct Collision {
+	velocity: Vec2,
+	up: bool,
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// Builds a TRTL fixture: `solid(x, y)` marks one solid type-1 tile.
+	fn grid(width: i32, height: i32, solid: impl Fn(i32, i32) -> bool) -> TileGrid {
+		let mut bytes = Vec::new();
+		bytes.extend_from_slice(b"TRTL");
+		bytes.extend_from_slice(&1u16.to_le_bytes());
+		bytes.extend_from_slice(&width.to_le_bytes());
+		bytes.extend_from_slice(&height.to_le_bytes());
+		for x in 0..width {
+			for y in 0..height {
+				let active = solid(x, y);
+				bytes.extend_from_slice(&1u16.to_le_bytes());
+				bytes.extend_from_slice(&0u16.to_le_bytes());
+				bytes.push(0);
+				bytes.push(u8::from(active));
+			}
+		}
+		TileGrid::from_trtl(&bytes).expect("valid test grid")
+	}
+
+	fn open_world() -> World {
+		let mut world = World::new(grid(200, 100, |_, _| false));
+		world.world_surface = 337.0;
+		world.day_time = true;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(0.0, 0.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		world
+	}
+
+	#[test]
+	fn blue_slime_defaults() {
+		let npc = Npc::blue_slime(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::BLUE_SLIME);
+		assert_eq!(npc.ai_style, 1);
+		assert_eq!((npc.width, npc.height), (24, 18));
+		assert_eq!((npc.life, npc.life_max), (25, 25));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert_eq!(npc.value, 25.0);
+	}
+
+	#[test]
+	fn target_closest_faces_left_and_initialises_ai() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::blue_slime(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.ai[0], -99.0);
+		assert_eq!(npc.ai[1], -1.0);
+		assert_eq!(npc.ai[2], 1.0);
+	}
+
+	#[test]
+	fn flag3_adds_an_extra_ground_ai_tick() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut npc = Npc::blue_slime(Vec2::new(100.0, 100.0));
+		npc.ai[2] = 1.0;
+		npc.ai[0] = -400.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], -398.0);
+	}
+
+	#[test]
+	fn jump_thresholds() {
+		for (ai0, expected_ai0, expected_vy) in [
+			(0.0, -1120.0, -5.7),
+			(-1000.0, -2120.0, -5.7),
+			(-2000.0, -200.0, -7.7),
+		] {
+			let mut world = open_world();
+			let mut npc = Npc::blue_slime(Vec2::new(100.0, 4000.0));
+			npc.ai[0] = ai0;
+			npc.ai[2] = 1.0;
+			npc.update(&mut world);
+
+			assert_eq!(npc.ai[0], expected_ai0, "ai0 from {ai0}");
+			assert!(
+				(npc.velocity.y - expected_vy).abs() < 1e-6,
+				"vy from {ai0}: {}",
+				npc.velocity.y
+			);
+		}
+	}
+
+	#[test]
+	fn ground_steering_decays_and_reverses_on_stuck() {
+		let mut world = open_world();
+		let mut npc = Npc::blue_slime(Vec2::new(100.0, 100.0));
+		npc.ai[2] = 1.0;
+		npc.ai[0] = -400.0;
+		npc.direction = 1;
+		npc.velocity.x = 1.0;
+		npc.ai[3] = npc.position.x;
+		npc.update(&mut world);
+
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.ai[2], 200.0);
+		assert!((npc.velocity.x - 0.8).abs() < 1e-6);
+	}
+
+	#[test]
+	fn ai_value_minus_999_skips_the_slime_brain() {
+		let mut world = open_world();
+		let mut npc = Npc::blue_slime(Vec2::new(100.0, 100.0));
+		npc.ai[0] = -999.0;
+		npc.target = 255;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], 0.0);
+		assert_eq!(npc.target, 255);
+	}
+
+	#[test]
+	fn ground_steering_zeroes_below_the_threshold() {
+		let mut world = open_world();
+		let mut npc = Npc::blue_slime(Vec2::new(100.0, 100.0));
+		npc.ai[2] = 2.0;
+		npc.ai[0] = -400.0;
+		npc.velocity.x = 0.1;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], 1.0, "ai[2] above one decrements");
+		assert_eq!(npc.velocity.x, 0.0);
+	}
+
+	#[test]
+	fn airborne_brake_reduces_mismatched_steering() {
+		let mut world = open_world();
+		let mut npc = Npc::blue_slime(Vec2::new(100.0, 100.0));
+		npc.ai[2] = 1.0;
+		npc.target = 0;
+		npc.direction = 1;
+		npc.velocity = Vec2::new(-1.0, 1.0);
+		npc.update(&mut world);
+
+		assert!((npc.velocity.x - -0.93).abs() < 1e-6);
+	}
+
+	#[test]
+	fn airborne_steering_accelerates_until_cap() {
+		let mut world = open_world();
+		let mut npc = Npc::blue_slime(Vec2::new(100.0, 100.0));
+		npc.ai[2] = 1.0;
+		npc.direction = -1;
+		npc.target = 0;
+		npc.velocity.y = 1.0;
+		for _ in 0..20 {
+			npc.update(&mut world);
+			if npc.velocity.x <= -3.0 {
+				break;
+			}
+		}
+		assert_eq!(npc.velocity.x, -3.000_000_5);
+	}
+
+	#[test]
+	fn horizontal_collision_stops_against_a_wall() {
+		let world = grid(50, 50, |x, _| x == 10);
+		let mut world = World::new(world);
+		world.world_surface = 337.0;
+		world.net_mode = 2;
+
+		let mut npc = Npc::blue_slime(Vec2::new(135.0, 100.0));
+		npc.ai[2] = 1.0;
+		npc.target = 0;
+		npc.direction = 1;
+		npc.velocity = Vec2::new(3.0, 0.5);
+		npc.update(&mut world);
+
+		assert_eq!(npc.position.x, 136.0);
+		assert_eq!(npc.velocity.x, 1.0);
+	}
+
+	#[test]
+	fn ceiling_collision_reverses_vertical_velocity() {
+		let world = grid(50, 50, |x, y| x == 6 && y == 5);
+		let mut world = World::new(world);
+		world.world_surface = 337.0;
+		world.net_mode = 2;
+
+		let mut npc = Npc::blue_slime(Vec2::new(100.0, 100.0));
+		npc.ai[2] = 1.0;
+		npc.target = 0;
+		npc.velocity = Vec2::new(0.0, -5.0);
+		npc.update(&mut world);
+
+		// The ceiling tile at row 5 ends at y = 96. `Collision.up` turns the
+		// resolved -3.99 into the 0.01 floor nudge before the position move.
+		assert!((npc.position.y - 100.01).abs() < 1e-6);
+		assert_eq!(npc.velocity.y, 0.01);
+	}
+}
