@@ -12,7 +12,7 @@ Private, agent-driven port of Terraria **1.4.6.1** from C# to Rust, checked tick
 | 2. Determinism harness | Headless oracle with recorded input; repeated runs produce byte-identical dumps |
 | 3. Dump format | v1 frozen; Rust codec and `dump-inspect` in `crates/dump` |
 | 4. Recordings | Worldgen, walk/jump, Blue Slime AI, wooden arrow; all repeat byte-identically |
-| 5. Rust port | `UnifiedRandom`, ID tables, dump codec; CI builds on Linux/Windows/macOS |
+| 5. Rust port | RNG, ID tables, tile grid/hash, dump codec; CI builds on Linux/Windows/macOS |
 
 The installed game is 1.4.6.1. tModLoader's setup is pinned to 1.4.4.9 and refuses it, so the oracle is produced by decompiling `TerrariaServer.exe` directly with ILSpy. Details in [docs/ORACLE.md](docs/ORACLE.md).
 
@@ -29,9 +29,10 @@ CI builds and tests the Rust workspace and the shell tooling on Linux, Windows, 
 | Recordings | `█████░░░░░` 4/8 |
 | UnifiedRandom | `██████████` 1/1 |
 | ID tables | `██████████` 1/1 |
-| Rust port | `█░░░░░░░░░` 1/7 |
+| Tile grid | `██████████` 1/1 |
+| Rust port | `███░░░░░░░` 2/7 |
 
-**Overall `████████████░░░░░░░░` 60% (15/25 tasks)**
+**Overall `█████████████░░░░░░░` 65% (17/26 tasks)**
 <!-- progress:end -->
 
 These 24 tasks are the **foundation**, not the full game. 100% here means a deterministic oracle, frozen dumps, recordings, and a first-pass Rust core — not every item, NPC, AI style, boss, or UI screen.
