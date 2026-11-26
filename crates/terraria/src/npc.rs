@@ -20,7 +20,8 @@
 //! Martian Probe (`NPC type 399`, `aiStyle 80`), Stardust Cell Big
 //! (`NPC type 405`, `aiStyle 85`), Lost Girl (`NPC type 195`,
 //! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Sand Elemental
-//! (`NPC type 541`, `aiStyle 102`), Angry Nimbus
+//! (`NPC type 541`, `aiStyle 102`), Sand Shark (`NPC type 542`,
+//! `aiStyle 103`), Angry Nimbus
 //! (`NPC type 250`, `aiStyle 49`), Granite Flyer (`NPC type 483`, `aiStyle
 //! 91`), Herpling (`NPC type 174`, `aiStyle 41`), Pumpking (`NPC type 327`,
 //! `aiStyle 58`), its blades (`NPC type 328`, `aiStyle 59`), Retinazer
@@ -79,6 +80,20 @@ const MOON_LORD_ATTACKS: [[[i32; 5]; 2]; 3] = [
 
 /// Tile size in pixels (`Main.tileWidth`).
 const TILE: i32 = 16;
+
+/// `TileID.Sets.Conversion.Sand | Sandstone | HardenedSand`: the tiles the
+/// `aiStyle == 103` probes treat as sand it can swim in.
+const SAND_FAMILY: [u16; 12] = [
+	53, 112, 116, 234, // Sand, Ebonsand, Pearlsand, Crimsand
+	397, 398, 402, 399, // HardenedSand variants
+	396, 400, 403, 401, // Sandstone variants
+];
+
+/// `TileID.Sets.ForAdvancedCollision.ForSandshark`: tiles the sand shark's
+/// collision pass ignores (the sand family plus desert fossil and fossil ore).
+const SANDSHARK_IGNORED_TILES: [u16; 14] = [
+	397, 398, 402, 399, 396, 400, 403, 401, 53, 112, 116, 234, 407, 404,
+];
 
 /// The world state an NPC update reads, passed by `&mut` so future AI can
 /// mutate it without adding globals.
@@ -522,6 +537,12 @@ impl Npc {
 	#[must_use]
 	pub fn sand_elemental(position: Vec2) -> Self {
 		Self::from_stats(npc::SAND_ELEMENTAL, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.SandShark` (`type 542`, `aiStyle 103`).
+	#[must_use]
+	pub fn sand_shark(position: Vec2) -> Self {
+		Self::from_stats(npc::SAND_SHARK, position)
 	}
 
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
@@ -1265,6 +1286,7 @@ impl Npc {
 			85 => self.ai_085_stardust_cell(world),
 			91 => self.ai_091_granite_flyer(world),
 			102 => self.ai_102_sand_elemental(world),
+			103 => self.ai_103_sand_shark(world),
 			_ => {}
 		}
 
@@ -1334,8 +1356,16 @@ impl Npc {
 					12,
 					12,
 					false,
+					&[],
 				)
 			} else {
+				// `Collision_MoveSandshark`: types 542-545 swim through the
+				// `ForSandshark` tile set; only type 542 is ported.
+				let ignored: &[u16] = if self.npc_type == npc::SAND_SHARK {
+					&SANDSHARK_IGNORED_TILES
+				} else {
+					&[]
+				};
 				tile_collision(
 					&world.tiles,
 					&world.half_bricks,
@@ -1344,6 +1374,7 @@ impl Npc {
 					self.width,
 					self.height,
 					solid_tops,
+					ignored,
 				)
 			};
 			self.velocity = collision.velocity;
@@ -1371,8 +1402,9 @@ impl Npc {
 			self.position.x += self.velocity.x;
 			self.position.y += self.velocity.y;
 
-			// `Collision_MoveSlopesAndStairFall`; type 72 takes its own path.
-			if self.npc_type != npc::BLAZING_WHEEL {
+			// `Collision_MoveSlopesAndStairFall`; type 72 takes its own path,
+			// and types 542-545 (the sand shark) skip it entirely.
+			if self.npc_type != npc::BLAZING_WHEEL && self.npc_type != npc::SAND_SHARK {
 				let (position, velocity) = slope_collision(
 					&world.tiles,
 					&world.half_bricks,
@@ -9839,6 +9871,160 @@ impl Npc {
 		}
 	}
 
+	/// `aiStyle == 103` for `NPCID.SandShark` (`type 542`; 543-545 share it and
+	/// are not ported).
+	///
+	/// shortcut: `wet` is always false in this dry slice (no liquid is
+	/// simulated, so the `flag122 |= wet` and `flag125` liquid probes never
+	/// fire), and `soundDelay` only gates no-op `PlaySound` calls, so neither
+	/// is modelled. `Main.remixWorld` is false, giving the 400-pixel lunge
+	/// range.
+	fn ai_103_sand_shark(&mut self, world: &mut World) {
+		if self.direction == 0 {
+			self.target_closest(world);
+		}
+
+		let center = self.center();
+		let probe = tile_coordinates(center);
+		let flag122 = is_sand_family_tile_at(&world.tiles, probe.0, probe.1);
+		// `flag122 |= wet;` — wet is never set in this slice.
+
+		self.target_closest_without_facing(world);
+		let target_rect_center = Vec2::new(
+			(world.player_position.x as i32 + world.player_width / 2) as f32,
+			(world.player_position.y as i32 + world.player_height / 2) as f32,
+		);
+		let flag123 = world.player_velocity.y > -0.1
+			&& !world.player_dead
+			&& distance(center, target_rect_center) > 150.0;
+
+		if self.local_ai[0] == -1.0 && !flag122 {
+			self.local_ai[0] = 20.0;
+		}
+		if self.local_ai[0] > 0.0 {
+			self.local_ai[0] -= 1.0;
+		}
+
+		if flag122 {
+			// The `soundDelay` block plays a dig sound and stores its repeat
+			// delay; nothing else reads it in this slice.
+			let probe = tile_coordinates(Vec2::new(center.x, center.y + 24.0));
+			let flag124 = is_sand_family_tile_at(&world.tiles, probe.0, probe.1 - 2);
+			self.ai[1] = if flag124 { 1.0 } else { 0.0 };
+			if self.ai[2] < 30.0 {
+				self.ai[2] += 1.0;
+			}
+			if flag123 {
+				self.target_closest(world);
+				self.velocity.x += self.direction as f32 * 0.15;
+				self.velocity.y += self.direction_y as f32 * 0.15;
+				if self.velocity.x > 5.0 {
+					self.velocity.x = 5.0;
+				}
+				if self.velocity.x < -5.0 {
+					self.velocity.x = -5.0;
+				}
+				if self.velocity.y > 3.0 {
+					self.velocity.y = 3.0;
+				}
+				if self.velocity.y < -3.0 {
+					self.velocity.y = -3.0;
+				}
+				let size_length = vector_length(Vec2::new(self.width as f32, self.height as f32));
+				let safe = if self.velocity == Vec2::ZERO {
+					Vec2::ZERO
+				} else {
+					normalize(self.velocity)
+				};
+				let vec2 = Vec2::new(
+					center.x + safe.x * size_length / 2.0 + self.velocity.x,
+					center.y + safe.y * size_length / 2.0 + self.velocity.y,
+				);
+				let (px, py) = tile_coordinates(vec2);
+				let flag125 = is_sand_family_tile_at(&world.tiles, px, py);
+				// `if (!flag125 && wet) flag125 = tile.liquid > 0;` — wet is
+				// never set in this slice.
+				// `num1491` is 700 when `Main.remixWorld` is set.
+				let num1491 = 400.0f32;
+				if !flag125
+					&& math_sign(self.velocity.x) == self.direction
+					&& distance(center, target_rect_center) < num1491
+					&& (self.ai[2] >= 30.0 || self.ai[2] < 0.0)
+				{
+					if self.local_ai[0] == 0.0 {
+						self.local_ai[0] = -1.0;
+					}
+					self.ai[2] = -30.0;
+					let vector219 = direction_to(
+						center,
+						Vec2::new(target_rect_center.x, target_rect_center.y - 80.0),
+					);
+					self.velocity = Vec2::new(vector219.x * 12.0, vector219.y * 12.0);
+				}
+			} else {
+				if self.collide_x {
+					self.velocity.x *= -1.0;
+					self.direction *= -1;
+				}
+				if self.collide_y {
+					self.velocity.y *= -1.0;
+					self.direction_y = math_sign(self.velocity.y);
+					self.ai[0] = self.direction_y as f32;
+				}
+				let num1492 = 6.0f32;
+				self.velocity.x += self.direction as f32 * 0.1;
+				if self.velocity.x < -num1492 || self.velocity.x > num1492 {
+					self.velocity.x *= 0.95;
+				}
+				if flag124 {
+					self.ai[0] = -1.0;
+				} else {
+					self.ai[0] = 1.0;
+				}
+				let num1493 = 0.06f32;
+				let num1494 = 0.01f32;
+				if self.ai[0] == -1.0 {
+					self.velocity.y -= num1494;
+					if self.velocity.y < -num1493 {
+						self.ai[0] = 1.0;
+					}
+				} else {
+					self.velocity.y += num1494;
+					if self.velocity.y > num1493 {
+						self.ai[0] = -1.0;
+					}
+				}
+				if self.velocity.y > 0.4 || self.velocity.y < -0.4 {
+					self.velocity.y *= 0.95;
+				}
+			}
+		} else {
+			if self.velocity.y == 0.0 {
+				if flag123 {
+					self.target_closest(world);
+				}
+				let num1495 = 1.0f32;
+				self.velocity.x += self.direction as f32 * 0.1;
+				if self.velocity.x < -num1495 || self.velocity.x > num1495 {
+					self.velocity.x *= 0.95;
+				}
+			}
+			self.velocity.y += 0.3;
+			if self.velocity.y > 10.0 {
+				self.velocity.y = 10.0;
+			}
+			self.ai[0] = 1.0;
+		}
+
+		self.rotation = self.velocity.y * self.direction as f32 * 0.1;
+		if self.rotation < -0.2 {
+			self.rotation = -0.2;
+		}
+		if self.rotation > 0.2 {
+			self.rotation = 0.2;
+		}
+	}
+
 	pub fn wall_creeper_wall(position: Vec2) -> Self {
 		Self::from_stats(npc::WALL_CREEPER_WALL, position)
 	}
@@ -10594,6 +10780,13 @@ impl Npc {
 		if ((rect_y + rect_height / 2) as f32) < self.position.y + (self.height / 2) as f32 {
 			self.direction_y = -1;
 		}
+	}
+
+	/// `TargetClosest(faceTarget: false)`: refreshes the target (and, in C#,
+	/// `targetRect`) without touching `direction`/`directionY`. The ported AIs
+	/// recompute the target rect from the world where they need it.
+	fn target_closest_without_facing(&mut self, _world: &World) {
+		self.target = 0;
 	}
 
 	/// `AI_042` for `NPCID.LostGirl` (`type 195`).
@@ -11862,6 +12055,15 @@ fn distance(a: Vec2, b: Vec2) -> f32 {
 	(dx * dx + dy * dy).sqrt()
 }
 
+/// `Framing.GetTileSafely(x, y).nactive()` plus the
+/// `TileID.Sets.Conversion` sand-family check the `aiStyle == 103` probes
+/// make. The `inactive` flag is not modelled, so `nactive` is `active`.
+fn is_sand_family_tile_at(tiles: &TileGrid, x: i32, y: i32) -> bool {
+	tiles
+		.get(x, y)
+		.is_some_and(|tile| tile.active && SAND_FAMILY.contains(&tile.tile_type))
+}
+
 /// `Vector2.Length`, widened before the square root like XNA.
 fn vector_length(vector: Vec2) -> f32 {
 	(f64::from(vector.x * vector.x + vector.y * vector.y)).sqrt() as f32
@@ -12347,6 +12549,9 @@ fn player_overlaps(
 
 /// `Collision.TileCollision` for full solid tiles. Slopes and half bricks are
 /// supplied by the caller-side tables; actuation and doors are absent.
+// Mirrors the `Collision.TileCollision` / `AdvancedTileCollision` parameter
+// list, plus the forced-ignored tile set the latter adds.
+#[allow(clippy::too_many_arguments)]
 fn tile_collision(
 	world: &TileGrid,
 	half_bricks: &HashSet<(i32, i32)>,
@@ -12355,6 +12560,7 @@ fn tile_collision(
 	width: i32,
 	height: i32,
 	solid_tops: bool,
+	ignored_tiles: &[u16],
 ) -> Collision {
 	let mut result = velocity;
 	let vector = velocity;
@@ -12384,6 +12590,11 @@ fn tile_collision(
 				continue;
 			};
 			if !tile.active {
+				continue;
+			}
+			// `AdvancedTileCollision(forcedIgnoredTiles, ...)` skips these
+			// tiles outright; `TileCollision` passes an empty set.
+			if ignored_tiles.contains(&tile.tile_type) {
 				continue;
 			}
 			let solid_top = tile_traits::SOLID_TOP[tile.tile_type as usize];
@@ -12733,7 +12944,7 @@ fn slope_collision(
 	// reconcile the slope-adjusted move against full blocks.
 	let delta = Vec2::new(adjusted.x - position.x, adjusted.y - position.y);
 	let resolved =
-		tile_collision(world, half_bricks, position, delta, width, height, true).velocity;
+		tile_collision(world, half_bricks, position, delta, width, height, true, &[]).velocity;
 	if resolved.y > delta.y {
 		let shift = delta.y - resolved.y;
 		adjusted.y = position.y + resolved.y;
@@ -12909,8 +13120,8 @@ fn tile_collision_in_steps_of_16(
 			let dy = vec_x.y - vector3.y - vector4.y;
 			return num2 + num3 - (dx * dx + dy * dy).sqrt();
 		}
-		let vector5 =
-			tile_collision(world, half_bricks, position2, vector4, width, height, true).velocity;
+		let vector5 = tile_collision(world, half_bricks, position2, vector4, width, height, true, &[])
+			.velocity;
 		if vector5.x != vector4.x || vector5.y != vector4.y {
 			return num2 + (vector5.x * vector5.x + vector5.y * vector5.y).sqrt();
 		}
@@ -16653,5 +16864,111 @@ mod tests {
 
 		assert_eq!(npc.ai[0], -300.0);
 		assert!((npc.velocity.x - 0.96).abs() < 1e-6);
+	}
+
+	/// An open world whose centre rectangle is solid sand, for the
+	/// `aiStyle == 103` swim tests. Air elsewhere.
+	fn sand_world() -> World {
+		let mut world = World::new(grid(200, 200, |_, _| false));
+		world.world_surface = 337.0;
+		world.net_mode = 2;
+		world.player_width = 20;
+		world.player_height = 42;
+		for x in 40..160 {
+			for y in 40..160 {
+				if let Some(tile) = world.tiles.get_mut(x, y) {
+					tile.active = true;
+					tile.tile_type = 53;
+				}
+			}
+		}
+		world
+	}
+
+	#[test]
+	fn sand_shark_defaults() {
+		let npc = Npc::sand_shark(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::SAND_SHARK);
+		assert_eq!(npc.ai_style, 103);
+		assert_eq!((npc.width, npc.height), (100, 24));
+		assert_eq!((npc.life, npc.life_max), (360, 360));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(npc.no_gravity, "gravity is applied by the AI, not the tail");
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
+	fn sand_shark_swims_through_sand_tiles() {
+		let mut world = sand_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::sand_shark(Vec2::new(1600.0, 1600.0));
+		npc.update(&mut world);
+
+		// The centre tile is sand, so the AI accelerates toward the distant
+		// player while the collision pass ignores every sand tile crossed.
+		assert_eq!(npc.ai[1], 1.0);
+		assert_eq!(npc.ai[2], 1.0);
+		assert!((npc.velocity.x - -0.15).abs() < 1e-6);
+		assert!((npc.velocity.y - -0.15).abs() < 1e-6);
+		assert!((npc.position.x - 1599.85).abs() < 1e-4);
+		assert!((npc.position.y - 1599.85).abs() < 1e-4);
+	}
+
+	#[test]
+	fn sand_shark_bobs_instead_of_steering_when_the_player_is_close() {
+		let mut world = sand_world();
+		// Player rect centre (1610, 1621) is 41 pixels from the shark centre:
+		// inside the 150-pixel aggro range.
+		world.player_position = Vec2::new(1600.0, 1600.0);
+		let mut npc = Npc::sand_shark(Vec2::new(1600.0, 1600.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[1], 1.0, "the tile two above the burrow line is sand");
+		assert_eq!(npc.ai[0], -1.0);
+		assert!((npc.velocity.x - -0.1).abs() < 1e-6);
+		assert!((npc.velocity.y - -0.01).abs() < 1e-6);
+	}
+
+	#[test]
+	fn sand_shark_lunges_out_of_sand_at_the_player() {
+		let mut world = sand_world();
+		// An air column left of the burrow makes the probe tile non-sand, so
+		// the swim-ahead probe fails and the shark commits to the lunge. The
+		// column stops short of the shark's own centre tile (65, 63), which
+		// keeps `flag122` true.
+		for x in 54..63 {
+			for y in 0..160 {
+				if let Some(tile) = world.tiles.get_mut(x, y) {
+					tile.active = false;
+				}
+			}
+		}
+		world.player_position = Vec2::new(700.0, 1150.0);
+		let mut npc = Npc::sand_shark(Vec2::new(1000.0, 1000.0));
+		npc.ai[2] = 30.0;
+		npc.velocity = Vec2::new(-4.0, 0.0);
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], -30.0);
+		// 12 * DirectionTo of the player rect centre raised by 80 pixels.
+		let dx: f32 = 710.0 - 1050.0;
+		let dy: f32 = 1091.0 - 1012.0;
+		let length = (dx * dx + dy * dy).sqrt();
+		assert!((npc.velocity.x - (dx / length * 12.0)).abs() < 1e-4);
+		assert!((npc.velocity.y - (dy / length * 12.0)).abs() < 1e-4);
+	}
+
+	#[test]
+	fn sand_shark_bounces_off_walls_while_bobbing() {
+		let mut world = sand_world();
+		world.player_position = Vec2::new(1600.0, 1600.0);
+		let mut npc = Npc::sand_shark(Vec2::new(1600.0, 1600.0));
+		npc.collide_x = true;
+		npc.direction = 1;
+		npc.velocity = Vec2::new(2.0, 0.05);
+		npc.update(&mut world);
+
+		assert_eq!(npc.direction, -1);
+		assert!((npc.velocity.x - -2.1).abs() < 1e-5, "{}", npc.velocity.x);
 	}
 }
