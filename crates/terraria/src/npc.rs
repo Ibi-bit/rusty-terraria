@@ -6,7 +6,8 @@
 //! `aiStyle 8`), Burning Sphere (`NPC type 25`, `aiStyle 9`), Cursed Skull
 //! (`NPC type 34`, `aiStyle 10`), Man Eater (`NPC type 43`, `aiStyle 13`),
 //! Cave Bat (`NPC type 49`, `aiStyle 14`), Vulture (`NPC type 61`, `aiStyle
-//! 17`) and Pixie (`NPC type 75`, `aiStyle 22`) AIs.
+//! 17`), Spike Ball (`NPC type 70`, `aiStyle 20`) and Pixie (`NPC type 75`,
+//! `aiStyle 22`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -492,6 +493,12 @@ impl Npc {
 		Self::from_stats(npc::VULTURE, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.SpikeBall` (`type 70`, `aiStyle 20`).
+	#[must_use]
+	pub fn spike_ball(position: Vec2) -> Self {
+		Self::from_stats(npc::SPIKE_BALL, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -594,6 +601,7 @@ impl Npc {
 			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
 			17 => self.ai_017_vulture(world),
+			20 => self.ai_020_spike_ball(world),
 			22 => self.ai_022_pixie(world),
 			_ => {}
 		}
@@ -1958,6 +1966,74 @@ impl Npc {
 				self.velocity.y = 3.0;
 			}
 		}
+	}
+
+	/// The inline `aiStyle == 20` block of `NPC.AI`, the Spike Ball
+	/// (`NPCID.SpikeBall`, `type 70`).
+	///
+	/// `ai[1]`/`ai[2]` remember the spawn centre, `ai[3]` is the speed scale
+	/// drawn once, and `ai[0]` walks the vertical launch before the ball turns
+	/// into its horizontal sweep.
+	fn ai_020_spike_ball(&mut self, world: &mut World) {
+		if self.ai[0] == 0.0 {
+			if world.net_mode != 1 {
+				self.target_closest(world);
+				self.direction *= -1;
+				self.direction_y *= -1;
+				self.position.y += (self.height / 2 + 8) as f32;
+				self.ai[1] = self.position.x + (self.width / 2) as f32;
+				self.ai[2] = self.position.y + (self.height / 2) as f32;
+				if self.direction == 0 {
+					self.direction = 1;
+				}
+				if self.direction_y == 0 {
+					self.direction_y = 1;
+				}
+				self.ai[3] = 1.0 + world.rng.next_below(15) as f32 * 0.1;
+				self.velocity.y = (self.direction_y * 6) as f32 * self.ai[3];
+				self.ai[0] += 1.0;
+			} else {
+				self.ai[1] = self.position.x + (self.width / 2) as f32;
+				self.ai[2] = self.position.y + (self.height / 2) as f32;
+			}
+			return;
+		}
+
+		let num304 = 6.0 * self.ai[3];
+		let num305 = 0.2 * self.ai[3];
+		let num306 = num304 / num305 / 2.0;
+		if self.ai[0] >= 1.0 && self.ai[0] < (num306 as i32) as f32 {
+			self.velocity.y = self.direction_y as f32 * num304;
+			self.ai[0] += 1.0;
+			return;
+		}
+		if self.ai[0] >= (num306 as i32) as f32 {
+			self.velocity.y = 0.0;
+			self.direction_y *= -1;
+			self.velocity.x = num304 * self.direction as f32;
+			self.ai[0] = -1.0;
+			return;
+		}
+		if self.direction_y > 0 {
+			if self.velocity.y >= num304 {
+				self.direction_y *= -1;
+				self.velocity.y = num304;
+			}
+		} else if self.direction_y < 0 && self.velocity.y <= -num304 {
+			self.direction_y *= -1;
+			self.velocity.y = -num304;
+		}
+		if self.direction > 0 {
+			if self.velocity.x >= num304 {
+				self.direction *= -1;
+				self.velocity.x = num304;
+			}
+		} else if self.direction < 0 && self.velocity.x <= -num304 {
+			self.direction *= -1;
+			self.velocity.x = -num304;
+		}
+		self.velocity.x += num305 * self.direction as f32;
+		self.velocity.y += num305 * self.direction_y as f32;
 	}
 
 	/// The inline `aiStyle == 22` block of `NPC.AI`, restricted to Pixie
@@ -3505,6 +3581,31 @@ mod tests {
 		// corrupt-world reset aims straight down; the Y steering wins.
 		assert!(head.velocity.x.abs() < 1e-6, "{}", head.velocity.x);
 		assert!((head.velocity.y - -0.1).abs() < 1e-6, "{}", head.velocity.y);
+	}
+
+	#[test]
+	fn spike_ball_defaults() {
+		let npc = Npc::spike_ball(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::SPIKE_BALL);
+		assert_eq!(npc.ai_style, 20);
+		assert_eq!((npc.width, npc.height), (51, 51));
+		assert_eq!((npc.life, npc.life_max), (100, 100));
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn spike_ball_client_branch_only_records_the_anchor() {
+		let mut world = open_world();
+		world.net_mode = 1;
+		let mut npc = Npc::spike_ball(Vec2::new(100.0, 200.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.position, Vec2::new(100.0, 200.0));
+		assert_eq!(npc.velocity, Vec2::new(0.0, 0.0));
+		assert_eq!(npc.ai, [0.0, 125.0, 225.0, 0.0]);
+		assert_eq!(npc.direction, 0);
+		assert_eq!(npc.direction_y, 0);
 	}
 
 	#[test]
