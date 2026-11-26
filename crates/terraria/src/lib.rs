@@ -5,6 +5,7 @@
 
 pub mod data;
 pub mod ids;
+pub mod npc;
 pub mod player;
 pub mod projectile;
 pub mod utilities;
