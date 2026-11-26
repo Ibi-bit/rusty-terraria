@@ -212,8 +212,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/OracleHarness.cs	2026-11-26 16:07:26.401404215 +0000
-@@ -0,0 +1,471 @@
++++ sv/OracleHarness.cs	2026-11-26 16:09:14.849813312 +0000
+@@ -0,0 +1,462 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -229,8 +229,6 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +	public static class OracleHarness
 +	{
 +		public static int StopAfterPass;
-+		public static bool PrintPasses;
-+		public static bool PrintPassesOnly;
 +
 +		public static void Run(Main game)
 +		{
@@ -262,13 +260,6 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			Main.ActiveWorldFileData = data;
 +			Main.autoGenFileLocation = path;
 +
-+			if (Program.LaunchParameters.ContainsKey("-worldgen-list"))
-+			{
-+				PrintPasses = true;
-+				PrintPassesOnly = true;
-+				WorldGen.GenerateWorld();
-+				Environment.Exit(0);
-+			}
 +			if (Program.LaunchParameters.ContainsKey("-worldgen-stop"))
 +			{
 +				StopAfterPass = int.Parse(Arg("-worldgen-stop", "1"), CultureInfo.InvariantCulture);
@@ -1789,7 +1780,7 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.WorldBuilding/WorldGenerator.cs sv/Terraria.WorldBuilding/WorldGenerator.cs
 --- svp/Terraria.WorldBuilding/WorldGenerator.cs	2026-11-26 14:46:14.322895735 +0000
-+++ sv/Terraria.WorldBuilding/WorldGenerator.cs	2026-11-26 16:08:08.099956747 +0000
++++ sv/Terraria.WorldBuilding/WorldGenerator.cs	2026-11-26 16:09:14.849846061 +0000
 @@ -455,6 +455,11 @@
  						_controller.OnPassCompleted();
  					}
