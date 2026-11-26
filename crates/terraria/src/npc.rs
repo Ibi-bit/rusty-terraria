@@ -16,7 +16,8 @@
 //! `AI_003_Fighters`, `AI_005_EaterOfSouls`, `AI_006_Worms`, the inline
 //! `aiStyle == 4` boss, `aiStyle == 9` homing, the inline `aiStyle == 12`
 //! orphaned hand, `aiStyle == 13` anchored plant, the inline `aiStyle == 14`
-//! flyer and the inline `aiStyle == 22` flyer: gravity, steering,
+//! flyer, the inline `aiStyle == 18` dry fall and the inline `aiStyle == 22`
+//! flyer: gravity, steering,
 //! `Collision.TileCollision`, the slime jump thresholds and the small-hit path
 //! of `NPC.StrikeNPC`.
 //!
@@ -516,6 +517,16 @@ impl Npc {
 	#[must_use]
 	pub fn spike_ball(position: Vec2) -> Self {
 		Self::from_stats(npc::SPIKE_BALL, position)
+
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.BlueJellyfish` (`type 63`, `aiStyle 18`).
+	#[must_use]
+	pub fn blue_jellyfish(position: Vec2) -> Self {
+		let mut npc = Self::from_stats(npc::BLUE_JELLYFISH, position);
+		// `SetDefaults` sets `value = 100f`; no ported AI reads it.
+		npc.value = 100.0;
+		npc
 	}
 
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
@@ -630,6 +641,7 @@ impl Npc {
 			17 => self.ai_017_vulture(world),
 			19 => self.ai_019_antlion(world),
 			20 => self.ai_020_spike_ball(world),
+			18 => self.ai_018_jellyfish(world),
 			22 => self.ai_022_pixie(world),
 			_ => {}
 		}
@@ -2206,6 +2218,38 @@ impl Npc {
 		}
 		self.velocity.x += num305 * self.direction as f32;
 		self.velocity.y += num305 * self.direction_y as f32;
+
+	}
+
+	/// The inline `aiStyle == 18` block of `NPC.AI`, restricted to a dry
+	/// Blue Jellyfish (`type 63`).
+	///
+	/// `TargetClosest` runs while `direction` is still 0, then the dry fall
+	/// adds `0.2` to `velocity.Y` per tick (capped at `10`), damps a resting
+	/// horizontal velocity and pins `ai[0]` to `1`.
+	///
+	/// shortcut: the submerged `wet` movement, the `ai[1]` shield cycle and
+	/// expert-mode timing, the slope reflections, the type-64/103/221/242
+	/// variants and the light/dust draws are not ported. The recorded Blue
+	/// Jellyfish is dry for every tick.
+	fn ai_018_jellyfish(&mut self, world: &World) {
+		if self.direction == 0 {
+			self.target_closest(world);
+		}
+
+		// `flag26` is `wet && ai[1] == 1`; it is never set on the dry path, so
+		// the early `return` is unreachable here.
+		if self.velocity.y == 0.0 {
+			self.velocity.x *= 0.98;
+			if self.velocity.x > -0.01 && self.velocity.x < 0.01 {
+				self.velocity.x = 0.0;
+			}
+		}
+		self.velocity.y += 0.2;
+		if self.velocity.y > 10.0 {
+			self.velocity.y = 10.0;
+		}
+		self.ai[0] = 1.0;
 	}
 
 	/// The inline `aiStyle == 22` block of `NPC.AI`, restricted to Pixie
@@ -3576,6 +3620,18 @@ mod tests {
 	}
 
 	#[test]
+	fn blue_jellyfish_defaults() {
+		let npc = Npc::blue_jellyfish(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::BLUE_JELLYFISH);
+		assert_eq!(npc.ai_style, 18);
+		assert_eq!((npc.width, npc.height), (26, 26));
+		assert_eq!((npc.life, npc.life_max), (34, 34));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
 	fn antlion_on_solid_ground_anchors_and_lifts_away() {
 		let mut world = open_world();
 		for x in [6, 7] {
@@ -3681,6 +3737,39 @@ mod tests {
 			20,
 			42,
 		));
+
+	}
+
+	#[test]
+	fn blue_jellyfish_dry_fall_faces_the_player_and_sets_ai0() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::blue_jellyfish(Vec2::new(100.0, 100.0));
+		npc.target = 255;
+		npc.velocity = Vec2::new(1.0, 0.0);
+
+		npc.ai_018_jellyfish(&world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+		assert!((npc.velocity.x - 0.98).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - 0.2).abs() < 1e-6, "{}", npc.velocity.y);
+		assert_eq!(npc.ai[0], 1.0);
+	}
+
+	#[test]
+	fn blue_jellyfish_snaps_small_velocity_and_caps_the_fall() {
+		let world = open_world();
+		let mut npc = Npc::blue_jellyfish(Vec2::new(100.0, 100.0));
+		npc.direction = -1;
+
+		npc.velocity = Vec2::new(0.005, 0.0);
+		npc.ai_018_jellyfish(&world);
+		assert_eq!(npc.velocity.x, 0.0);
+
+		npc.velocity.y = 10.0;
+		npc.ai_018_jellyfish(&world);
+		assert_eq!(npc.velocity.y, 10.0);
 	}
 
 	#[test]
