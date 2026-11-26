@@ -15,6 +15,28 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +	}
 +}
 +
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/client-crashlog.txt sv/client-crashlog.txt
+--- svp/client-crashlog.txt	1970-01-01 01:00:00.000000000 +0100
++++ sv/client-crashlog.txt	2026-11-26 15:16:05.926942583 +0000
+@@ -0,0 +1,18 @@
++11/26/2026 3:15:53 PM
++System.DllNotFoundException: GNS_Wrapper assembly:<unknown assembly> type:<unknown type> member:(null)
++  at (wrapper managed-to-native) GNS_API.GNS_Startup()
++  at GNS_API.Startup () [0x00026] in <dd9a9eadee0c43e092dd226673a8c827>:0 
++  at Terraria.Netplay.InitializeServer () [0x000db] in <dd9a9eadee0c43e092dd226673a8c827>:0 
++  at Terraria.Netplay.StartServer () [0x00001] in <dd9a9eadee0c43e092dd226673a8c827>:0 
++  at Terraria.OracleHarness.Run (Terraria.Main game) [0x0020c] in <dd9a9eadee0c43e092dd226673a8c827>:0 
++  at Terraria.Program.RunGame () [0x000c5] in <dd9a9eadee0c43e092dd226673a8c827>:0 
++
++11/26/2026 3:16:05 PM
++System.DllNotFoundException: GNS_Wrapper assembly:<unknown assembly> type:<unknown type> member:(null)
++  at (wrapper managed-to-native) GNS_API.GNS_Startup()
++  at GNS_API.Startup () [0x00026] in <dd9a9eadee0c43e092dd226673a8c827>:0 
++  at Terraria.Netplay.InitializeServer () [0x000db] in <dd9a9eadee0c43e092dd226673a8c827>:0 
++  at Terraria.Netplay.StartServer () [0x00001] in <dd9a9eadee0c43e092dd226673a8c827>:0 
++  at Terraria.OracleHarness.Run (Terraria.Main game) [0x0020c] in <dd9a9eadee0c43e092dd226673a8c827>:0 
++  at Terraria.Program.RunGame () [0x000c5] in <dd9a9eadee0c43e092dd226673a8c827>:0 
++
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/DumpWriter.cs sv/DumpWriter.cs
 --- svp/DumpWriter.cs	1970-01-01 01:00:00.000000000 +0100
 +++ sv/DumpWriter.cs	2026-11-26 14:58:49.471535461 +0000
@@ -190,8 +212,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/OracleHarness.cs	2026-11-26 15:11:11.385446627 +0000
-@@ -0,0 +1,288 @@
++++ sv/OracleHarness.cs	2026-11-26 15:15:26.933486577 +0000
+@@ -0,0 +1,308 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -263,6 +285,11 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +				RunProjectile(game, dumpDir, ticks);
 +				Environment.Exit(0);
 +			}
++			if (Program.LaunchParameters.ContainsKey("-projground"))
++			{
++				RunProjectileGround(game, dumpDir, ticks);
++				Environment.Exit(0);
++			}
 +			if (Program.LaunchParameters.ContainsKey("-npc"))
 +			{
 +				RunNpc(game, dumpDir, ticks);
@@ -308,6 +335,21 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +		{
 +			SetupPlayer();
 +			int index = Projectile.NewProjectile(null, Main.spawnTileX * 16, (Main.spawnTileY - 10) * 16, 4f, -2f, 1, 20, 0f, 255);
++			Console.WriteLine("oracle: projectile=" + index + " type=" + Main.projectile[index].type);
++			Dump(0, dumpDir, 1);
++			for (int tick = 1; tick <= ticks; tick++)
++			{
++				game.OracleTick();
++				Dump((ulong)tick, dumpDir, 1);
++			}
++			Projectile projectile = Main.projectile[index];
++			Console.WriteLine("oracle: projectile end x=" + projectile.position.X + " y=" + projectile.position.Y + " active=" + projectile.active);
++		}
++
++		private static void RunProjectileGround(Main game, string dumpDir, int ticks)
++		{
++			SetupPlayer();
++			int index = Projectile.NewProjectile(null, Main.spawnTileX * 16, (Main.spawnTileY - 3) * 16, 2f, 0f, 1, 20, 0f, 255);
 +			Console.WriteLine("oracle: projectile=" + index + " type=" + Main.projectile[index].type);
 +			Dump(0, dumpDir, 1);
 +			for (int tick = 1; tick <= ticks; tick++)
