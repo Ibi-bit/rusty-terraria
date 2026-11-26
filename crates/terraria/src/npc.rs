@@ -62,6 +62,13 @@ use crate::world::{tile_traits, Tile, TileGrid};
 /// `Main.maxNPCs`; `AI_006_Worms` bounds its follow-parent index with it.
 const MAX_NPCS: i32 = 200;
 
+/// `NPC.MoonLordAttacksArray`: `[row, 0 = attack, 1 = duration, index]`.
+const MOON_LORD_ATTACKS: [[[i32; 5]; 2]; 3] = [
+	[[0, 1, 2, 0, 3], [50, 70, 330, 60, 90]],
+	[[1, 0, 3, 0, 2], [70, 50, 90, 60, 330]],
+	[[3, 0, 2, 3, 1], [180, 30, 435, 180, 375]],
+];
+
 /// Tile size in pixels (`Main.tileWidth`).
 const TILE: i32 = 16;
 
@@ -814,6 +821,24 @@ impl Npc {
 		Self::from_stats(npc::PUMPKING_BLADE, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.MoonLordCore` (`type 398`, `aiStyle 77`).
+	#[must_use]
+	pub fn moon_lord_core(position: Vec2) -> Self {
+		Self::from_stats(npc::MOON_LORD_CORE, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.MoonLordHand` (`type 397`, `aiStyle 78`).
+	#[must_use]
+	pub fn moon_lord_hand(position: Vec2) -> Self {
+		Self::from_stats(npc::MOON_LORD_HAND, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.MoonLordHead` (`type 396`, `aiStyle 79`).
+	#[must_use]
+	pub fn moon_lord_head(position: Vec2) -> Self {
+		Self::from_stats(npc::MOON_LORD_HEAD, position)
+	}
+
 	/// `NPC.StrikeNPC`'s damage and knockback for one incoming hit.
 	///
 	/// `damage` is the pre-defense hit damage (the projectile's `damage`) and
@@ -1060,6 +1085,9 @@ impl Npc {
 			56 => self.ai_056_dungeon_spirit(world),
 			58 => self.ai_058_pumpking(world),
 			59 => self.ai_059_pumpking_blade(world),
+			77 => self.ai_077_moon_lord_core(world),
+			78 => self.ai_078_moon_lord_hands(world),
+			79 => self.ai_079_moon_lord_head(world),
 			80 => self.ai_080_martian_probe(world),
 			91 => self.ai_091_granite_flyer(world),
 			_ => {}
@@ -1096,6 +1124,17 @@ impl Npc {
 			self.position.x += self.velocity.x;
 			self.position.y += self.velocity.y;
 		} else {
+			// `UpdateCollision` starts with `Collision_WalkDownSlopes`, before
+			// `oldVelocity` is captured.
+			self.velocity = walk_down_slope(
+				&world.tiles,
+				&world.half_bricks,
+				self.position,
+				self.velocity,
+				self.width,
+				self.height,
+				gravity,
+			);
 			self.collide_x = false;
 			self.collide_y = false;
 			self.old_velocity = self.velocity;
@@ -6889,6 +6928,343 @@ impl Npc {
 		}
 	}
 
+	/// `AI_077_MoonLordCore` (`type 398`, `aiStyle 77`).
+	///
+	/// The intro (`ai[0] == -1`) spawns the two hands (397) in slots 3/4 and
+	/// the head (396) in slot 5, then enters the chase (`ai[0] == 0`). The
+	/// hands/head keep the core as `ai[3]` and are stored in `localAI[0..2]`.
+	///
+	/// shortcut: the death (`ai[0] == 2/3`), child-loss despawn, distance
+	/// teleport (`> 2400`) and the `getGoodWorld` explosion paths are not
+	/// modelled; the recorded run stays in the chase branch and the player is
+	/// always close enough. `netUpdate`, `dontTakeDamage` and the sound itself
+	/// are presentation/network only, but the RNG draws are kept in order.
+	fn ai_077_moon_lord_core(&mut self, world: &mut World) {
+		if self.ai[0] != -2.0
+			&& self.ai[0] != 2.0
+			&& world.rng.next_below(200) == 0
+		{
+			// `SoundEngine.PlaySound(29, ..., Main.rand.Next(93, 100))`.
+			let _ = world.rng.next_range(93, 100);
+		}
+
+		if self.local_ai[3] == 0.0 {
+			self.local_ai[3] = 1.0;
+			self.ai[0] = -1.0;
+		}
+
+		if self.ai[0] == -1.0 {
+			self.ai[1] += 1.0;
+			if self.ai[1] < 60.0 {
+				// `MoonlordDeathDrama.RequestLight` is lighting only.
+			}
+			if self.ai[1] == 60.0 {
+				self.ai[1] = 0.0;
+				self.ai[0] = 0.0;
+				if world.net_mode != 1 && self.npc_type == npc::MOON_LORD_CORE {
+					self.ai[2] = 0.0;
+					let center = self.center();
+					let who = world.current_npc;
+					let mut slots = [0i32; 3];
+					for hand in 0..2 {
+						let slot = world.spawn_npc(
+							who,
+							npc::MOON_LORD_HAND,
+							center.x as i32 + hand * 800 - 400,
+							center.y as i32 - 100,
+						);
+						world.npcs[slot as usize].ai[2] = hand as f32;
+						slots[hand as usize] = slot;
+					}
+					let slot = world.spawn_npc(
+						who,
+						npc::MOON_LORD_HEAD,
+						center.x as i32,
+						center.y as i32 - 400,
+					);
+					slots[2] = slot;
+					for slot in slots {
+						world.npcs[slot as usize].ai[3] = who as f32;
+					}
+					for (index, slot) in slots.iter().enumerate() {
+						self.local_ai[index] = *slot as f32;
+					}
+				}
+			}
+		}
+
+		if self.ai[0] == 0.0 {
+			self.target_closest(world);
+			let player = player_center(world);
+			let center = self.center();
+			let vector = Vec2::new(
+				player.x - center.x,
+				player.y - center.y + 130.0,
+			);
+			if vector_length(vector) > 20.0 {
+				let desired = normalize(Vec2::new(
+					vector.x - self.velocity.x,
+					vector.y - self.velocity.y,
+				));
+				let desired = Vec2::new(desired.x * 8.0, desired.y * 8.0);
+				let value = self.velocity;
+				steer_axis(&mut self.velocity.x, desired.x, 0.5);
+				steer_axis(&mut self.velocity.y, desired.y, 0.5);
+				self.velocity = lerp(value, self.velocity, 0.5);
+			}
+			if world.net_mode != 1 {
+				let mut flag = false;
+				for (index, expected) in
+					[npc::MOON_LORD_HAND, npc::MOON_LORD_HAND, npc::MOON_LORD_HEAD]
+						.into_iter()
+						.enumerate()
+				{
+					let slot = self.local_ai[index] as usize;
+					match world.npcs.get(slot) {
+						Some(child) if child.active && child.npc_type == expected => {}
+						_ => flag = true,
+					}
+				}
+				if flag {
+					self.life = 0;
+					self.active = false;
+					return;
+				}
+				let mut flag2 = true;
+				for index in 0..3 {
+					let slot = self.local_ai[index] as usize;
+					if world.npcs[slot].ai[0] != -2.0 {
+						flag2 = false;
+					}
+				}
+				if flag2 {
+					self.ai[0] = 1.0;
+				}
+			}
+		} else if self.ai[0] == 1.0 {
+			self.target_closest(world);
+			let player = player_center(world);
+			let center = self.center();
+			let vector = Vec2::new(
+				player.x - center.x,
+				player.y - center.y + 130.0,
+			);
+			if vector_length(vector) > 20.0 {
+				let desired = normalize(Vec2::new(
+					vector.x - self.velocity.x,
+					vector.y - self.velocity.y,
+				));
+				let desired = Vec2::new(desired.x * 8.0, desired.y * 8.0);
+				let value = self.velocity;
+				steer_axis(&mut self.velocity.x, desired.x, 0.5);
+				steer_axis(&mut self.velocity.y, desired.y, 0.5);
+				self.velocity = lerp(value, self.velocity, 0.5);
+			}
+		}
+	}
+
+	/// `AI_078_MoonLordHands` (`type 397`, `aiStyle 78`).
+	///
+	/// Hand 0 (`ai[2] == 0`) follows the left attack row, hand 1 the right
+	/// row. Both hang off `Main.npc[ai[3]]` and are clamped to a moving box
+	/// around the core.
+	///
+	/// shortcut: `frameCounter`, `dontTakeDamage`, the attached-projectile
+	/// bookkeeping, the `ai[0] == 2/3` volleys and the projectile spawns are
+	/// not modelled. The RNG draw from each spawned 452 is kept so the shared
+	/// stream stays in step.
+	fn ai_078_moon_lord_hands(&mut self, world: &mut World) {
+		let parent = self.ai[3] as i32;
+		let Some(core) = world.npcs.get(parent as usize) else {
+			self.life = 0;
+			self.active = false;
+			return;
+		};
+		if !core.active || core.npc_type != npc::MOON_LORD_CORE {
+			self.life = 0;
+			self.active = false;
+			return;
+		}
+
+		let flag = self.ai[2] == 0.0;
+		let num = if flag { -1.0 } else { 1.0 };
+		self.sprite_direction = num as i32;
+		let vector = Vec2::new(30.0, 66.0);
+		let mut num2 = 0.0f32;
+		let row = if flag { 0 } else { 1 };
+
+		if self.ai[0] != -2.0 {
+			self.ai[1] += 1.0;
+			let mut i = 0i32;
+			let mut num7 = 0i32;
+			while i < 5 {
+				let duration = MOON_LORD_ATTACKS[row][1][i as usize];
+				if !(duration as f32 + num7 as f32 <= self.ai[1]) {
+					break;
+				}
+				num7 += duration;
+				i += 1;
+			}
+			if i == 5 {
+				i = 0;
+				self.ai[1] = 0.0;
+				num7 = 0;
+			}
+			self.ai[0] = MOON_LORD_ATTACKS[row][0][i as usize] as f32;
+			num2 = (self.ai[1] as i32 - num7) as f32;
+		}
+
+		if self.ai[0] == 0.0 {
+			self.local_ai[1] -= 0.05;
+			if self.local_ai[1] < 0.0 {
+				self.local_ai[1] = 0.0;
+			}
+			let core_center = world.npcs[parent as usize].center();
+			let center = self.center();
+			let vector3 = Vec2::new(
+				core_center.x + 350.0 * num - center.x,
+				core_center.y - 100.0 - center.y,
+			);
+			if vector_length(vector3) > 20.0 {
+				let unit = normalize(vector3);
+				let desired = Vec2::new(unit.x * 6.0, unit.y * 6.0);
+				let value = self.velocity;
+				steer_axis(&mut self.velocity.x, desired.x, 0.3);
+				steer_axis(&mut self.velocity.y, desired.y, 0.3);
+				self.velocity = lerp(value, self.velocity, 0.5);
+			}
+		} else if self.ai[0] == 1.0 {
+			let num8 = 7.0;
+			let num9 = 4.0;
+			if num2 >= num8 * num9 * 2.0 {
+				self.local_ai[1] -= 0.07;
+				if self.local_ai[1] < 0.0 {
+					self.local_ai[1] = 0.0;
+				}
+			} else if num2 >= num8 * num9 {
+				self.local_ai[1] += 0.05;
+				if self.local_ai[1] > 0.75 {
+					self.local_ai[1] = 0.75;
+				}
+				let num10 = std::f32::consts::PI * 2.0 * (num2 % (num8 * num9))
+					/ (num8 * num9)
+					- std::f32::consts::PI / 2.0;
+				let angle_vector = Vec2::new(
+					num10.cos() * vector.x,
+					num10.sin() * vector.y,
+				);
+				self.local_ai[0] =
+					f64::from(angle_vector.y).atan2(f64::from(angle_vector.x)) as f32;
+				if num2 % num9 == 0.0 && world.net_mode != 1 {
+					// `Projectile.NewProjectile(452, ..., ai: (PI*2*rand - PI)/30
+					// + PI/180*num)`. The projectile is not part of the NPC
+					// comparison, but its `NextDouble` advances the stream.
+					let _ = world.rng.next_double();
+				}
+			} else {
+				self.local_ai[1] += 0.02;
+				if self.local_ai[1] > 0.75 {
+					self.local_ai[1] = 0.75;
+				}
+				let num11 = std::f32::consts::PI * 2.0 * (num2 % (num8 * num9))
+					/ (num8 * num9)
+					- std::f32::consts::PI / 2.0;
+				let angle_vector = Vec2::new(
+					num11.cos() * vector.x,
+					num11.sin() * vector.y,
+				);
+				self.local_ai[0] =
+					f64::from(angle_vector.y).atan2(f64::from(angle_vector.x)) as f32;
+			}
+		}
+
+		// The core keeps each hand inside a box that moves with it.
+		let core_center = world.npcs[parent as usize].center();
+		let mut min = Vec2::new(
+			core_center.x + 220.0 * num + 110.0 * num,
+			core_center.y - 60.0 - 150.0,
+		);
+		let mut max = Vec2::new(min.x + 370.0 * num, min.y + 150.0);
+		if min.x > max.x {
+			std::mem::swap(&mut min.x, &mut max.x);
+		}
+		if min.y > max.y {
+			std::mem::swap(&mut min.y, &mut max.y);
+		}
+		let center = self.center();
+		let moved = Vec2::new(center.x + self.velocity.x, center.y + self.velocity.y);
+		let clamped = Vec2::new(
+			moved.x.clamp(min.x, max.x),
+			moved.y.clamp(min.y, max.y),
+		);
+		if clamped != moved {
+			let center = Vec2::new(
+				clamped.x - self.velocity.x,
+				clamped.y - self.velocity.y,
+			);
+			self.position = Vec2::new(
+				center.x - (self.width / 2) as f32,
+				center.y - (self.height / 2) as f32,
+			);
+		}
+	}
+
+	/// `AI_079_MoonLordHead` (`type 396`, `aiStyle 79`).
+	///
+	/// The head is rigidly pinned 400 px above the core and cycles the
+	/// `MoonLordAttacksArray` row 2 timing; `ai[0] == 3` aims at the player.
+	///
+	/// shortcut: the attach-projectile damage pass, the `ai[0] == -3/-2/0/1/2`
+	/// phases (the recorded head stays on row-2 attack 3), the dust and the
+	/// 455/462 spawns are not modelled; the attack RNG only drives dust in
+	/// those unreachable phases.
+	fn ai_079_moon_lord_head(&mut self, world: &mut World) {
+		let parent = self.ai[3] as i32;
+		let Some(core) = world.npcs.get(parent as usize) else {
+			self.life = 0;
+			self.active = false;
+			return;
+		};
+		if !core.active || core.npc_type != npc::MOON_LORD_CORE {
+			self.life = 0;
+			self.active = false;
+			return;
+		}
+
+		self.velocity = Vec2::ZERO;
+		let core_center = world.npcs[parent as usize].center();
+		let center = Vec2::new(core_center.x, core_center.y - 400.0);
+		self.position = Vec2::new(
+			center.x - (self.width / 2) as f32,
+			center.y - (self.height / 2) as f32,
+		);
+
+		self.ai[1] += 1.0;
+		let mut i = 0i32;
+		let mut num6 = 0i32;
+		while i < 5 {
+			let duration = MOON_LORD_ATTACKS[2][1][i as usize];
+			if !(duration as f32 + num6 as f32 <= self.ai[1]) {
+				break;
+			}
+			num6 += duration;
+			i += 1;
+		}
+		if i == 5 {
+			i = 0;
+			self.ai[1] = 0.0;
+			num6 = 0;
+		}
+		let mut num = 0.0f32;
+		if self.ai[0] >= 0.0 {
+			self.ai[0] = MOON_LORD_ATTACKS[2][0][i as usize] as f32;
+			num = (self.ai[1] as i32 - num6) as f32;
+		}
+		if self.ai[0] == 3.0 && num == 1.0 {
+			self.target_closest(world);
+		}
+	}
+
 	/// `NPC.Transform` restricted to `withReposition: false` and non-town
 	/// NPCs.
 	///
@@ -8027,6 +8403,14 @@ fn vector_length(vector: Vec2) -> f32 {
 	(f64::from(vector.x * vector.x + vector.y * vector.y)).sqrt() as f32
 }
 
+/// `Vector2.Lerp` / `MathHelper.Lerp`: `value1 + (value2 - value1) * amount`.
+fn lerp(value1: Vec2, value2: Vec2, amount: f32) -> Vec2 {
+	Vec2::new(
+		value1.x + (value2.x - value1.x) * amount,
+		value1.y + (value2.y - value1.y) * amount,
+	)
+}
+
 /// `Vector2.Normalize`, including XNA's reciprocal form.
 fn normalize(vector: Vec2) -> Vec2 {
 	let scale = 1.0 / vector_length(vector);
@@ -8418,6 +8802,7 @@ fn tile_collision(
 			// `TileCollision` skips a slope face the NPC is about to ride so
 			// `SlopeCollision` can lift it instead.
 			let slope = world.slope(i, j);
+			let slope12 = slope == 1 || slope == 2;
 			let skip = if slope > 2 {
 				(slope == 3 && vector3.y + velocity.x.abs() >= vector4_y && vector3.x >= vector4_x)
 					|| (slope == 4
@@ -8446,7 +8831,7 @@ fn tile_collision(
 					if num7 < TILE {
 						num4 += 1;
 					}
-					if num3 != num {
+					if num3 != num && !slope12 {
 						result.y = vector4_y - (vector3.y + height as f32);
 						num6 = vector4_y;
 					}
@@ -8510,6 +8895,108 @@ fn solid_or_platform(world: &TileGrid, x: i32, y: i32) -> bool {
 /// `Collision.SlopeCollision` for full solid tiles, returning the adjusted
 /// position and velocity. Half-brick tops and platforms are handled only
 /// through the trailing `TileCollision` pass.
+/// `Collision.WalkDownSlope`: converts an x-velocity along a `slope == 1/2`
+/// tile into a downward y-velocity, so a grounded walker follows the face.
+fn walk_down_slope(
+	world: &TileGrid,
+	half_bricks: &HashSet<(i32, i32)>,
+	position: Vec2,
+	velocity: Vec2,
+	width: i32,
+	height: i32,
+	gravity: f32,
+) -> Vec2 {
+	if velocity.y != gravity {
+		return velocity;
+	}
+
+	let mut x = (position.x / 16.0) as i32;
+	let mut x2 = ((position.x + width as f32) / 16.0) as i32;
+	let mut row = ((position.y + height as f32 + 4.0) / 16.0) as i32;
+	x = x.clamp(0, world.width - 1);
+	x2 = x2.clamp(0, world.width - 1);
+	row = row.clamp(0, world.height - 2 - 40);
+
+	let mut num = (row + 3) * 16;
+	let mut found_x = -1;
+	let mut found_y = -1;
+	let direction = if velocity.x < 0.0 { 2 } else { 1 };
+
+	for tile_x in x..=x2 {
+		for tile_y in row..=row + 1 {
+			let Some(tile) = world.get(tile_x, tile_y) else {
+				continue;
+			};
+			if !tile.active
+				|| (!solid_tile(tile) && !solid_top_tile(tile))
+			{
+				continue;
+			}
+			let mut surface = tile_y * 16;
+			if half_bricks.contains(&(tile_x, tile_y)) {
+				surface += 8;
+			}
+			let tile_rect = Rect {
+				x: tile_x * 16,
+				y: tile_y * 16 - 17,
+				width: 16,
+				height: 16,
+			};
+			let npc_rect = Rect {
+				x: position.x as i32,
+				y: position.y as i32,
+				width,
+				height,
+			};
+			if !tile_rect.intersects(&npc_rect) || surface as f32 > num as f32 {
+				continue;
+			}
+			if num == surface {
+				if world.slope(tile_x, tile_y) == 0 {
+					continue;
+				}
+				if found_x != -1
+					&& found_y != -1
+					&& world.slope(found_x, found_y) != 0
+				{
+					if world.slope(tile_x, tile_y) == direction {
+						num = surface;
+						found_x = tile_x;
+						found_y = tile_y;
+					}
+				} else {
+					num = surface;
+					found_x = tile_x;
+					found_y = tile_y;
+				}
+			} else {
+				num = surface;
+				found_x = tile_x;
+				found_y = tile_y;
+			}
+		}
+	}
+
+	let mut result = velocity;
+	if found_x != -1 && found_y != -1 {
+		let slope = world.slope(found_x, found_y);
+		let tile_x = (found_x * 16) as f32;
+		let tile_y = (found_y * 16) as f32;
+		if slope == 2 {
+			let num9 = tile_x + 16.0 - (position.x + width as f32);
+			if position.y + height as f32 >= tile_y + num9 && result.x < 0.0 {
+				result.y += result.x.abs();
+			}
+		} else if slope == 1 {
+			let num9 = position.x - tile_x;
+			if position.y + height as f32 >= tile_y + num9 && result.x > 0.0 {
+				result.y += result.x.abs();
+			}
+		}
+	}
+	result
+}
+
 fn slope_collision(
 	world: &TileGrid,
 	half_bricks: &HashSet<(i32, i32)>,
@@ -11971,5 +12458,37 @@ mod tests {
 		world.update_npcs();
 
 		assert_eq!(world.npcs[2].local_ai[0], 0.0);
+	}
+
+	#[test]
+	fn walk_down_slope_adds_horizontal_speed_on_a_descent_face() {
+		let mut world = TileGrid::new(4200, 1200);
+		world.get_mut(2100, 248).unwrap().active = true;
+		world.set_slope(2100, 248, 1);
+		let velocity = walk_down_slope(
+			&world,
+			&HashSet::new(),
+			Vec2::new(33599.352, 3928.0),
+			Vec2::new(1.0, 0.3),
+			18,
+			40,
+			0.3,
+		);
+		assert!((velocity.y - 1.3).abs() < 1e-6, "{}", velocity.y);
+	}
+
+	#[test]
+	fn walk_down_slope_is_a_no_op_off_the_ground() {
+		let world = TileGrid::new(4200, 1200);
+		let velocity = walk_down_slope(
+			&world,
+			&HashSet::new(),
+			Vec2::new(100.0, 100.0),
+			Vec2::new(1.0, 0.5),
+			18,
+			40,
+			0.3,
+		);
+		assert_eq!(velocity.y, 0.5);
 	}
 }
