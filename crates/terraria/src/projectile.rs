@@ -383,6 +383,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for type 186 (`aiStyle 37`, the trap spike
+    /// ball). `SetDefaults` leaves `alpha` at 0 and `tileCollide` false, so
+    /// `HandleMovement` never resolves the motion.
+    #[must_use]
+    pub fn spike_ball(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(186).expect("projectile 186 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+        }
+    }
+
     pub fn falling_star(position: Vec2, velocity: Vec2) -> Self {
         let stats = data::projectile(12).expect("projectile 12 is in the oracle table");
         Self {
@@ -530,6 +558,11 @@ impl ProjectileBody {
 
         if self.ai_style == 25 {
             self.step_ai_025(world);
+            return;
+        }
+
+        if self.ai_style == 37 {
+            self.step_ai_037(world);
             return;
         }
 
@@ -768,6 +801,66 @@ impl ProjectileBody {
             return;
         }
 
+        self.finish_lifetime();
+    }
+
+    /// `aiStyle == 37` for type 186: a trap-launched spike ball that flies
+    /// away from its launch anchor, flips once past 300 px, and dies on the
+    /// return leg.
+    fn step_ai_037(&mut self, world: &TileGrid) {
+        // The first tick pins the anchor 1.5 ticks of travel behind launch.
+        if self.ai1 == 0.0 {
+            self.ai1 = 1.0;
+            let center = Vec2::new(
+                self.position.x + self.width as f32 / 2.0,
+                self.position.y + self.height as f32 / 2.0,
+            );
+            self.local_ai[0] = center.x - self.velocity.x * 1.5;
+            self.local_ai[1] = center.y - self.velocity.y * 1.5;
+        }
+        let anchor = Vec2::new(self.local_ai[0], self.local_ai[1]);
+        // The facing rotation toward the anchor is presentation only.
+
+        let center = Vec2::new(
+            self.position.x + self.width as f32 / 2.0,
+            self.position.y + self.height as f32 / 2.0,
+        );
+        // FNA `Vector2.Distance`: f32 squares and sum, then
+        // `(float)Math.Sqrt(double)`.
+        let dx = center.x - anchor.x;
+        let dy = center.y - anchor.y;
+        let distance = f64::from(dx * dx + dy * dy).sqrt() as f32;
+
+        if self.ai0 == 0.0 {
+            // The C# bounces and `return`s on a solid hit, then checks the
+            // 300 px range; both branches do the same negate-and-count.
+            if solid_collision(world, self.position, self.width, self.height) || distance > 300.0
+            {
+                self.velocity.x = -self.velocity.x;
+                self.velocity.y = -self.velocity.y;
+                self.ai0 += 1.0;
+            }
+        } else {
+            // FNA `Vector2.Length`.
+            let speed = f64::from(
+                self.velocity.x * self.velocity.x + self.velocity.y * self.velocity.y,
+            )
+            .sqrt() as f32;
+            if solid_collision(world, self.position, self.width, self.height) || distance < speed
+            {
+                // `Kill(); return;` skips only the lifetime tail; the post-AI
+                // move below still runs because `tileCollide` is false.
+                self.active = false;
+            }
+        }
+
+        // UpdatePosition: the water check is skipped (`ignoreWater`) and
+        // `HandleMovement` does nothing without `tileCollide`.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        if !self.active {
+            return;
+        }
         self.finish_lifetime();
     }
 
@@ -1199,6 +1292,38 @@ impl ProjectileBody {
             self.active = false;
         }
     }
+}
+
+/// `Collision.SolidCollision` for `AI_037`: any active solid, non-top tile
+/// overlapping the box. Tiles inactive through shimmer are not modelled.
+fn solid_collision(world: &TileGrid, position: Vec2, width: i32, height: i32) -> bool {
+    let start_x = ((position.x / 16f32) as i32 - 1).clamp(0, world.width - 1);
+    let end_x = (((position.x + width as f32) / 16f32) as i32 + 2).clamp(0, world.width - 1);
+    let start_y = ((position.y / 16f32) as i32 - 1).clamp(0, world.height - 40);
+    let end_y = (((position.y + height as f32) / 16f32) as i32 + 2).clamp(0, world.height - 40);
+
+    for x in start_x..end_x {
+        for y in start_y..end_y {
+            let Some(tile) = world.get(x, y) else {
+                continue;
+            };
+            if !tile.active || !tile_traits::is_solid(tile.tile_type) {
+                continue;
+            }
+            // shortcut: `halfBrick()` tops are not modelled (the Tile struct
+            // has no half-brick field); upgrade when half bricks are dumped.
+            let tile_x = (x * 16) as f32;
+            let tile_y = (y * 16) as f32;
+            if position.x + width as f32 > tile_x
+                && position.x < tile_x + 16f32
+                && position.y + height as f32 > tile_y
+                && position.y < tile_y + 16f32
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// `Main.tileSolid` plus top-only platforms (`frameY == 0`).
@@ -2379,6 +2504,75 @@ mod tests {
         body.step(&world);
         assert_eq!(body.time_left, 0);
         assert!(!body.active);
+    }
+
+    #[test]
+    fn spike_ball_uses_oracle_defaults() {
+        let body = ProjectileBody::spike_ball(Vec2::ZERO, Vec2::new(4.0, -2.0));
+        assert_eq!(body.width, 10);
+        assert_eq!(body.height, 14);
+        assert_eq!(body.ai_style, 37);
+        assert_eq!(body.time_left, 300);
+        assert_eq!(body.penetrate, -1);
+        assert!(!body.tile_collide);
+        assert_eq!(body.alpha, 0);
+        assert_eq!(body.extra_updates, 0);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn spike_ball_flips_past_300_pixels() {
+        // Empty world: the anchor sits at (15, 23) and the center is 4 px
+        // farther away each tick, crossing 300 px during step 75.
+        let world = grid(64, 64, &[]);
+        let mut body = ProjectileBody::spike_ball(Vec2::new(16.0, 16.0), Vec2::new(4.0, 0.0));
+        for _ in 0..74 {
+            body.step(&world);
+        }
+        assert_eq!(body.velocity, Vec2::new(4.0, 0.0));
+        assert_eq!(body.ai0, 0.0);
+        body.step(&world);
+        assert_eq!(body.velocity, Vec2::new(-4.0, 0.0));
+        assert_eq!(body.ai0, 1.0);
+        // The flip happens in AI, then UpdatePosition advances once more.
+        assert_eq!(body.position, Vec2::new(308.0, 16.0));
+        assert_eq!(body.time_left, 225);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn spike_ball_bounces_off_a_solid_tile() {
+        // Tile (5, 2) spans x [80, 96), y [32, 48); the ball's box reaches it
+        // during step 7.
+        let world = grid(64, 64, &[(5, 2)]);
+        let mut body = ProjectileBody::spike_ball(Vec2::new(48.0, 26.0), Vec2::new(4.0, 0.0));
+        for _ in 0..6 {
+            body.step(&world);
+        }
+        assert_eq!(body.velocity, Vec2::new(4.0, 0.0));
+        body.step(&world);
+        assert_eq!(body.velocity, Vec2::new(-4.0, 0.0));
+        assert_eq!(body.ai0, 1.0);
+        assert_eq!(body.position, Vec2::new(68.0, 26.0));
+        assert_eq!(body.time_left, 293);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn spike_ball_dies_on_the_return_leg() {
+        let world = grid(64, 64, &[]);
+        let mut body = ProjectileBody::spike_ball(Vec2::new(16.0, 16.0), Vec2::new(4.0, 0.0));
+        body.step(&world); // pins the anchor at (15, 23)
+        body.ai0 = 1.0;
+        // Park the anchor on the next-tick center so `distance < speed` holds.
+        body.local_ai[0] = 25.0;
+        body.local_ai[1] = 23.0;
+
+        body.step(&world);
+        assert!(!body.active);
+        // `Kill()` still advances the position, but skips the lifetime tail.
+        assert_eq!(body.position, Vec2::new(24.0, 16.0));
+        assert_eq!(body.time_left, 299);
     }
 
     #[test]
