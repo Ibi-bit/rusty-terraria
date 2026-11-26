@@ -1,5 +1,5 @@
-//! World generation state and the first four passes (`Terrain`, `Dunes`,
-//! `OceanSand`, `SandPatches`).
+//! World generation state and the first five passes (`Terrain`, `Dunes`,
+//! `OceanSand`, `SandPatches`, `Tunnels`).
 //!
 //! The oracle starts every pass with `Main.rand = new UnifiedRandom(seed)`, so
 //! each pass owns a fresh RNG stream. `Reset` runs before the pass list and
@@ -11,6 +11,7 @@ pub mod ocean_sand;
 pub mod reset;
 pub mod sand_patches;
 pub mod terrain;
+pub mod tunnels;
 
 use crate::world::TileGrid;
 
@@ -114,6 +115,20 @@ pub fn generate_terrain_dunes_ocean_sand_and_sand_patches(
 	let mut world = generate_terrain_dunes_and_ocean_sand(seed, width, height);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	sand_patches::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-4 (`Terrain`, `Dunes`, `OceanSand`, `SandPatches`, `Tunnels`),
+/// each on its own `Main.rand` stream.
+#[must_use]
+pub fn generate_terrain_dunes_ocean_sand_sand_patches_and_tunnels(
+	seed: i32,
+	width: i32,
+	height: i32,
+) -> World {
+	let mut world = generate_terrain_dunes_ocean_sand_and_sand_patches(seed, width, height);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	tunnels::apply_pass(&mut world, &mut rng);
 	world
 }
 
