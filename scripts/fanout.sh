@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Run one task list in isolated git worktrees, then merge the green ones.
+#
+# Task file: tab-separated, one task per line, comments start with #:
+#   name <TAB> agent <TAB> test command <TAB> prompt
+#
+# Env:
+#   MAX_JOBS         parallel workers (default 8)
+#   WORKER_TIMEOUT   seconds per worker (default 3600)
+#   PUSH=1           push main after merging
+set -euo pipefail
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+root=$(repo_root)
+cd "$root"
+source "$root/versions.lock"
+
+tasks=${1:?usage: fanout.sh <task-file>}
+[ -f "$tasks" ] || die "no such task file: $tasks"
+max_jobs=${MAX_JOBS:-8}
+timeout_s=${WORKER_TIMEOUT:-3600}
+
+command -v opencode >/dev/null || die "opencode not found"
+git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
+[ -z "$(git status --porcelain)" ] || die "working tree is dirty; commit first"
+
+mkdir -p logs worktrees
+green=()
+pids=()
+
+run_task() {
+	local name=$1 agent=$2 test=$3 prompt=$4
+	local wt="$root/worktrees/$name"
+	local log="$root/logs/$name.jsonl"
+	local branch="task/$name"
+
+	if git show-ref --quiet "refs/heads/$branch"; then
+		echo "skip $name: branch $branch exists" >&2
+		return 1
+	fi
+
+	git worktree add --quiet "$wt" -b "$branch" || return 1
+
+	(
+		cd "$wt"
+		timeout "$timeout_s" opencode run --agent "$agent" -m "$WORKER_MODEL" \
+			--auto --format json "$prompt" >"$log" 2>&1
+	)
+
+	local rc=$?
+	if [ "$rc" -ne 0 ]; then
+		echo "worker $name failed (exit $rc)" >&2
+		return 1
+	fi
+
+	if [ -n "$test" ] && [ "$test" != "true" ]; then
+		if ! (cd "$wt" && bash -lc "$test") >"$root/logs/$name.test.log" 2>&1; then
+			echo "tests failed for $name" >&2
+			return 1
+		fi
+	fi
+
+	if [ -n "$(git -C "$wt" status --porcelain)" ]; then
+		git -C "$wt" add -A
+		git -C "$wt" commit --quiet -m "task($name): $agent output"
+	fi
+
+	[ -n "$(git -C "$wt" log --oneline "main..$branch")" ] || {
+		echo "$name produced no commits" >&2
+		return 1
+	}
+}
+
+while IFS=$'\t' read -r name agent test prompt; do
+	[[ "$name" =~ ^#|^$ ]] && continue
+	[ -n "$prompt" ] || die "task $name has no prompt"
+	while [ "$(jobs -rp | wc -l)" -ge "$max_jobs" ]; do
+		wait -n || true
+	done
+	run_task "$name" "$agent" "$test" "$prompt" &
+	pids+=($!)
+done <"$tasks"
+
+for pid in "${pids[@]}"; do
+	wait "$pid" || true
+done
+
+# Merge serially; a conflict is a red task, not a broken main.
+for wt in "$root"/worktrees/*/; do
+	[ -d "$wt" ] || continue
+	name=$(basename "$wt")
+	branch="task/$name"
+	[ -n "$(git -C "$wt" log --oneline "main..$branch" 2>/dev/null)" ] || continue
+	if git merge --quiet --no-ff "$branch" -m "merge: $name"; then
+		green+=("$name")
+		git worktree remove --force "$wt"
+	else
+		git merge --abort
+		echo "CONFLICT merging $name; branch kept for triage" >&2
+	fi
+done
+
+echo "merged: ${green[*]:-none}"
+if [ "${PUSH:-0}" = "1" ] && [ ${#green[@]} -gt 0 ]; then
+	git push origin main
+fi

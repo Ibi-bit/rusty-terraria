@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Reject generated game material and oversized blobs before they enter history.
+set -euo pipefail
+
+bad=$(git diff --cached --name-only --diff-filter=ACM | grep -Ei \
+	'(^|/)(oracle|dumps|logs|worktrees)/|\.(cs|xnb|xwb|xsb|dll|exe|pdb|wav|mp3|ogg|png|jpg|jpeg|webp|ttf|otf)$' || true)
+
+if [ -n "$bad" ]; then
+	echo "refusing to commit generated or game files:" >&2
+	echo "$bad" >&2
+	echo "patches are allowed; raw source, assets, and dumps are not." >&2
+	exit 1
+fi
+
+max=1048576
+while IFS= read -r f; do
+	size=$(git cat-file -s ":$f")
+	if [ "$size" -gt "$max" ]; then
+		echo "refusing to commit $f: $size bytes (limit $max)" >&2
+		exit 1
+	fi
+done < <(git diff --cached --name-only --diff-filter=ACM)
+
+exit 0
