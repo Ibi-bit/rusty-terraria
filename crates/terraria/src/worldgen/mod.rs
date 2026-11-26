@@ -24,6 +24,7 @@ pub mod granite;
 pub mod grass;
 pub mod ice_biome;
 pub mod jungle;
+pub mod lakes;
 pub mod marble;
 pub mod mountain_caves;
 pub mod mud_caves_to_jungle_grass;
@@ -81,6 +82,13 @@ pub struct GenVars {
 	pub num_m_caves: i32,
 	pub m_cave_x: [i32; 30],
 	pub m_cave_y: [i32; 30],
+	/// `GenVars.numTunnels` and `GenVars.tunnelX` (50 entries), written by the
+	/// `Tunnels` pass and read by `Lakes`.
+	pub num_tunnels: i32,
+	pub tunnel_x: Vec<i32>,
+	/// `GenVars.numLakes` and `GenVars.LakeX` (50 entries), written by `Lakes`.
+	pub num_lakes: i32,
+	pub lake_x: Vec<i32>,
 	/// `GenVars.UndergroundDesertLocation` (already inflated by 10).
 	pub underground_desert_x: i32,
 	pub underground_desert_y: i32,
@@ -175,6 +183,8 @@ impl World {
 				desert_hive_left: width,
 				desert_hive_right: 0,
 				mushroom_biomes_position: vec![(0, 0); 50],
+				tunnel_x: vec![0; 50],
+				lake_x: vec![0; 50],
 				sky_lake: vec![false; 300],
 				floating_island_house_x: vec![0; 300],
 				floating_island_house_y: vec![0; 300],
@@ -656,6 +666,22 @@ pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dir
 	);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	corruption::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-30 (`Terrain` through `Lakes`), each on its own
+/// `Main.rand` stream.
+#[must_use]
+pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_jungle_mud_caves_to_jungle_grass_desert_glowing_mushroom_patches_marble_granite_floating_islands_dirt_to_mud_silt_and_ores_and_webs_and_underworld_and_corruption_and_lakes(
+	seed: i32,
+	width: i32,
+	height: i32,
+) -> World {
+	let mut world = generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_jungle_mud_caves_to_jungle_grass_desert_glowing_mushroom_patches_marble_granite_floating_islands_dirt_to_mud_silt_and_ores_and_webs_and_underworld_and_corruption(
+		seed, width, height,
+	);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	lakes::apply_pass(&mut world, &mut rng);
 	world
 }
 
