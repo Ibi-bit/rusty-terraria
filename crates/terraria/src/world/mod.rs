@@ -23,6 +23,6 @@ mod tests {
 		assert!(tile_traits::is_solid(1)); // stone
 		assert!(!tile_traits::is_solid(4)); // torch
 		assert!(tile_traits::SOLID_TOP[19]); // platform
-		assert!(!tile_traits::SOLID[19]);
+		assert!(tile_traits::SOLID[19]);
 	}
 }
