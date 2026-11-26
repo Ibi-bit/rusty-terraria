@@ -12,8 +12,9 @@
 //! Blue Jellyfish (`NPC type 63`, `aiStyle 18`), Cursed Hammer (`NPC type
 //! 83`, `aiStyle 23`), Bird (`NPC type 74`, `aiStyle 24`), the dry idle branch
 //! of the town-NPC AI shared by the Merchant (`NPC type 17`, `aiStyle 7`),
-//! Unicorn (`NPC type 86`, `aiStyle 26`) and King Slime (`NPC type 50`,
-//! `aiStyle 15`) and Giant Tortoise (`NPC type 153`, `aiStyle 39`) AIs.
+//! Unicorn (`NPC type 86`, `aiStyle 26`), Snowman Gangsta (`NPC type 143`,
+//! `aiStyle 38`), King Slime (`NPC type 50`, `aiStyle 15`) and Giant Tortoise
+//! (`NPC type 153`, `aiStyle 39`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -616,6 +617,12 @@ impl Npc {
 		Self::from_stats(npc::GIANT_TORTOISE, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.SnowmanGangsta` (`type 143`, `aiStyle 38`).
+	#[must_use]
+	pub fn snowman_gangsta(position: Vec2) -> Self {
+		Self::from_stats(npc::SNOWMAN_GANGSTA, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -740,6 +747,7 @@ impl Npc {
 			24 => self.ai_024_bird(world),
 			25 => self.ai_025_mimic(world),
 			26 => self.ai_026_unicorn(world),
+			38 => self.ai_038_snowman_gangsta(world),
 			_ => {}
 		}
 
@@ -3506,6 +3514,72 @@ impl Npc {
 		}
 		self.local_ai[1] = world.player_position.x + (world.player_width / 2) as f32;
 		self.local_ai[2] = world.player_position.y + world.player_height as f32;
+	}
+
+	/// The inline `aiStyle == 38` block of `NPC.AI`, restricted to Snowman
+	/// Gangsta (`type 143`).
+	///
+	/// A hopping walker: while grounded it counts `ai[0]` across the hop
+	/// cycle (`ai[0]` 1 and 2 set `velocity.Y = -6`, the third grounded tick
+	/// sets `velocity.Y = -8.2` and increments `ai[1]`), drifts toward the
+	/// target and flips around when a grounded tick leaves `position.X`
+	/// unchanged. `ai[2]` counts toward the 120-tick snowball throw.
+	///
+	/// shortcut: the `Mister Stabby` (`type 144`) rush and `Snow Balla`
+	/// (`type 145`) lunge branches, the snowball spawn itself
+	/// (`Projectile.NewProjectile`, the port spawns no projectiles), the
+	/// `confused` resets and `netUpdate` are not ported; the recording never
+	/// reaches any of them.
+	fn ai_038_snowman_gangsta(&mut self, world: &mut World) {
+		if self.npc_type != npc::SNOWMAN_GANGSTA {
+			return;
+		}
+
+		// Type 143 overrides the shared `num586`/`num587` defaults.
+		let num586 = 3.0f32;
+		let num587 = 0.7f32;
+
+		self.ai[2] += 1.0;
+		if self.ai[2] >= 120.0 {
+			// The throw would now spawn a snowball projectile; only the
+			// counter reset is modelled.
+			self.ai[2] = 0.0;
+		}
+
+		// The walk branch also serves types 144/145 outside their special
+		// modes; type 143 always takes it.
+		if self.velocity.y == 0.0 {
+			if self.local_ai[2] == self.position.x {
+				self.direction *= -1;
+				self.ai[3] = 60.0;
+			}
+			self.local_ai[2] = self.position.x;
+			if self.ai[3] == 0.0 {
+				self.target_closest(world);
+			}
+			self.ai[0] += 1.0;
+			if self.ai[0] > 2.0 {
+				self.ai[0] = 0.0;
+				self.ai[1] += 1.0;
+				self.velocity.y = -8.2;
+				self.velocity.x += self.direction as f32 * num587 * 1.1;
+			} else {
+				self.velocity.y = -6.0;
+				self.velocity.x += self.direction as f32 * num587 * 0.9;
+			}
+			// `spriteDirection` is presentation only.
+		}
+		self.velocity.x += self.direction as f32 * num587 * 0.01;
+
+		if self.ai[3] > 0.0 {
+			self.ai[3] -= 1.0;
+		}
+		if self.velocity.x > num586 && self.direction > 0 {
+			self.velocity.x = num586;
+		}
+		if self.velocity.x < -num586 && self.direction < 0 {
+			self.velocity.x = -num586;
+		}
 	}
 
 	/// The inline `aiStyle == 39` block of `NPC.AI`, restricted to Giant
@@ -6417,5 +6491,48 @@ mod tests {
 
 		assert_eq!(npc.direction, -1);
 		assert!((npc.velocity.x + 0.07).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn snowman_gangsta_defaults() {
+		let npc = Npc::snowman_gangsta(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::SNOWMAN_GANGSTA);
+		assert_eq!(npc.ai_style, 38);
+		assert_eq!((npc.width, npc.height), (26, 40));
+		assert_eq!((npc.life, npc.life_max), (200, 200));
+		assert_eq!(npc.ai, [0.0; 4]);
+	}
+
+	#[test]
+	fn snowman_gangsta_resets_the_throw_counter_at_120() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(100_000.0, 100_000.0);
+		let mut npc = Npc::snowman_gangsta(Vec2::new(100.0, 100.0));
+		npc.ai[2] = 119.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], 0.0, "ai[2] reaching 120 resets the counter");
+	}
+
+	#[test]
+	fn snowman_gangsta_flips_when_a_grounded_tick_does_not_move_it() {
+		let mut world = open_world();
+		let mut npc = Npc::snowman_gangsta(Vec2::new(100.0, 100.0));
+		npc.direction = -1;
+		npc.target = 0;
+		// `localAI[2]` holds the previous grounded tick's `position.X`; an
+		// unchanged value means the snowman is stuck against a wall.
+		npc.local_ai[2] = 100.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.direction, 1);
+		assert_eq!(npc.ai[3], 59.0, "the same tick's countdown spends one");
+		assert_eq!(npc.ai[0], 1.0, "the hop cycle still advances");
+		// `velocity.y = -6` plus the 0.25-floor gravity of the high
+		// `open_world` fixture.
+		assert!((npc.velocity.y + 5.925).abs() < 1e-6, "{}", npc.velocity.y);
+		// The stuck flip skips `TargetClosest` while `ai[3]` counts down, so
+		// the snowman keeps walking away from the far player.
+		assert_eq!(npc.velocity.x, 0.7 * 0.9 + 0.7 * 0.01);
 	}
 }
