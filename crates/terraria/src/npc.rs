@@ -26,7 +26,8 @@
 //! 31`), Skeletron Prime (`NPC type 127`, `aiStyle 32`) with its cannon, saw,
 //! vice and laser limbs (`NPC types 128-131`, `aiStyle 35/33/34/36`), The
 //! Destroyer head/body/tail (`NPC types 134/135/136`, `aiStyle 37`) and Duke
-//! Fishron (`NPC type 370`, `aiStyle 69`) AIs.
+//! Fishron (`NPC type 370`, `aiStyle 69`) AIs. Also the Golem body, head and
+//! two fists (`NPC types 245/246/247/248`, `aiStyle 45/46/47`).
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -113,11 +114,17 @@ pub struct World {
 	/// `Main.player[target].ZoneJungle`; the Queen Bee adds a flee weight
 	/// outside it.
 	pub player_zone_jungle: bool,
+	/// `Main.player[target].ZoneLihzhardTemple`; Golem timers double outside
+	/// the temple or jungle.
+	pub player_zone_lizard_temple: bool,
 	/// Slot currently being updated, i.e. `whoAmI` inside `AI_006_Worms`.
 	current_npc: i32,
 	/// `NPC.crimsonBoss`: the slot of the live Brain of Cthulhu. `-1` until a
 	/// Brain spawns/sets it; `AI_055` uses it to home on the Brain.
 	pub crimson_boss: i32,
+	/// `NPC.golemBoss`: the slot of the live Golem body. `-1` until `AI_045`
+	/// sets it; the head and fists read it every tick.
+	pub golem_boss: i32,
 	/// `Tile.halfBrick()` coordinates. The TRTL fixture does not carry the
 	/// tile header bit, so callers supply the half blocks their world uses.
 	pub half_bricks: HashSet<(i32, i32)>,
@@ -151,8 +158,10 @@ impl World {
 			player_zone_corrupt: false,
 			player_zone_crimson: false,
 			player_zone_jungle: false,
+			player_zone_lizard_temple: false,
 			current_npc: 0,
 			crimson_boss: -1,
+			golem_boss: -1,
 			half_bricks: HashSet::new(),
 			spawned_projectiles: Vec::new(),
 		}
@@ -239,6 +248,8 @@ pub struct Npc {
 	old_position: Vec2,
 	/// `NPC.scale`; the default 1.0 is the only value the recorded NPCs use.
 	scale: f32,
+	/// `NPC.alpha`; the Golem body, head and fists fade in from 255.
+	alpha: f32,
 	collide_x: bool,
 	collide_y: bool,
 	/// `NPC.noGravity`, set by the AI and read by the shared update tail.
@@ -325,6 +336,7 @@ impl Npc {
 			home_tile_y: -1,
 			npc_hit_immune: 0,
 			friendly_regen: 0,
+			alpha: 0.0,
 		}
 	}
 
@@ -361,6 +373,7 @@ impl Npc {
 			home_tile_y: -1,
 			npc_hit_immune: 0,
 			friendly_regen: 0,
+			alpha: 0.0,
 		}
 	}
 
@@ -397,6 +410,7 @@ impl Npc {
 			home_tile_y: -1,
 			npc_hit_immune: 0,
 			friendly_regen: 0,
+			alpha: 0.0,
 		}
 	}
 
@@ -462,6 +476,7 @@ impl Npc {
 			home_tile_y: -1,
 			npc_hit_immune: 0,
 			friendly_regen: 0,
+			alpha: 0.0,
 		}
 	}
 
@@ -498,6 +513,13 @@ impl Npc {
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
 	fn from_stats(npc_type: i16, position: Vec2) -> Self {
 		let stats = crate::data::npc(npc_type as u16).expect("ported NPC stats exist");
+		// `SetDefaults` gives the Golem pieces `alpha = 255`; every other
+		// ported type keeps the default 0.
+		let alpha = if (npc::GOLEM..=npc::GOLEM_HEAD_FREE).contains(&npc_type) {
+			255.0
+		} else {
+			0.0
+		};
 		Self {
 			npc_type,
 			ai_style: stats.ai_style as i16,
@@ -529,6 +551,7 @@ impl Npc {
 			home_tile_y: -1,
 			npc_hit_immune: 0,
 			friendly_regen: 0,
+			alpha,
 		}
 	}
 
@@ -581,6 +604,7 @@ impl Npc {
 			home_tile_y: -1,
 			npc_hit_immune: 0,
 			friendly_regen: 0,
+			alpha: 0.0,
 		}
 	}
 
@@ -617,6 +641,7 @@ impl Npc {
 			home_tile_y: -1,
 			npc_hit_immune: 0,
 			friendly_regen: 0,
+			alpha: 0.0,
 		}
 	}
 
@@ -676,6 +701,7 @@ impl Npc {
 			home_tile_y: -1,
 			npc_hit_immune: 0,
 			friendly_regen: 0,
+			alpha: 0.0,
 		}
 	}
 
@@ -1019,6 +1045,7 @@ impl Npc {
 			home_tile_y: -1,
 			npc_hit_immune: 0,
 			friendly_regen: 0,
+			alpha: 0.0,
 		}
 	}
 
@@ -1083,6 +1110,30 @@ impl Npc {
 		Self::from_stats(npc::PRIME_LASER, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Golem` (`type 245`, `aiStyle 45`).
+	#[must_use]
+	pub fn golem(position: Vec2) -> Self {
+		Self::from_stats(npc::GOLEM, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.GolemHead` (`type 246`, `aiStyle 46`).
+	#[must_use]
+	pub fn golem_head(position: Vec2) -> Self {
+		Self::from_stats(npc::GOLEM_HEAD, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.GolemFistLeft` (`type 247`, `aiStyle 47`).
+	#[must_use]
+	pub fn golem_fist_left(position: Vec2) -> Self {
+		Self::from_stats(npc::GOLEM_FIST_LEFT, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.GolemFistRight` (`type 248`, `aiStyle 47`).
+	#[must_use]
+	pub fn golem_fist_right(position: Vec2) -> Self {
+		Self::from_stats(npc::GOLEM_FIST_RIGHT, position)
+	}
+
 	/// One `NPC.UpdateNPC` tick for the ported dry slice.
 	pub fn update(&mut self, world: &mut World) {
 		if !self.active {
@@ -1143,6 +1194,9 @@ impl Npc {
 			37 => self.ai_037_destroyer(world),
 			38 => self.ai_038_snowman_gangsta(world),
 			44 => self.ai_044_flying_fish(world),
+			45 => self.ai_045_golem(world),
+			46 => self.ai_046_golem_head(world),
+			47 => self.ai_047_golem_fist(world),
 			49 => self.ai_049_angry_nimbus(world),
 			56 => self.ai_056_dungeon_spirit(world),
 			58 => self.ai_058_pumpking(world),
@@ -7597,6 +7651,667 @@ impl Npc {
 		}
 	}
 
+	/// `AI_045_Golem` for `NPCID.Golem` (`type 245`).
+	///
+	/// The first tick spawns the head (`246`) and the two fists (`247`, `248`)
+	/// through [`World::spawn_npc`]. While the body is alive it stays planted
+	/// and counts `ai[1]` up; at 300 it leaps, and at the landing tick it
+	/// returns to the planted state. The timer doubles outside the temple or
+	/// jungle, or above the surface, and shortens as the body loses life.
+	///
+	/// shortcut: `netOffset`, dust, gore, sound and the good-world torch
+	/// clearing are not simulated; none affects the recorded NPC state.
+	fn ai_045_golem(&mut self, world: &mut World) {
+		world.golem_boss = world.current_npc;
+		// `GetMyBalance` is 1 with a single classic-mode player.
+		let mut num = 1.0f32;
+		if world.get_good_world {
+			num += 2.0;
+		}
+		let player_center_pos = player_center(world);
+		if (!world.player_zone_lizard_temple && !world.player_zone_jungle)
+			|| f64::from(player_center_pos.y) < world.world_surface * 16.0
+		{
+			num *= 2.0;
+		}
+
+		if self.local_ai[0] == 0.0 {
+			self.local_ai[0] = 1.0;
+			if world.net_mode != 1 {
+				let center = self.center();
+				// `NewNPC` places each piece by its `Bottom` point.
+				world.spawn_npc(
+					0,
+					npc::GOLEM_FIST_LEFT,
+					center.x as i32 - 84,
+					center.y as i32 - 9,
+				);
+				world.spawn_npc(
+					0,
+					npc::GOLEM_FIST_RIGHT,
+					center.x as i32 + 78,
+					center.y as i32 - 9,
+				);
+				world.spawn_npc(
+					0,
+					npc::GOLEM_HEAD,
+					center.x as i32 - 3,
+					center.y as i32 - 57,
+				);
+			}
+		}
+
+		if self.target >= 0 && world.player_dead {
+			self.target_closest(world);
+			if world.player_dead {
+				self.no_tile_collide = true;
+			}
+		}
+
+		if self.alpha > 0.0 {
+			self.alpha -= 10.0;
+			if self.alpha < 0.0 {
+				self.alpha = 0.0;
+			}
+			self.ai[1] = 0.0;
+		}
+
+		let mut head_alive = false;
+		let mut left_fist_alive = false;
+		let mut right_fist_alive = false;
+		for other in &world.npcs {
+			if !other.active {
+				continue;
+			}
+			match other.npc_type {
+				npc::GOLEM_HEAD => head_alive = true,
+				npc::GOLEM_FIST_LEFT => left_fist_alive = true,
+				npc::GOLEM_FIST_RIGHT => right_fist_alive = true,
+				_ => {}
+			}
+		}
+		// `dontTakeDamage = head_alive`; no damage path is modelled here.
+
+		if self.no_tile_collide && !world.player_dead {
+			let player_top = world.player_position.y;
+			if self.velocity.y > 0.0 && self.position.y + self.height as f32 > player_top {
+				self.no_tile_collide = false;
+			} else if can_hit(
+				&world.tiles,
+				self.position,
+				self.width,
+				self.height,
+				player_center_pos,
+				1,
+				1,
+			) && !solid_collision(&world.tiles, self.position, self.width, self.height)
+			{
+				self.no_tile_collide = false;
+			}
+		}
+
+		if self.ai[0] == 0.0 {
+			if self.velocity.y == 0.0 {
+				self.velocity.x *= 0.8;
+				let mut num4 = 1.0f32;
+				if self.ai[1] > 0.0 {
+					if !left_fist_alive {
+						num4 += 2.0;
+					}
+					if !right_fist_alive {
+						num4 += 2.0;
+					}
+					if !head_alive {
+						num4 += 2.0;
+					}
+					if self.life < self.life_max {
+						num4 += 1.0;
+					}
+					if self.life < self.life_max / 2 {
+						num4 += 4.0;
+					}
+					if self.life < self.life_max / 3 {
+						num4 += 8.0;
+					}
+					num4 *= num;
+					if world.get_good_world {
+						num4 += 100.0;
+					}
+				}
+				self.ai[1] += num4;
+				if self.ai[1] >= 300.0 {
+					self.ai[1] = -20.0;
+				} else if self.ai[1] == -1.0 {
+					self.no_tile_collide = true;
+					self.target_closest(world);
+					self.velocity.x = 4.0 * self.direction as f32;
+					if self.life < self.life_max {
+						self.velocity.y = -12.1 * (num + 9.0) / 10.0;
+						if f64::from(self.velocity.y) < -19.1 {
+							self.velocity.y = -19.1;
+						}
+					} else {
+						self.velocity.y = -12.1;
+					}
+					self.ai[0] = 1.0;
+					self.ai[1] = 0.0;
+				}
+			}
+		} else if self.ai[0] == 1.0 {
+			if self.velocity.y == 0.0 {
+				self.ai[0] = 0.0;
+			} else {
+				self.target_closest(world);
+				if self.position.x < world.player_position.x
+					&& self.position.x + self.width as f32
+						> world.player_position.x + world.player_width as f32
+				{
+					self.velocity.x *= 0.9;
+					if self.position.y + (self.height as f32) < world.player_position.y {
+						self.velocity.y += 0.2 * (num + 1.0) / 2.0;
+					}
+				} else {
+					if self.direction < 0 {
+						self.velocity.x -= 0.2;
+					} else if self.direction > 0 {
+						self.velocity.x += 0.2;
+					}
+					let mut num7 = 3.0f32;
+					if self.life < self.life_max {
+						num7 += 1.0;
+					}
+					if self.life < self.life_max / 2 {
+						num7 += 1.0;
+					}
+					if self.life < self.life_max / 4 {
+						num7 += 1.0;
+					}
+					num7 *= (num + 1.0) / 2.0;
+					if self.velocity.x < -num7 {
+						self.velocity.x = -num7;
+					}
+					if self.velocity.x > num7 {
+						self.velocity.x = num7;
+					}
+				}
+			}
+		}
+
+		if self.target <= 0 || self.target == 255 || world.player_dead {
+			self.target_closest(world);
+		}
+		let num8 = 3000.0f32;
+		let center = self.center();
+		let player_center_pos = player_center(world);
+		if (center.x - player_center_pos.x).abs() + (center.y - player_center_pos.y).abs() > num8 {
+			self.target_closest(world);
+			if (center.x - player_center_pos.x).abs() + (center.y - player_center_pos.y).abs()
+				> num8
+			{
+				self.active = false;
+			}
+		}
+	}
+
+	/// The inline `aiStyle == 46` head of `AI_045_Golem`'s Golem
+	/// (`NPCID.GolemHead`, `type 246`).
+	///
+	/// The head ignores tiles and hangs `57 * scale` pixels above the body
+	/// centre, offset three pixels left. `ai[1]` counts toward 300 and fires a
+	/// Golem fireball (type 258) each time it wraps; below half life it switches
+	/// to the aimed volley state (`ai[0] == 1`).
+	///
+	/// shortcut: sound and the alpha fade are the only presentation effects;
+	/// dust is skipped.
+	fn ai_046_golem_head(&mut self, world: &mut World) {
+		let mut num720 = 1.0f32;
+		if world.get_good_world {
+			num720 += 3.0;
+		}
+		let player_center_pos = player_center(world);
+		if (!world.player_zone_lizard_temple && !world.player_zone_jungle)
+			|| f64::from(player_center_pos.y) < world.world_surface * 16.0
+		{
+			num720 *= 2.0;
+		}
+		self.no_tile_collide = true;
+		if world.golem_boss < 0 {
+			self.life -= 9999;
+			if self.life <= 0 {
+				self.life = 0;
+				self.active = false;
+			}
+			return;
+		}
+
+		let num721 = 100.0f32;
+		let center = self.center();
+		let Some(boss) = world.npcs.get(world.golem_boss as usize) else {
+			return;
+		};
+		let boss_center = boss.center();
+		let mut num722 = boss_center.x - center.x;
+		let mut num723 = boss_center.y - center.y;
+		num723 -= 57.0 * self.scale;
+		num722 -= 3.0 * self.scale;
+		let mut num724 = vector_length(Vec2::new(num722, num723));
+		if num724 < num721 {
+			self.rotation = 0.0;
+			self.velocity.x = num722;
+			self.velocity.y = num723;
+		} else {
+			num724 = num721 / num724;
+			self.velocity.x = num722 * num724;
+			self.velocity.y = num723 * num724;
+			self.rotation = self.velocity.x * 0.1;
+		}
+
+		if self.alpha > 0.0 {
+			self.alpha -= 10.0;
+			if self.alpha < 0.0 {
+				self.alpha = 0.0;
+			}
+			self.ai[1] = 30.0;
+		}
+
+		if self.ai[0] == 0.0 {
+			self.ai[1] += 1.0;
+			let num725 = 300.0f32;
+			if self.ai[1] < 20.0 || self.ai[1] > num725 - 20.0 {
+				self.ai[1] += 2.0 * (num720 - 1.0) / 3.0;
+				self.local_ai[0] = 1.0;
+			} else {
+				self.ai[1] += 1.0 * (num720 - 1.0) / 2.0;
+				self.local_ai[0] = 0.0;
+			}
+			if self.ai[1] >= num725 {
+				self.target_closest(world);
+				self.ai[1] = 0.0;
+				let center = self.center();
+				let vector83 = Vec2::new(center.x, center.y + 10.0 * self.scale);
+				let target = player_center(world);
+				let mut num727 = target.x - vector83.x;
+				let mut num728 = target.y - vector83.y;
+				let num729 = vector_length(Vec2::new(num727, num728));
+				let num729 = 8.0 / num729;
+				num727 *= num729;
+				num728 *= num729;
+				self.spawn_golem_projectile(world, vector83, num727, num728, 258, 18);
+			}
+		} else if self.ai[0] == 1.0 {
+			self.target_closest(world);
+			let center = self.center();
+			let mut vector84 = Vec2::new(center.x, center.y + 10.0 * self.scale);
+			let target_center = player_center(world);
+			if target_center.x < center.x - self.width as f32 {
+				self.local_ai[1] = -1.0;
+				vector84.x -= 40.0 * self.scale;
+			} else if target_center.x > center.x + self.width as f32 {
+				self.local_ai[1] = 1.0;
+				vector84.x += 40.0 * self.scale;
+			} else {
+				self.local_ai[1] = 0.0;
+			}
+			let num733 = (num720 + 3.0) / 4.0;
+			self.ai[1] += num733;
+			if f64::from(self.life) < f64::from(self.life_max) * 0.4 {
+				self.ai[1] += num733;
+			}
+			if f64::from(self.life) < f64::from(self.life_max) * 0.2 {
+				self.ai[1] += num733;
+			}
+			let num734 = 300.0f32;
+			if self.ai[1] < 20.0 || self.ai[1] > num734 - 20.0 {
+				self.local_ai[0] = 1.0;
+			} else {
+				self.local_ai[0] = 0.0;
+			}
+			if self.ai[1] >= num734 {
+				self.target_closest(world);
+				self.ai[1] = 0.0;
+				let target = player_center(world);
+				let mut num736 = target.x - vector84.x;
+				let mut num737 = target.y - vector84.y;
+				let num738 = vector_length(Vec2::new(num736, num737));
+				let num738 = 8.0 / num738;
+				num736 *= num738;
+				num737 *= num738;
+				self.spawn_golem_projectile(world, vector84, num736, num737, 258, 24);
+			}
+			self.ai[2] += num733;
+			if self.life < self.life_max / 3 {
+				self.ai[2] += num733;
+			}
+			if self.life < self.life_max / 4 {
+				self.ai[2] += num733;
+			}
+			if self.life < self.life_max / 5 {
+				self.ai[2] += num733;
+			}
+			if !can_hit(
+				&world.tiles,
+				center,
+				1,
+				1,
+				target_center,
+				1,
+				1,
+			) {
+				self.ai[2] += 4.0;
+			}
+			if self.ai[2] > 60.0 + world.rng.next_below(600) as f32 {
+				self.ai[2] = 0.0;
+				let damage = 28;
+				if self.local_ai[1] == 0.0 {
+					for which in 0..2 {
+						let mut vector84 = Vec2::new(
+							center.x,
+							center.y - 22.0 * self.scale,
+						);
+						if which == 0 {
+							vector84.x -= 18.0 * self.scale;
+						} else {
+							vector84.x += 18.0 * self.scale;
+						}
+						let mut num746 = target_center.x - vector84.x;
+						let mut num747 = target_center.y - vector84.y;
+						let num748 = vector_length(Vec2::new(num746, num747));
+						let num748 = 11.0 / num748;
+						num746 *= num748;
+						num747 *= num748;
+						vector84.x += num746 * 3.0;
+						vector84.y += num747 * 3.0;
+						self.spawn_golem_projectile(world, vector84, num746, num747, 259, damage);
+					}
+				} else {
+					let mut vector84 = Vec2::new(center.x, center.y - 22.0 * self.scale);
+					if self.local_ai[1] == -1.0 {
+						vector84.x -= 30.0 * self.scale;
+					} else if self.local_ai[1] == 1.0 {
+						vector84.x += 30.0 * self.scale;
+					}
+					let mut num751 = target_center.x - vector84.x;
+					let mut num752 = target_center.y - vector84.y;
+					let num753 = vector_length(Vec2::new(num751, num752));
+					let num753 = 12.0 / num753;
+					num751 *= num753;
+					num752 *= num753;
+					vector84.x += num751 * 3.0;
+					vector84.y += num752 * 3.0;
+					self.spawn_golem_projectile(world, vector84, num751, num752, 259, damage);
+				}
+			}
+		}
+
+		if self.life < self.life_max / 2 {
+			self.ai[0] = 1.0;
+		} else {
+			self.ai[0] = 0.0;
+		}
+	}
+
+	/// `AI_047_GolemFist` shared by `NPCID.GolemFistLeft` (`type 247`) and
+	/// `NPCID.GolemFistRight` (`type 248`).
+	///
+	/// In state 0 the fist is tethered to the body and snaps to its socket,
+	/// counting `ai[1]` toward 60; then it locks at the socket for 30 ticks and
+	/// launches at the player. Once launched it flies until it is 700 pixels
+	/// from the socket or hits a tile.
+	///
+	/// shortcut: dust and sound are not simulated; the launch dust's
+	/// `Main.rand.Next` draws are therefore also absent, with no effect on the
+	/// recorded state.
+	fn ai_047_golem_fist(&mut self, world: &mut World) {
+		let mut num = 1.0f32;
+		if world.get_good_world {
+			num += 3.0;
+		}
+		let player_center_pos = player_center(world);
+		if (!world.player_zone_lizard_temple && !world.player_zone_jungle)
+			|| f64::from(player_center_pos.y) < world.world_surface * 16.0
+		{
+			num *= 2.0;
+		}
+		if world.golem_boss < 0 {
+			self.life -= 9999;
+			if self.life <= 0 {
+				self.life = 0;
+				self.active = false;
+			}
+			return;
+		}
+		if self.alpha > 0.0 {
+			self.alpha -= 10.0;
+			if self.alpha < 0.0 {
+				self.alpha = 0.0;
+			}
+			self.ai[1] = 0.0;
+		}
+
+		let Some(boss) = world.npcs.get(world.golem_boss as usize) else {
+			return;
+		};
+		let boss_center = boss.center();
+		let boss_velocity = boss.velocity;
+		let boss_life = boss.life;
+		let boss_life_max = boss.life_max;
+		let center = self.center();
+		let mut vector = Vec2::new(
+			boss_center.x + boss_velocity.x,
+			boss_center.y + boss_velocity.y,
+		);
+		vector.y -= 9.0 * self.scale;
+		vector.x += if self.npc_type == npc::GOLEM_FIST_LEFT {
+			-84.0
+		} else {
+			78.0
+		} * self.scale;
+		let vector2 = Vec2::new(vector.x - center.x, vector.y - center.y);
+		let num2 = vector_length(vector2);
+
+		if self.ai[0] == 0.0 {
+			self.no_tile_collide = true;
+			let mut num3 = 14.0f32;
+			if self.life < self.life_max / 2 {
+				num3 += 3.0;
+			}
+			if self.life < self.life_max / 4 {
+				num3 += 3.0;
+			}
+			if boss_life < boss_life_max {
+				num3 += 8.0;
+			}
+			num3 *= (num + 3.0) / 4.0;
+			if num3 > 32.0 {
+				num3 = 32.0;
+			}
+			let x = vector2.x;
+			let y = vector2.y;
+			if num2 < 12.0 + num3 {
+				self.rotation = 0.0;
+				self.velocity.x = x;
+				self.velocity.y = y;
+				let num5 = num;
+				self.ai[1] += num5;
+				if self.life < self.life_max / 2 {
+					self.ai[1] += num5;
+				}
+				if self.life < self.life_max / 4 {
+					self.ai[1] += num5;
+				}
+				if boss_life < boss_life_max {
+					self.ai[1] += 10.0 * num5;
+				}
+				if self.ai[1] >= 60.0 {
+					self.target_closest(world);
+					let target_center = player_center(world);
+					let center = self.center();
+					if (self.npc_type == npc::GOLEM_FIST_LEFT
+						&& center.x + 100.0 > target_center.x)
+						|| (self.npc_type == npc::GOLEM_FIST_RIGHT
+							&& center.x - 100.0 < target_center.x)
+					{
+						self.ai[1] = 0.0;
+						self.ai[0] = 1.0;
+					} else {
+						self.ai[1] = 0.0;
+					}
+				}
+			} else {
+				let num4 = num3 / num2;
+				self.velocity.x = x * num4;
+				self.velocity.y = y * num4;
+				self.rotation = (-self.velocity.y).atan2(-self.velocity.x);
+				if self.npc_type == npc::GOLEM_FIST_LEFT {
+					self.rotation = self.velocity.y.atan2(self.velocity.x);
+				}
+			}
+		} else if self.ai[0] == 1.0 {
+			self.ai[1] += 1.0;
+			let center = vector;
+			self.position = Vec2::new(
+				center.x - (self.width / 2) as f32,
+				center.y - (self.height / 2) as f32,
+			);
+			self.rotation = 0.0;
+			self.velocity = Vec2::new(0.0, 0.0);
+			if self.ai[1] <= 15.0 {
+				// Two `Main.rand.NextVector2Circular` calls. The dust they
+				// feed is not simulated and `Dust.NewDust` is a no-op on a
+				// server, but the two draws each still advance the stream.
+				consume_next_vector2_circular(&mut world.rng);
+				consume_next_vector2_circular(&mut world.rng);
+			}
+			if self.ai[1] >= 30.0 {
+				self.no_tile_collide = true;
+				self.collide_x = false;
+				self.collide_y = false;
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+				let mut num6 = 12.0f32;
+				if self.life < self.life_max / 2 {
+					num6 += 4.0;
+				}
+				if self.life < self.life_max / 4 {
+					num6 += 4.0;
+				}
+				if boss_life < boss_life_max {
+					num6 += 10.0;
+				}
+				num6 *= (num + 3.0) / 4.0;
+				if num6 > 48.0 {
+					num6 = 48.0;
+				}
+				let center = self.center();
+				let target = player_center(world);
+				let num7 = target.x - center.x;
+				let num8 = target.y - center.y;
+				let num9 = vector_length(Vec2::new(num7, num8));
+				let num9 = num6 / num9;
+				self.velocity.x = num7 * num9;
+				self.velocity.y = num8 * num9;
+				self.rotation = self.velocity.y.atan2(self.velocity.x);
+				if self.npc_type == npc::GOLEM_FIST_LEFT {
+					self.rotation = (-self.velocity.y).atan2(-self.velocity.x);
+				}
+			}
+		} else if self.ai[0] == 2.0 {
+			self.ai[1] += 1.0;
+			// `Main.rand.Next(2)` gates the launch dust; when it fires, one
+			// `NextVector2Circular` draws two more values.
+			if world.rng.next_below(2) == 0 {
+				consume_next_vector2_circular(&mut world.rng);
+			}
+			if self.velocity.x.abs() > self.velocity.y.abs() {
+				let center = self.center();
+				if self.velocity.x > 0.0 && center.x > player_center_pos.x {
+					self.no_tile_collide = false;
+				}
+				if self.velocity.x < 0.0 && center.x < player_center_pos.x {
+					self.no_tile_collide = false;
+				}
+			} else {
+				let center = self.center();
+				if self.velocity.y > 0.0 && center.y > player_center_pos.y {
+					self.no_tile_collide = false;
+				}
+				if self.velocity.y < 0.0 && center.y < player_center_pos.y {
+					self.no_tile_collide = false;
+				}
+			}
+			if num2 > 700.0 || self.collide_x || self.collide_y {
+				self.no_tile_collide = true;
+				self.ai[0] = 0.0;
+			}
+		} else if self.ai[0] == 3.0 {
+			self.no_tile_collide = true;
+			let num10 = 0.4f32;
+			let center = self.center();
+			let target = player_center(world);
+			let mut num11 = target.x - center.x;
+			let mut num12 = target.y - center.y;
+			let num13 = vector_length(Vec2::new(num11, num12));
+			let num13 = 12.0 / num13;
+			num11 *= num13;
+			num12 *= num13;
+			if self.velocity.x < num11 {
+				self.velocity.x += num10;
+				if self.velocity.x < 0.0 && num11 > 0.0 {
+					self.velocity.x += num10 * 2.0;
+				}
+			} else if self.velocity.x > num11 {
+				self.velocity.x -= num10;
+				if self.velocity.x > 0.0 && num11 < 0.0 {
+					self.velocity.x -= num10 * 2.0;
+				}
+			}
+			if self.velocity.y < num12 {
+				self.velocity.y += num10;
+				if self.velocity.y < 0.0 && num12 > 0.0 {
+					self.velocity.y += num10 * 2.0;
+				}
+			} else if self.velocity.y > num12 {
+				self.velocity.y -= num10;
+				if self.velocity.y > 0.0 && num12 < 0.0 {
+					self.velocity.y -= num10 * 2.0;
+				}
+			}
+			self.rotation = self.velocity.y.atan2(self.velocity.x);
+			if self.npc_type == npc::GOLEM_FIST_LEFT {
+				self.rotation = (-self.velocity.y).atan2(-self.velocity.x);
+			}
+		}
+	}
+
+	/// `Projectile.NewProjectile` for a Golem fireball, positioned by its
+	/// top-left corner like the other ported NPC projectile spawns.
+	fn spawn_golem_projectile(
+		&self,
+		world: &mut World,
+		position: Vec2,
+		velocity_x: f32,
+		velocity_y: f32,
+		projectile_type: i16,
+		damage: i32,
+	) {
+		if world.net_mode == 1 {
+			return;
+		}
+		let stats = crate::data::projectile(projectile_type as u16)
+			.expect("Golem fireball stats exist");
+		world.spawned_projectiles.push(SpawnedProjectile {
+			position: Vec2::new(
+				position.x - stats.width as f32 * 0.5,
+				position.y - stats.height as f32 * 0.5,
+			),
+			velocity: Vec2::new(velocity_x, velocity_y),
+			projectile_type,
+			damage,
+			knock_back: 0.0,
+			ai: [0.0, 0.0],
+		});
+	}
+
 	/// The inline `aiStyle == 49` block of `NPC.AI` for the Angry Nimbus
 	/// (`NPCID.AngryNimbus`, `type 250`).
 	///
@@ -10001,6 +10716,13 @@ fn direction_to(from: Vec2, to: Vec2) -> Vec2 {
 	let dy = to.y - from.y;
 	let length = (dx * dx + dy * dy).sqrt();
 	Vec2::new(dx / length, dy / length)
+}
+
+/// `UnifiedRandom.NextVector2Circular` advances the stream by two
+/// `NextDouble` calls: one for `NextVector2Unit` and one for the radius.
+fn consume_next_vector2_circular(rng: &mut UnifiedRandom) {
+	let _ = rng.next_double();
+	let _ = rng.next_double();
 }
 
 /// `Utils.RandomVector2`.
@@ -14099,5 +14821,129 @@ mod tests {
 			0.3,
 		);
 		assert_eq!(velocity.y, 0.5);
+	}
+
+	#[test]
+	fn golem_spawns_head_and_both_fists_into_the_first_free_slots() {
+		let mut world = open_world();
+		world.npcs = (0..200).map(|_| Npc::inactive_slot()).collect();
+		world.npcs[0] = Npc::reserved_slot();
+		world.npcs[1] = Npc::reserved_slot();
+		let mut body = Npc::golem(Vec2::new(100.0, 100.0));
+		body.target = 0;
+		world.npcs[199] = body;
+		world.current_npc = 199;
+		world.update_npcs();
+
+		assert_eq!(world.npcs[2].npc_type, npc::GOLEM_FIST_LEFT);
+		assert_eq!(world.npcs[3].npc_type, npc::GOLEM_FIST_RIGHT);
+		assert_eq!(world.npcs[4].npc_type, npc::GOLEM_HEAD);
+		assert!(world.npcs[2].active && world.npcs[3].active && world.npcs[4].active);
+		assert_eq!(world.golem_boss, 199);
+	}
+
+	#[test]
+	fn golem_jumps_when_the_grounded_timer_reaches_minus_one() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(1000.0, 10.0);
+		let mut body = Npc::golem(Vec2::new(10.0, 10.0));
+		body.target = 0;
+		body.alpha = 0.0;
+		body.local_ai[0] = 1.0;
+		body.ai[1] = -2.0;
+		body.update(&mut world);
+
+		assert_eq!(body.ai[0], 1.0);
+		assert_eq!(body.ai[1], 0.0);
+		assert_eq!(body.velocity.x, 4.0);
+		// `-12.1` from the jump, then the next gravity step (scaled down by
+		// the shallow test world).
+		assert!(body.velocity.y < -12.0 && body.velocity.y > -12.1, "{}", body.velocity.y);
+	}
+
+	#[test]
+	fn golem_timer_wraps_to_minus_twenty_at_three_hundred() {
+		let mut world = open_world();
+		let mut body = Npc::golem(Vec2::new(10.0, 10.0));
+		body.target = 0;
+		body.alpha = 0.0;
+		body.local_ai[0] = 1.0;
+		body.ai[1] = 299.5;
+		body.update(&mut world);
+
+		assert_eq!(body.ai[1], -20.0);
+		assert_eq!(body.ai[0], 0.0);
+	}
+
+	#[test]
+	fn golem_despawns_when_the_player_is_far_away() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(100_000.0, 10.0);
+		let mut body = Npc::golem(Vec2::new(10.0, 10.0));
+		body.target = 0;
+		body.local_ai[0] = 1.0;
+		body.update(&mut world);
+
+		assert!(!body.active);
+	}
+
+	#[test]
+	fn golem_head_fires_a_fireball_when_the_timer_reaches_three_hundred() {
+		let mut world = open_world();
+		world.npcs = (0..200).map(|_| Npc::inactive_slot()).collect();
+		world.npcs[0] = Npc::golem(Vec2::new(100.0, 100.0));
+		world.golem_boss = 0;
+		let mut head = Npc::golem_head(Vec2::new(100.0, 100.0));
+		head.target = 0;
+		head.alpha = 0.0;
+		head.ai[1] = 299.0;
+		head.update(&mut world);
+
+		assert_eq!(head.ai[1], 0.0);
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		assert_eq!(world.spawned_projectiles[0].projectile_type, 258);
+	}
+
+	#[test]
+	fn golem_head_low_life_volley_fires_two_projectiles() {
+		let mut world = open_world();
+		world.npcs = (0..200).map(|_| Npc::inactive_slot()).collect();
+		world.npcs[0] = Npc::golem(Vec2::new(100.0, 100.0));
+		world.golem_boss = 0;
+		world.player_position = Vec2::new(100.0, 100.0);
+		let mut head = Npc::golem_head(Vec2::new(100.0, 100.0));
+		head.target = 0;
+		head.alpha = 0.0;
+		head.life = 1;
+		head.ai[0] = 1.0;
+		head.ai[2] = 1000.0;
+		head.update(&mut world);
+
+		assert_eq!(head.ai[0], 1.0);
+		assert_eq!(head.ai[2], 0.0);
+		let volley: Vec<_> = world
+			.spawned_projectiles
+			.iter()
+			.filter(|projectile| projectile.projectile_type == 259)
+			.collect();
+		assert_eq!(volley.len(), 2);
+	}
+
+	#[test]
+	fn golem_fist_state_three_steers_toward_the_player() {
+		let mut world = open_world();
+		world.npcs = (0..200).map(|_| Npc::inactive_slot()).collect();
+		world.npcs[0] = Npc::golem(Vec2::new(100.0, 100.0));
+		world.golem_boss = 0;
+		world.player_position = Vec2::new(500.0, 100.0);
+		let mut fist = Npc::golem_fist_left(Vec2::new(100.0, 100.0));
+		fist.target = 0;
+		fist.alpha = 0.0;
+		fist.ai[0] = 3.0;
+		fist.update(&mut world);
+
+		assert_eq!(fist.ai[0], 3.0);
+		assert!(fist.velocity.x > 0.0);
+		assert!((fist.velocity.x - 0.4).abs() < 1e-6);
 	}
 }
