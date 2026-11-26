@@ -1,4 +1,5 @@
-//! World generation state and the first two passes (`Terrain`, `Dunes`).
+//! World generation state and the first three passes (`Terrain`, `Dunes`,
+//! `OceanSand`).
 //!
 //! The oracle starts every pass with `Main.rand = new UnifiedRandom(seed)`, so
 //! each pass owns a fresh RNG stream. `Reset` runs before the pass list and
@@ -6,6 +7,7 @@
 //! prefix is ported here.
 
 pub mod dunes;
+pub mod ocean_sand;
 pub mod reset;
 pub mod terrain;
 
@@ -40,6 +42,10 @@ pub struct GenVars {
 pub struct World {
 	pub tiles: TileGrid,
 	pub gen: GenVars,
+	/// `Main.worldSurface`, set by `TerrainPass` (not `GenVars.worldSurface`).
+	pub main_world_surface: f64,
+	/// `Main.rockLayer`, set by `TerrainPass` (not `GenVars.rockLayer`).
+	pub main_rock_layer: f64,
 	pub seed: i32,
 }
 
@@ -59,6 +65,8 @@ impl World {
 				snow_origin_right: reset.snow_origin_right,
 				..GenVars::default()
 			},
+			main_world_surface: 0.0,
+			main_rock_layer: 0.0,
 			seed,
 		}
 	}
@@ -81,6 +89,16 @@ pub fn generate_terrain_and_dunes(seed: i32, width: i32, height: i32) -> World {
 	let mut world = generate_terrain(seed, width, height);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	dunes::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-2 (`Terrain`, `Dunes`, `OceanSand`), each on its own
+/// `Main.rand` stream.
+#[must_use]
+pub fn generate_terrain_dunes_and_ocean_sand(seed: i32, width: i32, height: i32) -> World {
+	let mut world = generate_terrain_and_dunes(seed, width, height);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	ocean_sand::apply_pass(&mut world, &mut rng);
 	world
 }
 

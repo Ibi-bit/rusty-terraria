@@ -139,6 +139,9 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 	let num13 = (rock_layer + f64::from(max_y)) as i32 / 2 + rng.next_range(-100, 20);
 	let lava_line = num13 + rng.next_range(50, 80);
 
+	world.main_world_surface = world_surface;
+	world.main_rock_layer = rock_layer;
+
 	let num14 = 20;
 	if num7 < num6 + f64::from(num14) {
 		let num15 = (num7 + num6) / 2.0;
