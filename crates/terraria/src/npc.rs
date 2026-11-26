@@ -24,7 +24,8 @@
 //! `aiStyle 103`), Angry Nimbus
 //! (`NPC type 250`, `aiStyle 49`), Granite Flyer (`NPC type 483`, `aiStyle
 //! 91`), Herpling (`NPC type 174`, `aiStyle 41`), Mourning Wood (`NPC type
-//! 325`, `aiStyle 57`), Pumpking (`NPC type 327`,
+//! 325`, `aiStyle 57`), Everscream (`NPC type 344`, `aiStyle 57`), Pumpking
+//! (`NPC type 327`,
 //! `aiStyle 58`), its blades (`NPC type 328`, `aiStyle 59`), Retinazer
 //! (`NPC type 125`, `aiStyle 30`), Spazmatism (`NPC type 126`, `aiStyle
 //! 31`), Skeletron Prime (`NPC type 127`, `aiStyle 32`) with its cannon, saw,
@@ -912,6 +913,12 @@ impl Npc {
 	#[must_use]
 	pub fn mourning_wood(position: Vec2) -> Self {
 		Self::from_stats(npc::MOURNING_WOOD, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.Everscream` (`type 344`, `aiStyle 57`).
+	#[must_use]
+	pub fn everscream(position: Vec2) -> Self {
+		Self::from_stats(npc::EVERSCREAM, position)
 	}
 
 	/// `NPC.SetDefaults` for `NPCID.Pumpking` (`type 327`, `aiStyle 58`).
@@ -11444,17 +11451,18 @@ impl Npc {
 		}
 	}
 
-	/// The inline `aiStyle == 57` Mourning Wood AI (`NPC type 325`).
+	/// The inline `aiStyle == 57` Pumpkin Moon / Frost Moon AI shared by
+	/// Mourning Wood (`type 325`) and Everscream (`type 344`).
 	///
-	/// The oracle replay stays in `Main.dayTime` for all 101 ticks, so only
+	/// Both oracle replays stay in `Main.dayTime` for all 101 ticks, so only
 	/// the daytime descent and ground probe branch is dump-verified. The
-	/// night attack states in `ai[0]` (targeting, the two volleys and the two
-	/// fans) are ported for completeness.
+	/// night attack states in `ai[0]` (targeting and the per-type volleys)
+	/// are ported for completeness.
 	///
-	/// shortcut: the `type == 344` Headless Horseman half of this shared
-	/// style (dust, its 5-tick volley and its 15-tick fan) is not ported; no
-	/// ported type uses it. `Lighting.AddLight`, `EncourageDespawn` and
-	/// `netUpdate` only touch presentation/network state.
+	/// shortcut: `Lighting.AddLight`, `EncourageDespawn`, `netUpdate` and the
+	/// dust puff only touch presentation/network state. On a server
+	/// `Dust.NewDust` consumes no RNG, but the `NextVector2Square` that builds
+	/// its position does, so that draw is preserved.
 	fn ai_057_mourning_wood(&mut self, world: &mut World) {
 		let mut num891 = 2.0f32;
 		self.no_gravity = true;
@@ -11485,82 +11493,178 @@ impl Npc {
 			}
 			if self.ai[1] >= 300.0 && world.net_mode != 1 {
 				self.ai[1] = 0.0;
-				self.ai[0] = if life < life_max * 0.25 {
+				self.ai[0] = if life < life_max * 0.25
+					&& self.npc_type != npc::EVERSCREAM
+				{
 					world.rng.next_range(3, 5) as f32
 				} else {
 					world.rng.next_range(1, 3) as f32
 				};
 			}
 		} else if self.ai[0] == 1.0 {
-			flag62 = true;
-			self.ai[1] += 1.0;
-			if self.ai[1] % 15.0 == 0.0 {
-				let spawn = Vec2::new(
-					self.position.x + (self.width as f32) * 0.5,
-					self.position.y + (self.height as f32) * 0.5 + 30.0,
-				);
-				let mut num898 =
-					world.player_position.x + (world.player_width as f32) * 0.5 - spawn.x;
-				let mut num899 = world.player_position.y - spawn.y;
-				let mut num900 =
-					(f64::from(num898 * num898 + num899 * num899)).sqrt() as f32;
-				num900 = 10.0 / num900;
-				num898 *= num900;
-				num899 *= num900;
-				num898 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.01;
-				num899 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.01;
-				spawn_npc_projectile(
-					world,
-					spawn,
-					Vec2::new(num898, num899),
-					325,
-					50,
-					[0.0, 0.0],
-				);
-			}
-			if self.ai[1] >= 120.0 {
-				self.ai[1] = 0.0;
-				self.ai[0] = 0.0;
+			if self.npc_type == npc::EVERSCREAM {
+				// The dust puff's `Next(5)` roll happens every tick; when it
+				// hits, `NextVector2Square` consumes two doubles before the
+				// server-side no-op `Dust.NewDust`.
+				if world.rng.next_below(5) == 0 {
+					let _ = random_vector2(&mut world.rng, 0.0, 1.0);
+				}
+				flag62 = true;
+				self.ai[1] += 1.0;
+				if self.ai[1] % 5.0 == 0.0 {
+					let spawn = Vec2::new(
+						self.position.x
+							+ 20.0
+							+ world.rng.next_below(self.width - 40) as f32,
+						self.position.y
+							+ 20.0
+							+ world.rng.next_below(self.height - 40) as f32,
+					);
+					let mut num893 = world.player_position.x
+						+ (world.player_width as f32) * 0.5
+						- spawn.x;
+					let mut num894 = world.player_position.y - spawn.y;
+					num893 += world.rng.next_range(-50, 51) as f32;
+					num894 += world.rng.next_range(-50, 51) as f32;
+					num894 -= num893.abs() * (world.rng.next_range(0, 21) as f32 * 0.01);
+					let mut num895 =
+						(f64::from(num893 * num893 + num894 * num894)).sqrt() as f32;
+					num895 = 12.5 / num895;
+					num893 *= num895;
+					num894 *= num895;
+					num893 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.02;
+					num894 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.02;
+					let ai0 = world.rng.next_range(0, 31) as f32;
+					spawn_npc_projectile(
+						world,
+						spawn,
+						Vec2::new(num893, num894),
+						345,
+						43,
+						[ai0, 0.0],
+					);
+				}
+				if self.ai[1] >= 180.0 {
+					self.ai[1] = 0.0;
+					self.ai[0] = 0.0;
+				}
+			} else {
+				flag62 = true;
+				self.ai[1] += 1.0;
+				if self.ai[1] % 15.0 == 0.0 {
+					let spawn = Vec2::new(
+						self.position.x + (self.width as f32) * 0.5,
+						self.position.y + (self.height as f32) * 0.5 + 30.0,
+					);
+					let mut num898 =
+						world.player_position.x + (world.player_width as f32) * 0.5 - spawn.x;
+					let mut num899 = world.player_position.y - spawn.y;
+					let mut num900 =
+						(f64::from(num898 * num898 + num899 * num899)).sqrt() as f32;
+					num900 = 10.0 / num900;
+					num898 *= num900;
+					num899 *= num900;
+					num898 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.01;
+					num899 *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.01;
+					spawn_npc_projectile(
+						world,
+						spawn,
+						Vec2::new(num898, num899),
+						325,
+						50,
+						[0.0, 0.0],
+					);
+				}
+				if self.ai[1] >= 120.0 {
+					self.ai[1] = 0.0;
+					self.ai[0] = 0.0;
+				}
 			}
 		} else if self.ai[0] == 2.0 {
-			flag62 = true;
-			self.ai[1] += 1.0;
-			if self.ai[1] > 60.0 && self.ai[1] < 240.0 && self.ai[1] % 8.0 == 0.0 {
-				let mut num908 = 10.0f32;
-				let spawn = Vec2::new(
-					self.position.x + (self.width as f32) * 0.5,
-					self.position.y + (self.height as f32) * 0.5 + 30.0,
-				);
-				let mut num909 =
-					world.player_position.x + (world.player_width as f32) * 0.5 - spawn.x;
-				let mut num910 = world.player_position.y - spawn.y;
-				num910 -= num909.abs() * 0.3;
-				num908 += num909.abs() * 0.004;
-				if num908 > 14.0 {
-					num908 = 14.0;
+			if self.npc_type == npc::EVERSCREAM {
+				flag62 = true;
+				self.ai[1] += 1.0;
+				if self.ai[1] > 60.0
+					&& self.ai[1] < 240.0
+					&& self.ai[1] % 15.0 == 0.0
+				{
+					let mut num903 = 4.5f32;
+					let spawn = Vec2::new(
+						self.position.x
+							+ 20.0
+							+ world.rng.next_below(self.width - 40) as f32,
+						self.position.y
+							+ 60.0
+							+ world.rng.next_below(self.height - 80) as f32,
+					);
+					let mut num904 =
+						world.player_position.x + (world.player_width as f32) * 0.5 - spawn.x;
+					let mut num905 = world.player_position.y - spawn.y;
+					num905 -= num904.abs() * 0.3;
+					num903 += num904.abs() * 0.004;
+					num904 += world.rng.next_range(-50, 51) as f32;
+					num905 -= world.rng.next_range(50, 201) as f32;
+					let mut num906 =
+						(f64::from(num904 * num904 + num905 * num905)).sqrt() as f32;
+					num906 = num903 / num906;
+					num904 *= num906;
+					num905 *= num906;
+					num904 *= 1.0 + world.rng.next_range(-30, 31) as f32 * 0.01;
+					num905 *= 1.0 + world.rng.next_range(-30, 31) as f32 * 0.01;
+					let ai1 = world.rng.next_range(0, 2) as f32;
+					spawn_npc_projectile(
+						world,
+						spawn,
+						Vec2::new(num904, num905),
+						346,
+						57,
+						[0.0, ai1],
+					);
 				}
-				num909 += world.rng.next_range(-50, 51) as f32;
-				num910 -= world.rng.next_range(50, 201) as f32;
-				let mut num911 =
-					(f64::from(num909 * num909 + num910 * num910)).sqrt() as f32;
-				num911 = num908 / num911;
-				num909 *= num911;
-				num910 *= num911;
-				num909 *= 1.0 + world.rng.next_range(-30, 31) as f32 * 0.01;
-				num910 *= 1.0 + world.rng.next_range(-30, 31) as f32 * 0.01;
-				let projectile_type = world.rng.next_range(326, 329) as i16;
-				spawn_npc_projectile(
-					world,
-					spawn,
-					Vec2::new(num909, num910),
-					projectile_type,
-					40,
-					[0.0, 0.0],
-				);
-			}
-			if self.ai[1] >= 300.0 {
-				self.ai[1] = 0.0;
-				self.ai[0] = 0.0;
+				if self.ai[1] >= 300.0 {
+					self.ai[1] = 0.0;
+					self.ai[0] = 0.0;
+				}
+			} else {
+				flag62 = true;
+				self.ai[1] += 1.0;
+				if self.ai[1] > 60.0 && self.ai[1] < 240.0 && self.ai[1] % 8.0 == 0.0 {
+					let mut num908 = 10.0f32;
+					let spawn = Vec2::new(
+						self.position.x + (self.width as f32) * 0.5,
+						self.position.y + (self.height as f32) * 0.5 + 30.0,
+					);
+					let mut num909 =
+						world.player_position.x + (world.player_width as f32) * 0.5 - spawn.x;
+					let mut num910 = world.player_position.y - spawn.y;
+					num910 -= num909.abs() * 0.3;
+					num908 += num909.abs() * 0.004;
+					if num908 > 14.0 {
+						num908 = 14.0;
+					}
+					num909 += world.rng.next_range(-50, 51) as f32;
+					num910 -= world.rng.next_range(50, 201) as f32;
+					let mut num911 =
+						(f64::from(num909 * num909 + num910 * num910)).sqrt() as f32;
+					num911 = num908 / num911;
+					num909 *= num911;
+					num910 *= num911;
+					num909 *= 1.0 + world.rng.next_range(-30, 31) as f32 * 0.01;
+					num910 *= 1.0 + world.rng.next_range(-30, 31) as f32 * 0.01;
+					let projectile_type = world.rng.next_range(326, 329) as i16;
+					spawn_npc_projectile(
+						world,
+						spawn,
+						Vec2::new(num909, num910),
+						projectile_type,
+						40,
+						[0.0, 0.0],
+					);
+				}
+				if self.ai[1] >= 300.0 {
+					self.ai[1] = 0.0;
+					self.ai[0] = 0.0;
+				}
 			}
 		} else if self.ai[0] == 3.0 {
 			num891 = 4.0;
@@ -18704,6 +18808,99 @@ mod tests {
 			let mut world = open_world();
 			world.day_time = false;
 			let mut npc = Npc::mourning_wood(Vec2::new(100.0, 100.0));
+			npc.target = 0;
+			npc.ai = [state, timer, 0.0, 0.0];
+			npc.update(&mut world);
+
+			assert_eq!(npc.ai[0], 0.0, "state {state}");
+			assert_eq!(npc.ai[1], 0.0, "state {state}");
+		}
+	}
+
+	#[test]
+	fn everscream_defaults() {
+		let npc = Npc::everscream(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::EVERSCREAM);
+		assert_eq!(npc.ai_style, 57);
+		assert_eq!((npc.width, npc.height), (172, 130));
+		assert_eq!((npc.life, npc.life_max), (13000, 13000));
+		assert!(!npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
+	fn everscream_day_falls_without_tile_collision() {
+		let mut world = open_world();
+		let mut npc = Npc::everscream(Vec2::new(100.0, 50.0));
+		npc.update(&mut world);
+
+		assert!(npc.no_gravity && npc.no_tile_collide);
+		assert_eq!(npc.velocity, Vec2::new(0.0, 0.025));
+		assert_eq!(npc.position, Vec2::new(100.0, 50.025));
+		assert_eq!(npc.ai, [0.0; 4]);
+	}
+
+	#[test]
+	fn everscream_low_life_never_arms_states_three_or_four() {
+		let mut world = open_world();
+		world.day_time = false;
+		for _ in 0..64 {
+			let mut npc = Npc::everscream(Vec2::new(100.0, 100.0));
+			npc.target = 0;
+			npc.life = 1000;
+			npc.ai[1] = 299.0;
+			npc.update(&mut world);
+
+			assert_eq!(npc.ai[1], 0.0);
+			assert!(
+				npc.ai[0] == 1.0 || npc.ai[0] == 2.0,
+				"Everscream chose state {}",
+				npc.ai[0]
+			);
+		}
+	}
+
+	#[test]
+	fn everscream_night_state_one_fires_type_345() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut npc = Npc::everscream(Vec2::new(100.0, 100.0));
+		npc.target = 0;
+		npc.ai = [1.0, 4.0, 0.0, 0.0];
+		npc.update(&mut world);
+
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		let projectile = world.spawned_projectiles[0];
+		assert_eq!(projectile.projectile_type, 345);
+		assert_eq!(projectile.damage, 43);
+		assert!((0.0..31.0).contains(&projectile.ai[0]));
+		assert_eq!(npc.ai[1], 5.0);
+	}
+
+	#[test]
+	fn everscream_night_state_two_fires_type_346() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut npc = Npc::everscream(Vec2::new(100.0, 100.0));
+		npc.target = 0;
+		npc.ai = [2.0, 74.0, 0.0, 0.0];
+		npc.update(&mut world);
+
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		let projectile = world.spawned_projectiles[0];
+		assert_eq!(projectile.projectile_type, 346);
+		assert_eq!(projectile.damage, 57);
+		assert_eq!(projectile.ai[0], 0.0);
+		assert!(projectile.ai[1] == 0.0 || projectile.ai[1] == 1.0);
+		assert_eq!(npc.ai[1], 75.0);
+	}
+
+	#[test]
+	fn everscream_night_attacks_reset_at_their_thresholds() {
+		for (state, timer) in [(1.0, 179.0), (2.0, 299.0)] {
+			let mut world = open_world();
+			world.day_time = false;
+			let mut npc = Npc::everscream(Vec2::new(100.0, 100.0));
 			npc.target = 0;
 			npc.ai = [state, timer, 0.0, 0.0];
 			npc.update(&mut world);
