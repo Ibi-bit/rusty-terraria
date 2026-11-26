@@ -65,6 +65,10 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 		}
 
 		num_tunnels += 1;
+		// `GenVars.tunnelX[GenVars.numTunnels] = array[5]; GenVars.numTunnels++;`
+		// happens before the `TileRunner` draws; `Lakes` only reads the value.
+		world.gen.tunnel_x[(num_tunnels - 1) as usize] = array[5];
+		world.gen.num_tunnels = num_tunnels;
 		for l in 0..10 {
 			let strength = rng.next_range(5, 8);
 			let steps = rng.next_range(6, 9);
