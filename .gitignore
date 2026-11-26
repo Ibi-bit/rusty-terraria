@@ -1,0 +1,21 @@
+# Generated from the user's own Steam copy. Never commit.
+/oracle/
+/dumps/
+/logs/
+/worktrees/
+Terraria.exe
+TerrariaServer.exe
+*.xnb
+*.xwb
+*.xsb
+*.dll
+*.pdb
+
+# Rust
+/target/
+**/target/
+
+# Local
+.env
+*.local
+.DS_Store

@@ -1,0 +1,39 @@
+# rusty-terraria
+
+Private, agent-driven port of Terraria **1.4.6.1** from C# to Rust, checked tick by tick against the original game.
+
+> **Private. Do not publish.** The Rust port is a derivative work of Terraria. No Terraria source, assets, or recorded dumps belong in this repository. Every user generates the oracle locally from their own Steam copy. See [PLAN.md](PLAN.md).
+
+## Status
+
+| Stage | State |
+|---|---|
+| 1. Acquire source | Done locally: decompiled with ILSpy 11.2 (`~/terraria-oracle/src/Terraria1461`) |
+| 2. Determinism harness | Not started |
+| 3. Dump format | Not started |
+| 4. Recordings | Not started |
+| 5. Rust port | Not started |
+
+The installed game is 1.4.6.1. tModLoader's setup is pinned to 1.4.4.9 and refuses it, so the oracle is produced by decompiling `Terraria.exe` directly with ILSpy. Details in [docs/ORACLE.md](docs/ORACLE.md).
+
+## Quickstart
+
+```bash
+./scripts/acquire-oracle.sh          # decompile your own install into ~/terraria-oracle
+./scripts/fanout.sh tasks/map-core.tsv  # run mapping workers in parallel worktrees
+```
+
+Requires `git`, `gh`, `cargo`, and OpenCode 2.4.2 or newer. The model is pinned in [versions.lock](versions.lock).
+
+## Layout
+
+```
+patches/            C# patches applied to the decompiled oracle (harness only)
+scripts/            acquisition, fan-out, guards
+tasks/              task lists consumed by scripts/fanout.sh
+.opencode/agents/   mapper, harness, recorder, porter, triage, reviewer (V2 config)
+docs/               oracle notes, harness plan, dump format
+crates/             Rust port and harness (created as porting starts)
+```
+
+`oracle/`, `dumps/`, `reports/`, `logs/`, and `worktrees/` are ignored and must never be committed.
