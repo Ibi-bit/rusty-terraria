@@ -98,7 +98,7 @@ an active buff. 1.4.6.1 uses `Player.maxBuffs = 44`, so `u32` would lose slots
 | 16 | 4 | `f32` | `velocity.x` |
 | 20 | 4 | `f32` | `velocity.y` |
 | 24 | 4 | `i32` | `life` |
-| 28 | 16 | `i32[4]` | `ai[0..3]` |
+| 28 | 16 | `f32[4]` | `ai[0..3]` |
 | 44 | 4 | `i32` | `target` |
 | 48 | 1 | `u8` | `active` |
 

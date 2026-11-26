@@ -20,7 +20,7 @@ if [ -f "$install/changelog.txt" ]; then
 		die "found Terraria $found, pinned $TERRARIA_VERSION. Update versions.lock in its own commit."
 fi
 
-out="$oracle/src/Terraria$TERRARIA_VERSION"
+out="$oracle/src/TerrariaServer$TERRARIA_VERSION"
 if [ -d "$out" ] && [ "$force" = 0 ]; then
 	echo "oracle already at $out (use --force to rebuild)"
 	exit 0
@@ -41,10 +41,10 @@ fi
 mkdir -p "$oracle"
 rm -rf "$out"
 
-echo "decompiling $install/Terraria.exe -> $out"
+echo "decompiling $install/TerrariaServer.exe -> $out"
 (
 	cd "$install"
-	"$ilspy" -p -o "$out" -r . -lv CSharp13_0 --no-dead-code Terraria.exe
+	"$ilspy" -p -o "$out" -r . -lv CSharp7_3 --no-dead-code TerrariaServer.exe
 ) 2>&1 | tee "$oracle/decompile.log"
 
 files=$(find "$out" -name '*.cs' | wc -l)

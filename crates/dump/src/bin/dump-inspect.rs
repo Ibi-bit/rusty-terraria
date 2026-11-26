@@ -1,0 +1,39 @@
+use std::env;
+use std::fs;
+use std::process::ExitCode;
+use terraria_dump::Dump;
+
+fn main() -> ExitCode {
+    let Some(path) = env::args().nth(1) else {
+        eprintln!("usage: dump-inspect <dump.bin>");
+        return ExitCode::from(2);
+    };
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            eprintln!("{path}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match Dump::decode(&bytes) {
+        Ok(dump) => {
+            println!(
+                "tick={} world_tick={} players={} npcs={} projectiles={} tiles={}x{} tile_hash={:016x} liquid_hash={:016x}",
+                dump.header.tick,
+                dump.header.world_tick,
+                dump.players.len(),
+                dump.npcs.len(),
+                dump.projectiles.len(),
+                dump.header.max_tiles_x,
+                dump.header.max_tiles_y,
+                dump.tile_hash,
+                dump.liquid_hash
+            );
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{path}: {error:?}");
+            ExitCode::FAILURE
+        }
+    }
+}

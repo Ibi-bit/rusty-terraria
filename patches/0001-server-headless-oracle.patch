@@ -1,0 +1,1340 @@
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/BuildShims.cs sv/BuildShims.cs
+--- svp/BuildShims.cs	1970-01-01 01:00:00.000000000 +0100
++++ sv/BuildShims.cs	2026-11-26 14:23:27.091823213 +0000
+@@ -0,0 +1,13 @@
++namespace System {
++	internal static class MathF {
++		public const float PI = 3.14159274f;
++		public const float E = 2.7182817f;
++		public static float Sqrt(float f) => (float)Math.Sqrt(f);
++		public static float Sin(float f) => (float)Math.Sin(f);
++		public static float Cos(float f) => (float)Math.Cos(f);
++		public static float Abs(float f) => Math.Abs(f);
++		public static float Pow(float x, float y) => (float)Math.Pow(x, y);
++		public static float Atan2(float y, float x) => (float)Math.Atan2(y, x);
++	}
++}
++
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/DumpWriter.cs sv/DumpWriter.cs
+--- svp/DumpWriter.cs	1970-01-01 01:00:00.000000000 +0100
++++ sv/DumpWriter.cs	2026-11-26 14:44:20.251341669 +0000
+@@ -0,0 +1,169 @@
++using System;
++using System.IO;
++using System.Text;
++
++namespace Terraria
++{
++	public static class DumpWriter
++	{
++		private const ulong OffsetBasis = 14695981039346656037UL;
++		private const ulong Prime = 1099511628211UL;
++
++		private static ulong Fnv(byte[] data, int start)
++		{
++			ulong hash = OffsetBasis;
++			for (int i = start; i < data.Length; i++)
++			{
++				hash ^= data[i];
++				hash *= Prime;
++			}
++			return hash;
++		}
++
++		private static ulong TileHash()
++		{
++			ulong hash = OffsetBasis;
++			for (int x = 0; x < Main.maxTilesX; x++)
++			{
++				for (int y = 0; y < Main.maxTilesY; y++)
++				{
++					Tile tile = Main.tile[x, y];
++					ulong packed = 0;
++					if (tile != null)
++					{
++						packed = (ulong)(uint)((tile.active() ? 1 : 0) | (tile.type << 1) | (tile.wall << 17) | (tile.liquid << 25));
++					}
++					hash ^= packed;
++					hash *= Prime;
++				}
++			}
++			return hash;
++		}
++
++		private static ulong LiquidHash()
++		{
++			ulong hash = OffsetBasis;
++			for (int x = 0; x < Main.maxTilesX; x++)
++			{
++				for (int y = 0; y < Main.maxTilesY; y++)
++				{
++					Tile tile = Main.tile[x, y];
++					byte liquid = (tile != null) ? tile.liquid : (byte)0;
++					hash ^= liquid;
++					hash *= Prime;
++				}
++			}
++			return hash;
++		}
++
++		public static void Write(string path, ulong tick, ulong worldTick, int playerCount, int npcCount, int projectileCount)
++		{
++			using (MemoryStream stream = new MemoryStream())
++			{
++				using (BinaryWriter writer = new BinaryWriter(stream))
++				{
++					writer.Write(new byte[4] { 84, 82, 68, 77 });
++					writer.Write((ushort)1);
++					writer.Write((uint)269);
++					writer.Write(tick);
++					writer.Write(worldTick);
++					writer.Write((ulong)Main.rand.OracleInext);
++					int[] seedArray = Main.rand.OracleSeedArray;
++					for (int i = 0; i < 56; i++)
++					{
++						writer.Write(seedArray[i]);
++					}
++					writer.Write((byte)(Main.dayTime ? 1 : 0));
++					writer.Write((byte)Main.netMode);
++					writer.Write((byte)(Main.ActiveWorldFileData != null ? Main.ActiveWorldFileData.GameMode : 0));
++					writer.Write(Main.maxTilesX);
++					writer.Write(Main.maxTilesY);
++
++					writer.Write((ushort)playerCount);
++					for (int i = 0; i < playerCount; i++)
++					{
++						Player player = Main.player[i];
++						writer.Write(i);
++						writer.Write(player.position.X);
++						writer.Write(player.position.Y);
++						writer.Write(player.velocity.X);
++						writer.Write(player.velocity.Y);
++						writer.Write(player.direction);
++						writer.Write(player.statLife);
++						writer.Write(player.statLifeMax2);
++						ulong buffs = 0;
++						for (int slot = 0; slot < Player.maxBuffs && slot < 64; slot++)
++						{
++							if (player.buffType[slot] > 0 && player.buffTime[slot] > 0)
++							{
++								buffs |= 1UL << slot;
++							}
++						}
++						writer.Write(buffs);
++						writer.Write((byte)(player.dead ? 1 : 0));
++					}
++
++					writer.Write((ushort)npcCount);
++					int written = 0;
++					for (int i = 0; i < Main.npc.Length && written < npcCount; i++)
++					{
++						NPC npc = Main.npc[i];
++						if (!npc.active)
++						{
++							continue;
++						}
++						writer.Write(i);
++						writer.Write((short)npc.type);
++						writer.Write((short)npc.aiStyle);
++						writer.Write(npc.position.X);
++						writer.Write(npc.position.Y);
++						writer.Write(npc.velocity.X);
++						writer.Write(npc.velocity.Y);
++						writer.Write(npc.life);
++						for (int a = 0; a < 4; a++)
++						{
++							writer.Write(npc.ai[a]);
++						}
++						writer.Write((int)npc.target);
++						writer.Write((byte)1);
++						written++;
++					}
++
++					writer.Write((ushort)projectileCount);
++					written = 0;
++					for (int i = 0; i < Main.projectile.Length && written < projectileCount; i++)
++					{
++						Projectile projectile = Main.projectile[i];
++						if (!projectile.active)
++						{
++							continue;
++						}
++						writer.Write(i);
++						writer.Write((short)projectile.type);
++						writer.Write((short)projectile.aiStyle);
++						writer.Write(projectile.position.X);
++						writer.Write(projectile.position.Y);
++						writer.Write(projectile.velocity.X);
++						writer.Write(projectile.velocity.Y);
++						writer.Write(projectile.damage);
++						writer.Write(projectile.timeLeft);
++						writer.Write((byte)1);
++						written++;
++					}
++
++					writer.Write(TileHash());
++					writer.Write(LiquidHash());
++				}
++
++				byte[] bytes = stream.ToArray();
++				ulong checksum = Fnv(bytes, 4);
++				using (FileStream file = new FileStream(path, FileMode.Create, FileAccess.Write))
++				{
++					file.Write(bytes, 0, bytes.Length);
++					byte[] footer = BitConverter.GetBytes(checksum);
++					file.Write(footer, 0, footer.Length);
++				}
++			}
++		}
++	}
++}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
+--- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
++++ sv/OracleHarness.cs	2026-11-26 14:44:10.421347891 +0000
+@@ -0,0 +1,84 @@
++using System;
++using System.IO;
++using System.Threading.Tasks;
++using Terraria.IO;
++using Terraria.Utilities;
++
++namespace Terraria
++{
++	public static class OracleHarness
++	{
++		public static void Run(Main game)
++		{
++			Main.dedServ = true;
++			Main.showSplash = false;
++			Main.rand = new UnifiedRandom(12345);
++			Main.autoGen = true;
++			Main.maxTilesX = 4200;
++			Main.maxTilesY = 1200;
++			Main.GameMode = 0;
++			game.OracleInitialize();
++			Main.worldName = "Oracle";
++			Main.AutogenSeedName = "oracle-1";
++			string path = "/tmp/oracle-test.wld";
++			Main.autoGenFileLocation = path;
++			WorldFileData data = WorldFile.CreateMetadata("Oracle", false, 0);
++			data.SetAsActive();
++			Main.ActiveWorldFileData = data;
++
++			Console.WriteLine("oracle: generating " + path);
++			Task task = WorldGen.serverLoadWorld();
++			task.Wait();
++			Console.WriteLine("oracle: loadFailed=" + WorldGen.loadFailed + " exists=" + File.Exists(path));
++			WorldFile.SaveWorld();
++			Console.WriteLine("oracle: saved=" + File.Exists(path));
++			Console.WriteLine("oracle: tiles=" + Main.tile.GetLength(0) + "x" + Main.tile.GetLength(1));
++
++			ulong hash = 1469598103934665603UL;
++			for (int x = 0; x < Main.maxTilesX; x++)
++			{
++				for (int y = 0; y < Main.maxTilesY; y++)
++				{
++					Tile tile = Main.tile[x, y];
++					if (tile == null)
++					{
++						continue;
++					}
++					hash ^= (ulong)(uint)((tile.active() ? 1 : 0) | (tile.type << 1) | (tile.wall << 17) | (tile.liquid << 25));
++					hash *= 1099511628211UL;
++				}
++			}
++			Console.WriteLine("oracle: tilehash=" + hash.ToString("x16"));
++			Main.gameMenu = false;
++			Netplay.StartServer();
++			string dumpDir = Environment.GetEnvironmentVariable("ORACLE_DUMP_DIR") ?? "/tmp/oracle-dumps";
++			Directory.CreateDirectory(dumpDir);
++			Dump(tick: 0, dumpDir);
++			for (int tick = 1; tick <= 100; tick++)
++			{
++				game.OracleTick();
++				Dump((ulong)tick, dumpDir);
++				if (tick % 10 == 0)
++				{
++					Console.WriteLine("oracle: tick=" + tick + " updates=" + Main.GameUpdateCount + " npcs=" + Main.npc.Length + " proj=" + Main.projectile.Length);
++				}
++			}
++			Environment.Exit(WorldGen.loadFailed ? 1 : 0);
++		}
++
++		private static void Dump(ulong tick, string dumpDir)
++		{
++			int npcs = 0;
++			for (int i = 0; i < Main.npc.Length; i++)
++			{
++				if (Main.npc[i].active) npcs++;
++			}
++			int projectiles = 0;
++			for (int i = 0; i < Main.projectile.Length; i++)
++			{
++				if (Main.projectile[i].active) projectiles++;
++			}
++			DumpWriter.Write(Path.Combine(dumpDir, "tick-" + tick.ToString("D6") + ".bin"), tick, (ulong)Main.GameUpdateCount, Math.Min(Main.player.Length, 256), Math.Min(npcs, 200), Math.Min(projectiles, 1000));
++		}
++	}
++}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/ServerAutoFinder.cs sv/ServerAutoFinder.cs
+--- svp/ServerAutoFinder.cs	2026-11-26 14:46:14.038890472 +0000
++++ sv/ServerAutoFinder.cs	2026-11-26 14:23:25.731949083 +0000
+@@ -251,7 +251,7 @@
+ 			int mediumFriendAvatar = SteamFriends.GetMediumFriendAvatar(friendId);
+ 			uint num = default;
+ 			uint num2 = default;
+-			if (SteamUtils.GetImageSize(mediumFriendAvatar, ref num, ref num2))
++			if (SteamUtils.GetImageSize(mediumFriendAvatar, out num, out num2))
+ 			{
+ 				byte[] array = new byte[num * num2 * 4];
+ 				if (SteamUtils.GetImageRGBA(mediumFriendAvatar, array, (int)(num * num2 * 4)))
+@@ -322,7 +322,7 @@
+ 			foreach (CSteamID val2 in users)
+ 			{
+ 				bool flag = false;
+-				if (SteamFriends.GetFriendGamePlayed(val2, ref val3) && val3.m_gameID == val && val3.m_steamIDLobby.IsValid())
++				if (SteamFriends.GetFriendGamePlayed(val2, out val3) && val3.m_gameID == val && val3.m_steamIDLobby.IsValid())
+ 				{
+ 					if (sessions.TryGetValue(val3.m_steamIDLobby.m_SteamID, out var value))
+ 					{
+@@ -444,7 +444,7 @@
+ 	{
+ 		if (m_LobbyDataUpdate == null)
+ 		{
+-			m_LobbyDataUpdate = Callback<LobbyDataUpdate_t>.Create((DispatchDelegate<LobbyDataUpdate_t>)OnLobbyDataUpdate);
++			m_LobbyDataUpdate = Callback<LobbyDataUpdate_t>.Create((Callback<LobbyDataUpdate_t>.DispatchDelegate)OnLobbyDataUpdate);
+ 		}
+ 		if (broadcastThread != null)
+ 		{
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria/Main.cs sv/Terraria/Main.cs
+--- svp/Terraria/Main.cs	2026-11-26 14:46:23.191059545 +0000
++++ sv/Terraria/Main.cs	2026-11-26 14:43:51.593095776 +0000
+@@ -424,7 +424,7 @@
+ 
+ 		public static GameTime gameTimeCache = new GameTime();
+ 
+-		public static ulong TileFrameSeed = (ulong)Guid.NewGuid().GetHashCode();
++		public static ulong TileFrameSeed = 1234567UL;
+ 
+ 		private static ulong _drawCycleCounter;
+ 
+@@ -1395,7 +1395,7 @@
+ 		[ThreadStatic]
+ 		private static Dictionary<string, UnifiedRandom> _rngs;
+ 
+-		private static readonly int _sessionRngSeed = (int)DateTime.Now.Ticks;
++		private static readonly int _sessionRngSeed = 1234567;
+ 
+ 		public static bool allChestStackHover;
+ 
+@@ -5428,6 +5428,16 @@
+ 			}
+ 		}
+ 
++		public void OracleInitialize()
++		{
++			Initialize();
++		}
++
++		public void OracleTick()
++		{
++			Update(new Microsoft.Xna.Framework.GameTime());
++		}
++
+ 		public void DedServ()
+ 		{
+ 			NeverSleep();
+@@ -6603,13 +6613,13 @@
+ 		public Main()
+ 		{
+ 			instance = this;
+-			UnpausedUpdateSeed = (ulong)Guid.NewGuid().GetHashCode();
++			UnpausedUpdateSeed = 1234567UL;
+ 			Exiting += Main_Exiting;
+ 			if (!dedServ)
+ 			{
+ 				Map = new WorldMap(maxTilesX, maxTilesY);
+ 				Configuration.Load();
+-				graphics = new GraphicsDeviceManager(this as Microsoft.Xna.Framework.Game);
++				graphics = new GraphicsDeviceManager(this as object as Microsoft.Xna.Framework.Game);
+ 				Console.WriteLine("SDL Video Driver: " + SDL.SDL_GetCurrentVideoDriver());
+ 				Content.RootDirectory = "Content";
+ 			}
+@@ -22154,6 +22164,10 @@
+ 
+ 		public void ClearCachedTileDraws()
+ 		{
++			if (TilesRenderer == null)
++			{
++				return;
++			}
+ 			TilesRenderer.ClearCachedTileDraws(solidLayer: false);
+ 			TilesRenderer.ClearCachedTileDraws(solidLayer: true);
+ 		}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria/Program.cs sv/Terraria/Program.cs
+--- svp/Terraria/Program.cs	2026-11-26 14:46:13.916888210 +0000
++++ sv/Terraria/Program.cs	2026-11-26 14:40:22.681499624 +0000
+@@ -225,6 +225,11 @@
+ 					SocialAPI.Initialize();
+ 					Main.OnTickForThirdPartySoftwareOnly += GNS_Socket.Update;
+ 					LaunchInitializer.LoadParameters(main);
++					if (LaunchParameters.ContainsKey("-oracle"))
++					{
++						OracleHarness.Run(main);
++						return;
++					}
+ 					Main.OnEnginePreload += StartForceLoad;
+ 					if (Main.dedServ)
+ 					{
+@@ -268,7 +273,10 @@
+ 				{
+ 					Console.WriteLine(Language.GetTextValue("Error.ServerCrash"), DateTime.Now, text);
+ 				}
+-				MessageBox.Show(text, "Terraria: Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
++				if (!Main.dedServ)
++				{
++					MessageBox.Show(text, "Terraria: Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
++				}
+ 			}
+ 			catch
+ 			{
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Audio/SoundPlayer.cs sv/Terraria.Audio/SoundPlayer.cs
+--- svp/Terraria.Audio/SoundPlayer.cs	2026-11-26 14:46:17.156948202 +0000
++++ sv/Terraria.Audio/SoundPlayer.cs	2026-11-26 14:23:25.746262580 +0000
+@@ -73,7 +73,7 @@
+ 		public void PauseAll()
+ 		{
+ 			//IL_000f: Unknown result type (might be due to invalid IL or missing references)
+-			foreach (ItemPair<ActiveSound> item in (IEnumerable<ItemPair<ActiveSound>>)_trackedSounds)
++			foreach (ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair item in (IEnumerable<ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair>)_trackedSounds)
+ 			{
+ 				item.Value.Pause();
+ 			}
+@@ -82,7 +82,7 @@
+ 		public void ResumeAll()
+ 		{
+ 			//IL_000f: Unknown result type (might be due to invalid IL or missing references)
+-			foreach (ItemPair<ActiveSound> item in (IEnumerable<ItemPair<ActiveSound>>)_trackedSounds)
++			foreach (ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair item in (IEnumerable<ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair>)_trackedSounds)
+ 			{
+ 				item.Value.Resume();
+ 			}
+@@ -91,7 +91,7 @@
+ 		public void StopAll()
+ 		{
+ 			//IL_000f: Unknown result type (might be due to invalid IL or missing references)
+-			foreach (ItemPair<ActiveSound> item in (IEnumerable<ItemPair<ActiveSound>>)_trackedSounds)
++			foreach (ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair item in (IEnumerable<ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair>)_trackedSounds)
+ 			{
+ 				item.Value.Stop();
+ 			}
+@@ -108,7 +108,7 @@
+ 			//IL_0020: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0033: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0034: Unknown result type (might be due to invalid IL or missing references)
+-			foreach (ItemPair<ActiveSound> item in (IEnumerable<ItemPair<ActiveSound>>)_trackedSounds)
++			foreach (ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair item in (IEnumerable<ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair>)_trackedSounds)
+ 			{
+ 				try
+ 				{
+@@ -129,7 +129,7 @@
+ 		{
+ 			//IL_0011: Unknown result type (might be due to invalid IL or missing references)
+ 			int num = 0;
+-			foreach (ItemPair<ActiveSound> item in (IEnumerable<ItemPair<ActiveSound>>)_trackedSounds)
++			foreach (ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair item in (IEnumerable<ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair>)_trackedSounds)
+ 			{
+ 				ActiveSound value = item.Value;
+ 				if (value.Style == style && value.IsPlaying)
+@@ -146,7 +146,7 @@
+ 			//IL_0014: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0015: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0023: Unknown result type (might be due to invalid IL or missing references)
+-			foreach (ItemPair<ActiveSound> item in (IEnumerable<ItemPair<ActiveSound>>)_trackedSounds)
++			foreach (ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair item in (IEnumerable<ReLogic.Utilities.SlotVector<ActiveSound>.ItemPair>)_trackedSounds)
+ 			{
+ 				if (item.Value.Style == style)
+ 				{
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs sv/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs
+--- svp/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs	2026-11-26 14:46:18.204967576 +0000
++++ sv/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs	2026-11-26 14:23:26.012401324 +0000
+@@ -25,7 +25,7 @@
+ 					continue;
+ 				}
+ 				string[] array2 = text.Split(new char[1] { '\t' });
+-				if (array2.Length >= 3 && ItemID.Search.TryGetId(array2[0], ref key))
++				if (array2.Length >= 3 && ItemID.Search.TryGetId(array2[0], out key))
+ 				{
+ 					int value = 0;
+ 					bool flag = false;
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs sv/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs
+--- svp/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs	2026-11-26 14:46:16.622938324 +0000
++++ sv/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs	2026-11-26 14:23:26.102537689 +0000
+@@ -65,7 +65,7 @@
+ 						return new RoomEntry
+ 						{
+ 							room = r,
+-							progressAlongSnake = data.genVars.dungeonDitherSnake.GetPositionAlongSnake(Vector2D.op_Implicit(r.Center))
++							progressAlongSnake = data.genVars.dungeonDitherSnake.GetPositionAlongSnake((Vector2D)(r.Center))
+ 						};
+ 					})
+ 					orderby r.progressAlongSnake
+@@ -258,13 +258,13 @@
+ 				{
+ 					//IL_0006: Unknown result type (might be due to invalid IL or missing references)
+ 					//IL_0016: Unknown result type (might be due to invalid IL or missing references)
+-					return Vector2D.Distance(Vector2D.op_Implicit(r.Center), Vector2D.op_Implicit(source.Center));
++					return Vector2D.Distance((Vector2D)(r.Center), (Vector2D)(source.Center));
+ 				}).Max() + extraNearbyRoomSearchRadius;
+ 				List<RoomEntry> list = rooms.Where((RoomEntry r) =>
+ 				{
+ 					//IL_000f: Unknown result type (might be due to invalid IL or missing references)
+ 					//IL_001f: Unknown result type (might be due to invalid IL or missing references)
+-					return r != source && Vector2D.Distance(Vector2D.op_Implicit(r.Center), Vector2D.op_Implicit(source.Center)) <= nearbyRoomSearchRadius;
++					return r != source && Vector2D.Distance((Vector2D)(r.Center), (Vector2D)(source.Center)) <= nearbyRoomSearchRadius;
+ 				}).ToList();
+ 				bool flag = source.room.settings.StyleData.LiquidType >= 0;
+ 				HallLine result = null;
+@@ -278,8 +278,8 @@
+ 					bool flag2 = item.room.settings.StyleData.LiquidType >= 0;
+ 					Vector2D connectionPoint = Vector2D.Zero;
+ 					Vector2D connectionPoint2 = Vector2D.Zero;
+-					source.room.GetHallwayConnectionPoint(Vector2D.op_Implicit(item.room.Center), out connectionPoint);
+-					item.room.GetHallwayConnectionPoint(Vector2D.op_Implicit(source.room.Center), out connectionPoint2);
++					source.room.GetHallwayConnectionPoint((Vector2D)(item.room.Center), out connectionPoint);
++					item.room.GetHallwayConnectionPoint((Vector2D)(source.room.Center), out connectionPoint2);
+ 					if ((flag && (connectionPoint.Y >= (double)source.room.Center.Y || connectionPoint.Y <= connectionPoint2.Y)) || (flag2 && (connectionPoint2.Y >= (double)item.room.Center.Y || connectionPoint.Y > connectionPoint2.Y)))
+ 					{
+ 						continue;
+@@ -317,8 +317,8 @@
+ 					DungeonBounds dungeonBounds = new DungeonBounds();
+ 					foreach (RoomEntry item2 in list)
+ 					{
+-						Vector2D val2 = Vector2D.op_Implicit(item2.Center).ClosestPointOnLine(hallLine.sourcePoint, hallLine.targetPoint);
+-						double num4 = val2.Distance(Vector2D.op_Implicit(item2.Center)) - (double)item2.room.settings.GetBoundingRadius() - (double)hallRadius;
++						Vector2D val2 = ((Vector2D)item2.Center).ClosestPointOnLine(hallLine.sourcePoint, hallLine.targetPoint);
++						double num4 = val2.Distance((Vector2D)(item2.Center)) - (double)item2.room.settings.GetBoundingRadius() - (double)hallRadius;
+ 						if (item2 != item && num4 < 0.0)
+ 						{
+ 							num += num4 / 4.0 - 3.0;
+@@ -829,7 +829,7 @@
+ 				dungeonRoomSettings.StyleData = DungeonGenerationStyles.LivingWood;
+ 				dungeonRoomSettings.HallwayConnectionPointOverride = ConnectToBottomOfRoomOnly;
+ 				dungeonRoomSettings.RoomPosition = new Point(dungeonRoom3.settings.RoomPosition.X, dungeonRoom3.settings.RoomPosition.Y);
+-				if (!dungeonDitherSnake.IsCircleInsideBorderWithMatchingStyle(controlLine, Vector2D.op_Implicit(dungeonRoomSettings.RoomPosition), dungeonRoomSettings.GetBoundingRadius()))
++				if (!dungeonDitherSnake.IsCircleInsideBorderWithMatchingStyle(controlLine, (Vector2D)(dungeonRoomSettings.RoomPosition), dungeonRoomSettings.GetBoundingRadius()))
+ 				{
+ 					continue;
+ 				}
+@@ -931,7 +931,7 @@
+ 				dungeonRoomSettings2.StyleData = DungeonGenerationStyles.LivingMahogany;
+ 				dungeonRoomSettings2.HallwayConnectionPointOverride = ConnectToBottomOfRoomOnly;
+ 				dungeonRoomSettings2.RoomPosition = new Point(dungeonRoom7.settings.RoomPosition.X, dungeonRoom7.settings.RoomPosition.Y);
+-				if (!dungeonDitherSnake.IsCircleInsideBorderWithMatchingStyle(controlLine2, Vector2D.op_Implicit(dungeonRoomSettings2.RoomPosition), dungeonRoomSettings2.GetBoundingRadius()))
++				if (!dungeonDitherSnake.IsCircleInsideBorderWithMatchingStyle(controlLine2, (Vector2D)(dungeonRoomSettings2.RoomPosition), dungeonRoomSettings2.GetBoundingRadius()))
+ 				{
+ 					continue;
+ 				}
+@@ -1056,7 +1056,7 @@
+ 			//IL_0068: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0079: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_008a: Unknown result type (might be due to invalid IL or missing references)
+-			connectionPoint = Vector2D.op_Implicit(room.GetRoomCenterForHallway(otherRoomPos));
++			connectionPoint = (Vector2D)(room.GetRoomCenterForHallway(otherRoomPos));
+ 			while (room.IsInsideRoom(connectionPoint.ToPoint()))
+ 			{
+ 				connectionPoint.Y--;
+@@ -1094,7 +1094,7 @@
+ 			//IL_0068: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0079: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_008a: Unknown result type (might be due to invalid IL or missing references)
+-			connectionPoint = Vector2D.op_Implicit(room.GetRoomCenterForHallway(otherRoomPos));
++			connectionPoint = (Vector2D)(room.GetRoomCenterForHallway(otherRoomPos));
+ 			while (room.IsInsideRoom(connectionPoint.ToPoint()))
+ 			{
+ 				connectionPoint.Y++;
+@@ -1120,8 +1120,8 @@
+ 		{
+ 			//IL_0007: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0019: Unknown result type (might be due to invalid IL or missing references)
+-			ConnectionPointQuality hallwayConnectionPoint = room1.GetHallwayConnectionPoint(Vector2D.op_Implicit(room2.Center), out point1);
+-			ConnectionPointQuality hallwayConnectionPoint2 = room2.GetHallwayConnectionPoint(Vector2D.op_Implicit(room1.Center), out point2);
++			ConnectionPointQuality hallwayConnectionPoint = room1.GetHallwayConnectionPoint((Vector2D)(room2.Center), out point1);
++			ConnectionPointQuality hallwayConnectionPoint2 = room2.GetHallwayConnectionPoint((Vector2D)(room1.Center), out point2);
+ 			return (ConnectionPointQuality)Math.Max((int)hallwayConnectionPoint, (int)hallwayConnectionPoint2);
+ 		}
+ 	}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs sv/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs
+--- svp/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs	2026-11-26 14:46:16.435934864 +0000
++++ sv/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs	2026-11-26 14:23:26.120580913 +0000
+@@ -56,7 +56,7 @@
+ 			//IL_001d: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0022: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_004c: Unknown result type (might be due to invalid IL or missing references)
+-			connectionPoint = Vector2D.op_Implicit(Center);
++			connectionPoint = (Vector2D)(Center);
+ 			int num = ((!((otherRoomPos - connectionPoint).SafeNormalize(Vector2D.UnitX).X < 0.0)) ? 1 : (-1));
+ 			while (IsInsideRoom(connectionPoint.ToPoint()))
+ 			{
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs sv/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs
+--- svp/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs	2026-11-26 14:46:16.436934882 +0000
++++ sv/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs	2026-11-26 14:23:26.111965345 +0000
+@@ -220,7 +220,7 @@
+ 				}
+ 				return result;
+ 			}
+-			connectionPoint = Vector2D.op_Implicit(GetRoomCenterForHallway(otherRoomPos));
++			connectionPoint = (Vector2D)(GetRoomCenterForHallway(otherRoomPos));
+ 			Vector2D val2 = (otherRoomPos - connectionPoint).SafeNormalize(Vector2D.UnitX);
+ 			if (-0.5 < val2.Y && val2.Y < 0.7 && WorldGen.genRand.Next(2) == 0)
+ 			{
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs sv/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs
+--- svp/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs	2026-11-26 14:46:16.512936289 +0000
++++ sv/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs	2026-11-26 14:23:26.118032659 +0000
+@@ -170,7 +170,7 @@
+ 			Vector2D val = new Vector2D((double)i, (double)j);
+ 			if (Processed)
+ 			{
+-				val = Vector2D.op_Implicit(Center);
++				val = (Vector2D)(Center);
+ 			}
+ 			InnerBounds.SetBounds((int)val.X, (int)val.Y, (int)val.X, (int)val.Y);
+ 			OuterBounds.SetBounds((int)val.X, (int)val.Y, (int)val.X, (int)val.Y);
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs sv/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs
+--- svp/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs	2026-11-26 14:46:16.411934420 +0000
++++ sv/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs	2026-11-26 14:23:26.116252272 +0000
+@@ -59,7 +59,7 @@
+ 			int totalBoundsSize = num + num2;
+ 			InnerBounds.SetBounds(point.X, point.Y, point.X, point.Y);
+ 			OuterBounds.SetBounds(point.X, point.Y, point.X, point.Y);
+-			GenerateDungeonSquareRoom(data, InnerBounds, OuterBounds, Vector2D.op_Implicit(point), settings.StyleData, num, totalBoundsSize, generating, generating);
++			GenerateDungeonSquareRoom(data, InnerBounds, OuterBounds, (Vector2D)(point), settings.StyleData, num, totalBoundsSize, generating, generating);
+ 			_innerBoundsSize = num;
+ 			InnerBounds.CalculateHitbox();
+ 			OuterBounds.CalculateHitbox();
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.RGB/DebugKeyboard.cs sv/Terraria.GameContent.RGB/DebugKeyboard.cs
+--- svp/Terraria.GameContent.RGB/DebugKeyboard.cs	2026-11-26 14:46:16.339933088 +0000
++++ sv/Terraria.GameContent.RGB/DebugKeyboard.cs	2026-11-26 14:23:26.293454002 +0000
+@@ -42,10 +42,10 @@
+ 
+ 		public override void DebugDraw(IDebugDrawer drawer, Vector2 position, float scale)
+ 		{
+-			for (int i = 0; i < ((RgbDevice)this).LedCount; i++)
++			for (int i = 0; i < base.LedCount; i++)
+ 			{
+-				Vector2 ledCanvasPosition = ((RgbDevice)this).GetLedCanvasPosition(i);
+-				drawer.DrawSquare(new Vector4(ledCanvasPosition * scale + position, scale / 100f, scale / 100f), new Color(((RgbDevice)this).GetUnprocessedLedColor(i)));
++				Vector2 ledCanvasPosition = base.GetLedCanvasPosition(i);
++				drawer.DrawSquare(new Vector4(ledCanvasPosition * scale + position, scale / 100f, scale / 100f), new Color(base.GetUnprocessedLedColor(i)));
+ 			}
+ 		}
+ 	}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Skies/AmbientSky.cs sv/Terraria.GameContent.Skies/AmbientSky.cs
+--- svp/Terraria.GameContent.Skies/AmbientSky.cs	2026-11-26 14:46:17.073946668 +0000
++++ sv/Terraria.GameContent.Skies/AmbientSky.cs	2026-11-26 14:23:25.909859015 +0000
+@@ -1384,7 +1384,7 @@
+ 			{
+ 				SkyManager.Instance.Deactivate("Ambience");
+ 			}
+-			foreach (ItemPair<SkyEntity> item in (IEnumerable<ItemPair<SkyEntity>>)_entities)
++			foreach (ReLogic.Utilities.SlotVector<SkyEntity>.ItemPair item in (IEnumerable<ReLogic.Utilities.SlotVector<SkyEntity>.ItemPair>)_entities)
+ 			{
+ 				SkyEntity value = item.Value;
+ 				value.Update(_frameCounter);
+@@ -1407,7 +1407,7 @@
+ 				_entities.Clear();
+ 				SkyManager.Instance.Deactivate("Ambience");
+ 			}
+-			foreach (ItemPair<SkyEntity> item in (IEnumerable<ItemPair<SkyEntity>>)_entities)
++			foreach (ReLogic.Utilities.SlotVector<SkyEntity>.ItemPair item in (IEnumerable<ReLogic.Utilities.SlotVector<SkyEntity>.ItemPair>)_entities)
+ 			{
+ 				item.Value.Draw(spriteBatch, 3f, minDepth, maxDepth);
+ 			}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs sv/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs
+--- svp/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs	2026-11-26 14:46:16.568937325 +0000
++++ sv/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs	2026-11-26 14:23:26.370184529 +0000
+@@ -100,7 +100,7 @@
+ 				if (controllerForGamepadIndex.m_InputHandle != 0L)
+ 				{
+ 					ESteamInputType inputTypeForHandle = SteamInput.GetInputTypeForHandle(controllerForGamepadIndex);
+-					switch (inputTypeForHandle - 5)
++					switch ((int)inputTypeForHandle - 5)
+ 					{
+ 					case 0:
+ 					case 7:
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Map/PingMapLayer.cs sv/Terraria.Map/PingMapLayer.cs
+--- svp/Terraria.Map/PingMapLayer.cs	2026-11-26 14:46:15.171911464 +0000
++++ sv/Terraria.Map/PingMapLayer.cs	2026-11-26 14:23:26.745655965 +0000
+@@ -38,7 +38,7 @@
+ 			//IL_0091: Unknown result type (might be due to invalid IL or missing references)
+ 			SpriteFrame frame = new SpriteFrame(1, 5);
+ 			DateTime now = DateTime.Now;
+-			foreach (ItemPair<Ping> item in (IEnumerable<ItemPair<Ping>>)_pings)
++			foreach (ReLogic.Utilities.SlotVector<Ping>.ItemPair item in (IEnumerable<ReLogic.Utilities.SlotVector<Ping>.ItemPair>)_pings)
+ 			{
+ 				Ping value = item.Value;
+ 				double totalSeconds = (now - value.Time).TotalSeconds;
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/TerrariaServer.csproj sv/TerrariaServer.csproj
+--- svp/TerrariaServer.csproj	2026-11-26 14:46:27.349135982 +0000
++++ sv/TerrariaServer.csproj	2026-11-26 14:23:38.112294505 +0000
+@@ -5,6 +5,7 @@
+     <OutputType>Exe</OutputType>
+     <UseWindowsForms>True</UseWindowsForms>
+     <TargetFramework>net40</TargetFramework>
++    <TerrariaDir Condition="'$(TerrariaDir)' == ''">$(TERRARIA_DIR)</TerrariaDir>
+   </PropertyGroup>
+   <PropertyGroup>
+     <LangVersion>7.3</LangVersion>
+@@ -207,26 +208,19 @@
+     <EmbeddedResource Include="Terraria.IO.Data.ResourcePacksDefaultInfo.tsv" LogicalName="Terraria.IO.Data.ResourcePacksDefaultInfo.tsv" />
+   </ItemGroup>
+   <ItemGroup>
+-    <Reference Include="System.Core">
+-      <HintPath>../../home/leonp/.local/share/Steam/steamapps/common/Terraria/System.Core.dll</HintPath>
+-    </Reference>
+-    <Reference Include="Steamworks.NET" />
+-    <Reference Include="FNA">
+-      <HintPath>../../home/leonp/.local/share/Steam/steamapps/common/Terraria/FNA.dll</HintPath>
+-    </Reference>
+-    <Reference Include="OpenNAT">
+-      <HintPath>../../home/leonp/.local/share/Steam/steamapps/common/Terraria/OpenNAT.dll</HintPath>
+-    </Reference>
+-    <Reference Include="ReLogic" />
+-    <Reference Include="Newtonsoft.Json" />
+-    <Reference Include="Ionic.Zip.CF" />
+-    <Reference Include="RailSDK.Net" />
+-    <Reference Include="System.Runtime.Serialization">
+-      <HintPath>../../home/leonp/.local/share/Steam/steamapps/common/Terraria/System.Runtime.Serialization.dll</HintPath>
+-    </Reference>
+-    <Reference Include="WindowsBase">
+-      <HintPath>../../home/leonp/.local/share/Steam/steamapps/common/Terraria/WindowsBase.dll</HintPath>
+-    </Reference>
+-    <Reference Include="CsvHelper" />
++    <Reference Include="System.Core" />
++    <Reference Include="System.Runtime.Serialization" />
++    <Reference Include="WindowsBase" />
++    <Reference Include="Steamworks.NET"><HintPath>Terraria.Libraries.Steamworks.NET.Linux.Steamworks.NET.dll</HintPath></Reference>
++    <Reference Include="FNA"><HintPath>$(TerrariaDir)/FNA.dll</HintPath></Reference>
++    <Reference Include="OpenNAT"><HintPath>$(TerrariaDir)/OpenNAT.dll</HintPath></Reference>
++    <Reference Include="ReLogic"><HintPath>Terraria.Libraries.ReLogic.ReLogic.dll</HintPath></Reference>
++    <Reference Include="Newtonsoft.Json"><HintPath>Terraria.Libraries.JSON.NET.Newtonsoft.Json.dll</HintPath></Reference>
++    <Reference Include="Ionic.Zip.CF"><HintPath>Terraria.Libraries.DotNetZip.Ionic.Zip.CF.dll</HintPath></Reference>
++    <Reference Include="RailSDK.Net"><HintPath>Terraria.Libraries.RailSDK.Linux.RailSDK.Net.dll</HintPath></Reference>
++    <Reference Include="CsvHelper"><HintPath>Terraria.Libraries.CsvHelper.CsvHelper.dll</HintPath></Reference>
++  </ItemGroup>
++  <ItemGroup>
++    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
+   </ItemGroup>
+ </Project>
+\ No newline at end of file
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social/SocialAPI.cs sv/Terraria.Social/SocialAPI.cs
+--- svp/Terraria.Social/SocialAPI.cs	2026-11-26 14:46:15.119910502 +0000
++++ sv/Terraria.Social/SocialAPI.cs	2026-11-26 14:23:26.859737956 +0000
+@@ -93,7 +93,7 @@
+ 
+ 		private static void LoadDiscord()
+ 		{
+-			if (!Main.dedServ && (Platform.IsWindows || Environment.Is64BitOperatingSystem))
++			if (!Main.dedServ && (ReLogic.OS.Platform.IsWindows || Environment.Is64BitOperatingSystem))
+ 			{
+ 				_ = Environment.Is64BitProcess;
+ 			}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Base/AWorkshopEntry.cs sv/Terraria.Social.Base/AWorkshopEntry.cs
+--- svp/Terraria.Social.Base/AWorkshopEntry.cs	2026-11-26 14:46:14.724903184 +0000
++++ sv/Terraria.Social.Base/AWorkshopEntry.cs	2026-11-26 14:23:26.807914724 +0000
+@@ -38,7 +38,7 @@
+ 		public static string ReadHeader(string jsonText)
+ 		{
+ 			JToken val = default;
+-			if (!JObject.Parse(jsonText).TryGetValue("ContentType", ref val))
++			if (!JObject.Parse(jsonText).TryGetValue("ContentType", out val))
+ 			{
+ 				return null;
+ 			}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/AchievementsSocialModule.cs sv/Terraria.Social.Steam/AchievementsSocialModule.cs
+--- svp/Terraria.Social.Steam/AchievementsSocialModule.cs	2026-11-26 14:46:15.150911076 +0000
++++ sv/Terraria.Social.Steam/AchievementsSocialModule.cs	2026-11-26 14:23:26.821793828 +0000
+@@ -20,7 +20,7 @@
+ 
+ 		public override void Initialize()
+ 		{
+-			_userStatsReceived = Callback<UserStatsReceived_t>.Create((DispatchDelegate<UserStatsReceived_t>)OnUserStatsReceived);
++			_userStatsReceived = Callback<UserStatsReceived_t>.Create((Callback<UserStatsReceived_t>.DispatchDelegate)OnUserStatsReceived);
+ 			SteamUserStats.RequestCurrentStats();
+ 			while (!_areStatsReceived)
+ 			{
+@@ -38,7 +38,7 @@
+ 		public override bool IsAchievementCompleted(string name)
+ 		{
+ 			bool flag = default;
+-			return SteamUserStats.GetAchievement(name, ref flag) & flag;
++			return SteamUserStats.GetAchievement(name, out flag) & flag;
+ 		}
+ 
+ 		public override byte[] GetEncryptionKey()
+@@ -62,7 +62,7 @@
+ 			{
+ 				return value;
+ 			}
+-			if (SteamUserStats.GetStat(name, ref value))
++			if (SteamUserStats.GetStat(name, out value))
+ 			{
+ 				_intStatCache.Add(name, value);
+ 			}
+@@ -75,7 +75,7 @@
+ 			{
+ 				return value;
+ 			}
+-			if (SteamUserStats.GetStat(name, ref value))
++			if (SteamUserStats.GetStat(name, out value))
+ 			{
+ 				_floatStatCache.Add(name, value);
+ 			}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/CloudSocialModule.cs sv/Terraria.Social.Steam/CloudSocialModule.cs
+--- svp/Terraria.Social.Steam/CloudSocialModule.cs	2026-11-26 14:46:15.177911576 +0000
++++ sv/Terraria.Social.Steam/CloudSocialModule.cs	2026-11-26 14:23:26.820887319 +0000
+@@ -31,7 +31,7 @@
+ 				int num = default;
+ 				for (int i = 0; i < fileCount; i++)
+ 				{
+-					list.Add(SteamRemoteStorage.GetFileNameAndSize(i, ref num));
++					list.Add(SteamRemoteStorage.GetFileNameAndSize(i, out num));
+ 				}
+ 				return list;
+ 			}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/CoreSocialModule.cs sv/Terraria.Social.Steam/CoreSocialModule.cs
+--- svp/Terraria.Social.Steam/CoreSocialModule.cs	2026-11-26 14:46:14.704902813 +0000
++++ sv/Terraria.Social.Steam/CoreSocialModule.cs	2026-11-26 14:23:26.818328350 +0000
+@@ -48,7 +48,7 @@
+ 			Main.OnTickForThirdPartySoftwareOnly += Pulse;
+ 			if (Platform.IsOSX && !Main.dedServ)
+ 			{
+-				_onOverlayActivated = Callback<GameOverlayActivated_t>.Create((DispatchDelegate<GameOverlayActivated_t>)OnOverlayActivated);
++				_onOverlayActivated = Callback<GameOverlayActivated_t>.Create((Callback<GameOverlayActivated_t>.DispatchDelegate)OnOverlayActivated);
+ 			}
+ 		}
+ 
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/Lobby.cs sv/Terraria.Social.Steam/Lobby.cs
+--- svp/Terraria.Social.Steam/Lobby.cs	2026-11-26 14:46:14.724903184 +0000
++++ sv/Terraria.Social.Steam/Lobby.cs	2026-11-26 14:23:26.826945325 +0000
+@@ -23,11 +23,11 @@
+ 
+ 		private CallResult<LobbyEnter_t> _lobbyEnter;
+ 
+-		private APIDispatchDelegate<LobbyEnter_t> _lobbyEnterExternalCallback;
++		private CallResult<LobbyEnter_t>.APIDispatchDelegate _lobbyEnterExternalCallback;
+ 
+ 		private CallResult<LobbyCreated_t> _lobbyCreated;
+ 
+-		private APIDispatchDelegate<LobbyCreated_t> _lobbyCreatedExternalCallback;
++		private CallResult<LobbyCreated_t>.APIDispatchDelegate _lobbyCreatedExternalCallback;
+ 
+ 		public Lobby()
+ 		{
+@@ -35,19 +35,19 @@
+ 			//IL_0021: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0027: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_002c: Unknown result type (might be due to invalid IL or missing references)
+-			_lobbyEnter = CallResult<LobbyEnter_t>.Create((APIDispatchDelegate<LobbyEnter_t>)OnLobbyEntered);
+-			_lobbyCreated = CallResult<LobbyCreated_t>.Create((APIDispatchDelegate<LobbyCreated_t>)OnLobbyCreated);
++			_lobbyEnter = CallResult<LobbyEnter_t>.Create((CallResult<LobbyEnter_t>.APIDispatchDelegate)OnLobbyEntered);
++			_lobbyCreated = CallResult<LobbyCreated_t>.Create((CallResult<LobbyCreated_t>.APIDispatchDelegate)OnLobbyCreated);
+ 		}
+ 
+-		public void Create(bool inviteOnly, APIDispatchDelegate<LobbyCreated_t> callResult)
++		public void Create(bool inviteOnly, CallResult<LobbyCreated_t>.APIDispatchDelegate callResult)
+ 		{
+ 			//IL_0013: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0018: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0026: Unknown result type (might be due to invalid IL or missing references)
+ 			InviteOnly = inviteOnly;
+-			SteamAPICall_t val = SteamMatchmaking.CreateLobby((ELobbyType)(!inviteOnly), 256);
++			SteamAPICall_t val = SteamMatchmaking.CreateLobby((inviteOnly ? ELobbyType.k_ELobbyTypePrivate : ELobbyType.k_ELobbyTypePublic), 256);
+ 			_lobbyCreatedExternalCallback = callResult;
+-			_lobbyCreated.Set(val, (APIDispatchDelegate<LobbyCreated_t>)null);
++			_lobbyCreated.Set(val, (CallResult<LobbyCreated_t>.APIDispatchDelegate)null);
+ 			State = LobbyState.Creating;
+ 		}
+ 
+@@ -65,7 +65,7 @@
+ 			}
+ 		}
+ 
+-		public void Join(CSteamID lobbyId, APIDispatchDelegate<LobbyEnter_t> callResult)
++		public void Join(CSteamID lobbyId, CallResult<LobbyEnter_t>.APIDispatchDelegate callResult)
+ 		{
+ 			//IL_0017: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0018: Unknown result type (might be due to invalid IL or missing references)
+@@ -76,7 +76,7 @@
+ 				State = LobbyState.Connecting;
+ 				_lobbyEnterExternalCallback = callResult;
+ 				SteamAPICall_t val = SteamMatchmaking.JoinLobby(lobbyId);
+-				_lobbyEnter.Set(val, (APIDispatchDelegate<LobbyEnter_t>)null);
++				_lobbyEnter.Set(val, (CallResult<LobbyEnter_t>.APIDispatchDelegate)null);
+ 			}
+ 		}
+ 
+@@ -85,7 +85,7 @@
+ 			//IL_0001: Unknown result type (might be due to invalid IL or missing references)
+ 			CSteamID val = default;
+ 			EChatEntryType val2 = default;
+-			int lobbyChatEntry = SteamMatchmaking.GetLobbyChatEntry(Id, index, ref val, _messageBuffer, _messageBuffer.Length, ref val2);
++			int lobbyChatEntry = SteamMatchmaking.GetLobbyChatEntry(Id, index, out val, _messageBuffer, _messageBuffer.Length, out val2);
+ 			byte[] array = new byte[lobbyChatEntry];
+ 			Array.Copy(_messageBuffer, array, lobbyChatEntry);
+ 			return array;
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/NetClientSocialModule.cs sv/Terraria.Social.Steam/NetClientSocialModule.cs
+--- svp/Terraria.Social.Steam/NetClientSocialModule.cs	2026-11-26 14:46:15.044909113 +0000
++++ sv/Terraria.Social.Steam/NetClientSocialModule.cs	2026-11-26 14:23:26.823454312 +0000
+@@ -33,9 +33,9 @@
+ 		public override void Initialize()
+ 		{
+ 			base.Initialize();
+-			_gameLobbyJoinRequested = Callback<GameLobbyJoinRequested_t>.Create((DispatchDelegate<GameLobbyJoinRequested_t>)OnLobbyJoinRequest);
+-			_p2pSessionRequest = Callback<P2PSessionRequest_t>.Create((DispatchDelegate<P2PSessionRequest_t>)OnP2PSessionRequest);
+-			_p2pSessionConnectfail = Callback<P2PSessionConnectFail_t>.Create((DispatchDelegate<P2PSessionConnectFail_t>)OnSessionConnectFail);
++			_gameLobbyJoinRequested = Callback<GameLobbyJoinRequested_t>.Create((Callback<GameLobbyJoinRequested_t>.DispatchDelegate)OnLobbyJoinRequest);
++			_p2pSessionRequest = Callback<P2PSessionRequest_t>.Create((Callback<P2PSessionRequest_t>.DispatchDelegate)OnP2PSessionRequest);
++			_p2pSessionConnectfail = Callback<P2PSessionConnectFail_t>.Create((Callback<P2PSessionConnectFail_t>.DispatchDelegate)OnSessionConnectFail);
+ 			Main.OnEngineLoad += CheckParameters;
+ 		}
+ 
+@@ -218,7 +218,7 @@
+ 			SendAuthTicket(_lobby.Owner);
+ 			int num = 0;
+ 			P2PSessionState_t val = default;
+-			while (SteamNetworking.GetP2PSessionState(_lobby.Owner, ref val) && val.m_bConnectionActive != 1)
++			while (SteamNetworking.GetP2PSessionState(_lobby.Owner, out val) && val.m_bConnectionActive != 1)
+ 			{
+ 				switch (val.m_eP2PSessionError)
+ 				{
+@@ -269,7 +269,7 @@
+ 			{
+ 				SteamNetworkingIdentity val = default;
+ 				val.SetSteamID(address);
+-				_authTicket = SteamUser.GetAuthSessionTicket(_authData, _authData.Length, ref _authDataLength, ref val);
++				_authTicket = SteamUser.GetAuthSessionTicket(_authData, _authData.Length, out _authDataLength, ref val);
+ 			}
+ 			int num = (int)(_authDataLength + 3);
+ 			byte[] array = new byte[num];
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/NetServerSocialModule.cs sv/Terraria.Social.Steam/NetServerSocialModule.cs
+--- svp/Terraria.Social.Steam/NetServerSocialModule.cs	2026-11-26 14:46:15.114910409 +0000
++++ sv/Terraria.Social.Steam/NetServerSocialModule.cs	2026-11-26 14:23:26.820060219 +0000
+@@ -56,7 +56,7 @@
+ 		{
+ 			base.Initialize();
+ 			_reader.SetReadEvent(OnPacketRead);
+-			_p2pSessionRequest = Callback<P2PSessionRequest_t>.Create((DispatchDelegate<P2PSessionRequest_t>)OnP2PSessionRequest);
++			_p2pSessionRequest = Callback<P2PSessionRequest_t>.Create((Callback<P2PSessionRequest_t>.DispatchDelegate)OnP2PSessionRequest);
+ 			if (Program.LaunchParameters.ContainsKey("-lobby"))
+ 			{
+ 				_mode |= ServerMode.Lobby;
+@@ -284,7 +284,7 @@
+ 			{
+ 				SteamNetworking.AcceptP2PSessionWithUser(steamIDRemote);
+ 				P2PSessionState_t val = default;
+-				while (SteamNetworking.GetP2PSessionState(steamIDRemote, ref val) && val.m_bConnecting == 1)
++				while (SteamNetworking.GetP2PSessionState(steamIDRemote, out val) && val.m_bConnecting == 1)
+ 				{
+ 				}
+ 				if (val.m_bConnectionActive == 0)
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/NetSocialModule.cs sv/Terraria.Social.Steam/NetSocialModule.cs
+--- svp/Terraria.Social.Steam/NetSocialModule.cs	2026-11-26 14:46:14.706902850 +0000
++++ sv/Terraria.Social.Steam/NetSocialModule.cs	2026-11-26 14:23:26.826087166 +0000
+@@ -54,7 +54,7 @@
+ 		{
+ 			CoreSocialModule.OnTick += _reader.ReadTick;
+ 			CoreSocialModule.OnTick += _writer.SendAll;
+-			_lobbyChatMessage = Callback<LobbyChatMsg_t>.Create((DispatchDelegate<LobbyChatMsg_t>)OnLobbyChatMessage);
++			_lobbyChatMessage = Callback<LobbyChatMsg_t>.Create((Callback<LobbyChatMsg_t>.DispatchDelegate)OnLobbyChatMessage);
+ 		}
+ 
+ 		public override void Shutdown()
+@@ -132,7 +132,7 @@
+ 			//IL_0000: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0009: Unknown result type (might be due to invalid IL or missing references)
+ 			P2PSessionState_t result = default;
+-			SteamNetworking.GetP2PSessionState(userId, ref result);
++			SteamNetworking.GetP2PSessionState(userId, out result);
+ 			return result;
+ 		}
+ 
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/OverlaySocialModule.cs sv/Terraria.Social.Steam/OverlaySocialModule.cs
+--- svp/Terraria.Social.Steam/OverlaySocialModule.cs	2026-11-26 14:46:14.702902776 +0000
++++ sv/Terraria.Social.Steam/OverlaySocialModule.cs	2026-11-26 14:23:26.831324740 +0000
+@@ -11,7 +11,7 @@
+ 
+ 		public override void Initialize()
+ 		{
+-			_gamepadTextInputDismissed = Callback<GamepadTextInputDismissed_t>.Create((DispatchDelegate<GamepadTextInputDismissed_t>)OnGamepadTextInputDismissed);
++			_gamepadTextInputDismissed = Callback<GamepadTextInputDismissed_t>.Create((Callback<GamepadTextInputDismissed_t>.DispatchDelegate)OnGamepadTextInputDismissed);
+ 		}
+ 
+ 		public override void Shutdown()
+@@ -41,7 +41,7 @@
+ 		{
+ 			uint enteredGamepadTextLength = SteamUtils.GetEnteredGamepadTextLength();
+ 			string result = default;
+-			SteamUtils.GetEnteredGamepadTextInput(ref result, enteredGamepadTextLength);
++			SteamUtils.GetEnteredGamepadTextInput(out result, enteredGamepadTextLength);
+ 			return result;
+ 		}
+ 
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/SteamFileReadStream.cs sv/Terraria.Social.Steam/SteamFileReadStream.cs
+--- svp/Terraria.Social.Steam/SteamFileReadStream.cs	2026-11-26 14:46:14.973907798 +0000
++++ sv/Terraria.Social.Steam/SteamFileReadStream.cs	2026-11-26 14:23:26.822635832 +0000
+@@ -13,7 +13,7 @@
+ 
+ 		private uint _position;
+ 
+-		private CallResult<RemoteStorageFileReadAsyncComplete_t> _callback = new CallResult<RemoteStorageFileReadAsyncComplete_t>((APIDispatchDelegate<RemoteStorageFileReadAsyncComplete_t>)null);
++		private CallResult<RemoteStorageFileReadAsyncComplete_t> _callback = new CallResult<RemoteStorageFileReadAsyncComplete_t>((CallResult<RemoteStorageFileReadAsyncComplete_t>.APIDispatchDelegate)null);
+ 
+ 		public override bool CanRead => true;
+ 
+@@ -83,7 +83,7 @@
+ 				throw new IOException("FileReadAsync call invalid");
+ 			}
+ 			Tuple<int, Exception> ret = null;
+-			_callback.Set(val, (APIDispatchDelegate<RemoteStorageFileReadAsyncComplete_t>)((RemoteStorageFileReadAsyncComplete_t result, bool bIOFailure) =>
++			_callback.Set(val, (CallResult<RemoteStorageFileReadAsyncComplete_t>.APIDispatchDelegate)((RemoteStorageFileReadAsyncComplete_t result, bool bIOFailure) =>
+ 			{
+ 				//IL_000e: Unknown result type (might be due to invalid IL or missing references)
+ 				//IL_000f: Unknown result type (might be due to invalid IL or missing references)
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/SteamP2PReader.cs sv/Terraria.Social.Steam/SteamP2PReader.cs
+--- svp/Terraria.Social.Steam/SteamP2PReader.cs	2026-11-26 14:46:15.047909168 +0000
++++ sv/Terraria.Social.Steam/SteamP2PReader.cs	2026-11-26 14:23:26.825227862 +0000
+@@ -79,9 +79,10 @@
+ 
+ 		private bool IsPacketAvailable(out uint size)
+ 		{
++			size = 0;
+ 			lock (SteamLock)
+ 			{
+-				return SteamNetworking.IsP2PPacketAvailable(ref size, _channel);
++				return SteamNetworking.IsP2PPacketAvailable(out size, _channel);
+ 			}
+ 		}
+ 
+@@ -108,7 +109,7 @@
+ 					bool flag;
+ 					lock (SteamLock)
+ 					{
+-						flag = SteamNetworking.ReadP2PPacket(array, (uint)array.Length, ref num, ref val, _channel);
++						flag = SteamNetworking.ReadP2PPacket(array, (uint)array.Length, out num, out val, _channel);
+ 					}
+ 					if (!flag)
+ 					{
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/WorkshopHelper.cs sv/Terraria.Social.Steam/WorkshopHelper.cs
+--- svp/Terraria.Social.Steam/WorkshopHelper.cs	2026-11-26 14:46:15.044909113 +0000
++++ sv/Terraria.Social.Steam/WorkshopHelper.cs	2026-11-26 14:23:26.827812192 +0000
+@@ -24,7 +24,7 @@
+ 
+ 				public string Title;
+ 
+-				public Nullable Visibility;
++				public ERemoteStoragePublishedFileVisibility? Visibility;
+ 			}
+ 
+ 			public class Downloader
+@@ -56,7 +56,7 @@
+ 					PublishedFileId_t[] array2 = array;
+ 					for (int i = 0; i < array2.Length; i++)
+ 					{
+-						if (SteamUGC.GetItemInstallInfo(array2[i], ref num, ref empty, 1024u, ref num2))
++						if (SteamUGC.GetItemInstallInfo(array2[i], out num, out empty, 1024u, out num2))
+ 						{
+ 							list.Add(empty);
+ 						}
+@@ -134,8 +134,8 @@
+ 
+ 				private void LoadHooks()
+ 				{
+-					OnSteamUGCQueryCompletedCallResult = CallResult<SteamUGCQueryCompleted_t>.Create((APIDispatchDelegate<SteamUGCQueryCompleted_t>)OnSteamUGCQueryCompleted);
+-					OnSteamUGCRequestUGCDetailsResultCallResult = CallResult<SteamUGCRequestUGCDetailsResult_t>.Create((APIDispatchDelegate<SteamUGCRequestUGCDetailsResult_t>)OnSteamUGCRequestUGCDetailsResult);
++					OnSteamUGCQueryCompletedCallResult = CallResult<SteamUGCQueryCompleted_t>.Create((CallResult<SteamUGCQueryCompleted_t>.APIDispatchDelegate)OnSteamUGCQueryCompleted);
++					OnSteamUGCRequestUGCDetailsResultCallResult = CallResult<SteamUGCRequestUGCDetailsResult_t>.Create((CallResult<SteamUGCRequestUGCDetailsResult_t>.APIDispatchDelegate)OnSteamUGCRequestUGCDetailsResult);
+ 				}
+ 
+ 				public void Prepare()
+@@ -159,7 +159,7 @@
+ 					CSteamID steamID = SteamUser.GetSteamID();
+ 					m_UGCQueryHandle = SteamUGC.CreateQueryUserUGCRequest(steamID.GetAccountID(), (EUserUGCList)0, (EUGCMatchingUGCType)(-1), (EUserUGCListSortOrder)0, SteamUtils.GetAppID(), SteamUtils.GetAppID(), 1u);
+ 					SteamAPICall_t val = SteamUGC.SendQueryUGCRequest(m_UGCQueryHandle);
+-					OnSteamUGCQueryCompletedCallResult.Set(val, (APIDispatchDelegate<SteamUGCQueryCompleted_t>)OnSteamUGCQueryCompleted);
++					OnSteamUGCQueryCompletedCallResult.Set(val, (CallResult<SteamUGCQueryCompleted_t>.APIDispatchDelegate)OnSteamUGCQueryCompleted);
+ 				}
+ 
+ 				private void OnSteamUGCQueryCompleted(SteamUGCQueryCompleted_t pCallback, bool bIOFailure)
+@@ -182,7 +182,7 @@
+ 					SteamUGCDetails_t val = default;
+ 					for (uint num = 0u; num < pCallback.m_unNumResultsReturned; num++)
+ 					{
+-						SteamUGC.GetQueryUGCResult(m_UGCQueryHandle, num, ref val);
++						SteamUGC.GetQueryUGCResult(m_UGCQueryHandle, num, out val);
+ 						ulong publishedFileId = val.m_nPublishedFileId.m_PublishedFileId;
+ 						SteamWorkshopItem value = new SteamWorkshopItem
+ 						{
+@@ -228,8 +228,8 @@
+ 					//IL_00ee: Unknown result type (might be due to invalid IL or missing references)
+ 					_issueReporter = issueReporter;
+ 					_endAction = endAction;
+-					_createItemHook = CallResult<CreateItemResult_t>.Create((APIDispatchDelegate<CreateItemResult_t>)CreateItemResult);
+-					_updateItemHook = CallResult<SubmitItemUpdateResult_t>.Create((APIDispatchDelegate<SubmitItemUpdateResult_t>)UpdateItemResult);
++					_createItemHook = CallResult<CreateItemResult_t>.Create((CallResult<CreateItemResult_t>.APIDispatchDelegate)CreateItemResult);
++					_updateItemHook = CallResult<SubmitItemUpdateResult_t>.Create((CallResult<SubmitItemUpdateResult_t>.APIDispatchDelegate)UpdateItemResult);
+ 					ERemoteStoragePublishedFileVisibility visibility = GetVisibility(publicity);
+ 					_entryData = new SteamWorkshopItem
+ 					{
+@@ -284,7 +284,7 @@
+ 					//IL_000b: Unknown result type (might be due to invalid IL or missing references)
+ 					//IL_0012: Unknown result type (might be due to invalid IL or missing references)
+ 					SteamAPICall_t val = SteamUGC.CreateItem(SteamUtils.GetAppID(), (EWorkshopFileType)0);
+-					_createItemHook.Set(val, (APIDispatchDelegate<CreateItemResult_t>)CreateItemResult);
++					_createItemHook.Set(val, (CallResult<CreateItemResult_t>.APIDispatchDelegate)CreateItemResult);
+ 				}
+ 
+ 				private void CreateItemResult(CreateItemResult_t param, bool bIOFailure)
+@@ -376,7 +376,7 @@
+ 					}
+ 					SteamAPICall_t val2 = SteamUGC.SubmitItemUpdate(val, "");
+ 					_updateHandle = val;
+-					_updateItemHook.Set(val2, (APIDispatchDelegate<SubmitItemUpdateResult_t>)UpdateItemResult);
++					_updateItemHook.Set(val2, (CallResult<SubmitItemUpdateResult_t>.APIDispatchDelegate)UpdateItemResult);
+ 				}
+ 
+ 				private void UpdateItemResult(SubmitItemUpdateResult_t param, bool bIOFailure)
+@@ -493,7 +493,7 @@
+ 					}
+ 					ulong num = default;
+ 					ulong num2 = default;
+-					SteamUGC.GetItemUpdateProgress(_updateHandle, ref num, ref num2);
++					SteamUGC.GetItemUpdateProgress(_updateHandle, out num, out num2);
+ 					if (num2 == 0L)
+ 					{
+ 						return false;
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/AchievementsSocialModule.cs sv/Terraria.Social.WeGame/AchievementsSocialModule.cs
+--- svp/Terraria.Social.WeGame/AchievementsSocialModule.cs	2026-11-26 14:46:14.678902331 +0000
++++ sv/Terraria.Social.WeGame/AchievementsSocialModule.cs	2026-11-26 14:23:26.856976400 +0000
+@@ -113,7 +113,7 @@
+ 			IRailPlayerAchievement myPlayerAchievement = GetMyPlayerAchievement();
+ 			if (myPlayerAchievement != null)
+ 			{
+-				val = myPlayerAchievement.HasAchieved(name, ref flag);
++				val = myPlayerAchievement.HasAchieved(name, out flag);
+ 			}
+ 			if (flag)
+ 			{
+@@ -144,7 +144,7 @@
+ 			IRailPlayerStats myPlayerStats = GetMyPlayerStats();
+ 			if (myPlayerStats != null)
+ 			{
+-				myPlayerStats.GetStatValue(name, ref result);
++				myPlayerStats.GetStatValue(name, out result);
+ 			}
+ 			return result;
+ 		}
+@@ -156,7 +156,7 @@
+ 			IRailPlayerStats myPlayerStats = GetMyPlayerStats();
+ 			if (myPlayerStats != null)
+ 			{
+-				myPlayerStats.GetStatValue(name, ref num);
++				myPlayerStats.GetStatValue(name, out num);
+ 			}
+ 			return (float)num;
+ 		}
+@@ -185,7 +185,7 @@
+ 			if (myPlayerStats != null)
+ 			{
+ 				int num = 0;
+-				if ((int)myPlayerStats.GetStatValue(name, ref num) == 0 && num < value)
++				if ((int)myPlayerStats.GetStatValue(name, out num) == 0 && num < value)
+ 				{
+ 					myPlayerStats.SetStatValue(name, value);
+ 				}
+@@ -216,7 +216,7 @@
+ 			if (myPlayerStats != null)
+ 			{
+ 				double num = 0.0;
+-				if ((int)myPlayerStats.GetStatValue(name, ref num) == 0 && (float)num < value)
++				if ((int)myPlayerStats.GetStatValue(name, out num) == 0 && (float)num < value)
+ 				{
+ 					myPlayerStats.SetStatValue(name, (double)value);
+ 				}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/CloudSocialModule.cs sv/Terraria.Social.WeGame/CloudSocialModule.cs
+--- svp/Terraria.Social.WeGame/CloudSocialModule.cs	2026-11-26 14:46:14.719903091 +0000
++++ sv/Terraria.Social.WeGame/CloudSocialModule.cs	2026-11-26 14:23:26.846610059 +0000
+@@ -28,7 +28,7 @@
+ 				string item = default;
+ 				for (uint num2 = 0u; num2 < fileCount; num2++)
+ 				{
+-					rail_api.RailFactory().RailStorageHelper().GetFileNameAndSize(num2, ref item, ref num);
++					rail_api.RailFactory().RailStorageHelper().GetFileNameAndSize(num2, out item, out num);
+ 					list.Add(item);
+ 				}
+ 				return list;
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/FriendsSocialModule.cs sv/Terraria.Social.WeGame/FriendsSocialModule.cs
+--- svp/Terraria.Social.WeGame/FriendsSocialModule.cs	2026-11-26 14:46:14.679902350 +0000
++++ sv/Terraria.Social.WeGame/FriendsSocialModule.cs	2026-11-26 14:23:26.836661955 +0000
+@@ -17,7 +17,7 @@
+ 		{
+ 			//IL_000c: Unknown result type (might be due to invalid IL or missing references)
+ 			string text = default;
+-			rail_api.RailFactory().RailPlayer().GetPlayerName(ref text);
++			rail_api.RailFactory().RailPlayer().GetPlayerName(out text);
+ 			WeGameHelper.WriteDebugString("GetUsername by wegame" + text);
+ 			return text;
+ 		}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/NetClientSocialModule.cs sv/Terraria.Social.WeGame/NetClientSocialModule.cs
+--- svp/Terraria.Social.WeGame/NetClientSocialModule.cs	2026-11-26 14:46:15.044909113 +0000
++++ sv/Terraria.Social.WeGame/NetClientSocialModule.cs	2026-11-26 14:23:26.849135992 +0000
+@@ -233,7 +233,7 @@
+ 				}
+ 			}
+ 			string text = default;
+-			rail_api.RailFactory().RailUtils().GetLaunchAppParameters((EnumRailLaunchAppType)2, ref text);
++			rail_api.RailFactory().RailUtils().GetLaunchAppParameters((EnumRailLaunchAppType)2, out text);
+ 			ProcessStartInfo startInfo2 = process.StartInfo;
+ 			startInfo2.Arguments = startInfo2.Arguments + " " + text;
+ 			WeGameHelper.WriteDebugString("LaunchLocalServer,cmd_line:" + process.StartInfo.Arguments);
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/WeGameP2PReader.cs sv/Terraria.Social.WeGame/WeGameP2PReader.cs
+--- svp/Terraria.Social.WeGame/WeGameP2PReader.cs	2026-11-26 14:46:14.705902832 +0000
++++ sv/Terraria.Social.WeGame/WeGameP2PReader.cs	2026-11-26 14:23:26.844119777 +0000
+@@ -71,6 +71,7 @@
+ 
+ 		private bool IsPacketAvailable(out uint size)
+ 		{
++			size = 0;
+ 			//IL_001b: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0021: Expected Obj, but got Unknown
+ 			lock (RailLock)
+@@ -78,7 +79,7 @@
+ 				IRailNetwork val = rail_api.RailFactory().RailNetworkHelper();
+ 				RailID val2 = new RailID();
+ 				((RailComparableID)val2).id_ = ((RailComparableID)GetLocalPeer()).id_;
+-				return val.IsDataReady(val2, ref size);
++				return val.IsDataReady(val2, out size);
+ 			}
+ 		}
+ 
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Testing/DebugUtils.cs sv/Terraria.Testing/DebugUtils.cs
+--- svp/Terraria.Testing/DebugUtils.cs	2026-11-26 14:46:14.374896698 +0000
++++ sv/Terraria.Testing/DebugUtils.cs	2026-11-26 14:23:26.895382389 +0000
+@@ -18,12 +18,12 @@
+ 			}
+ 			Point point = (Main.LocalPlayer.Bottom + new Vector2(-8f, 8f)).ToTileCoordinates();
+ 			string text = default;
+-			if (!TileID.Search.TryGetName((int)tile.type, ref text))
++			if (!TileID.Search.TryGetName((int)tile.type, out text))
+ 			{
+ 				text = "Unknown";
+ 			}
+ 			string text2 = default;
+-			if (!WallID.Search.TryGetName((int)tile.wall, ref text2))
++			if (!WallID.Search.TryGetName((int)tile.wall, out text2))
+ 			{
+ 				text2 = "Unknown";
+ 			}
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Testing/ScenarioTestLoadout.cs sv/Terraria.Testing/ScenarioTestLoadout.cs
+--- svp/Terraria.Testing/ScenarioTestLoadout.cs	2026-11-26 14:46:14.620901257 +0000
++++ sv/Terraria.Testing/ScenarioTestLoadout.cs	2026-11-26 14:23:26.885259378 +0000
+@@ -187,7 +187,7 @@
+ 			int type = default;
+ 			foreach (ItemRecord record in records)
+ 			{
+-				if (ItemID.Search.TryGetId(record.Type, ref type))
++				if (ItemID.Search.TryGetId(record.Type, out type))
+ 				{
+ 					Item item = new Item(type);
+ 					item.Prefix(record.Prefix);
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.UI.Chat/ChatManager.cs sv/Terraria.UI.Chat/ChatManager.cs
+--- svp/Terraria.UI.Chat/ChatManager.cs	2026-11-26 14:46:14.966907668 +0000
++++ sv/Terraria.UI.Chat/ChatManager.cs	2026-11-26 14:23:26.899591108 +0000
+@@ -359,7 +359,7 @@
+ 			//IL_004b: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_0074: Expected Obj, but got Unknown
+ 			Color shadowColor = baseColor.MultiplyRGBA(Color.Black);
+-			font.DrawCustomFast((DrawCharacter)((Texture2D tex, Vector2 pos, Rectangle rect, Vector2 _) =>
++			font.DrawCustomFast((ReLogic.Graphics.DynamicSpriteFont.DrawCharacter)((Texture2D tex, Vector2 pos, Rectangle rect, Vector2 _) =>
+ 			{
+ 				tileBatch.SetLayer(layer, 0);
+ 				Vector2[] shadowDirections = ShadowDirections;
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs sv/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs
+--- svp/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs	2026-11-26 14:46:14.273894827 +0000
++++ sv/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs	2026-11-26 14:23:26.960780727 +0000
+@@ -10,13 +10,13 @@
+ 	{
+ 		protected override JsonContract CreateContract(Type objectType)
+ 		{
+-			JsonContract val = ((DefaultContractResolver)this).CreateContract(objectType);
++			JsonContract val = base.CreateContract(objectType);
+ 			if (val is JsonStringContract && objectType != typeof(string))
+ 			{
+ 				TypeConverter converter = TypeDescriptor.GetConverter(objectType);
+ 				if (converter != null && converter.CanConvertTo(typeof(string)) && !converter.CanConvertFrom(typeof(string)))
+ 				{
+-					val = (JsonContract)(object)((DefaultContractResolver)this).CreateObjectContract(objectType);
++					val = (JsonContract)(object)base.CreateObjectContract(objectType);
+ 				}
+ 			}
+ 			if (objectType.IsArray || objectType.IsValueType)
+@@ -29,7 +29,7 @@
+ 		protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization memberSerialization)
+ 		{
+ 			//IL_0002: Unknown result type (might be due to invalid IL or missing references)
+-			JsonProperty val = ((DefaultContractResolver)this).CreateProperty(member, memberSerialization);
++			JsonProperty val = base.CreateProperty(member, memberSerialization);
+ 			if (!val.Writable)
+ 			{
+ 				val.Ignored = true;
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Utilities/UnifiedRandom.cs sv/Terraria.Utilities/UnifiedRandom.cs
+--- svp/Terraria.Utilities/UnifiedRandom.cs	2026-11-26 14:46:14.326895809 +0000
++++ sv/Terraria.Utilities/UnifiedRandom.cs	2026-11-26 14:43:51.588062633 +0000
+@@ -15,6 +15,10 @@
+ 
+ 		private int[] SeedArray = new int[56];
+ 
++		public uint OracleInext => inext;
++
++		public int[] OracleSeedArray => SeedArray;
++
+ 		public UnifiedRandom()
+ 			: this(Environment.TickCount)
+ 		{
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.WorldBuilding/WorldGenConfiguration.cs sv/Terraria.WorldBuilding/WorldGenConfiguration.cs
+--- svp/Terraria.WorldBuilding/WorldGenConfiguration.cs	2026-11-26 14:46:14.348896216 +0000
++++ sv/Terraria.WorldBuilding/WorldGenConfiguration.cs	2026-11-26 14:36:45.957292333 +0000
+@@ -24,13 +24,13 @@
+ 			//IL_0045: Expected Obj, but got Unknown
+ 			//IL_003b: Unknown result type (might be due to invalid IL or missing references)
+ 			JObject val = (JObject)configurationRoot["Biomes"];
+-			if ((int)val == 0)
++			if (val == null)
+ 			{
+ 				val = new JObject();
+ 			}
+ 			_biomeRoot = val;
+ 			JObject val2 = (JObject)configurationRoot["Passes"];
+-			if ((int)val2 == 0)
++			if (val2 == null)
+ 			{
+ 				val2 = new JObject();
+ 			}
+@@ -45,7 +45,7 @@
+ 		public T CreateBiome<T>(string name) where T : MicroBiome, new()
+ 		{
+ 			JToken val = default;
+-			if (_biomeRoot.TryGetValue(name, ref val))
++			if (_biomeRoot.TryGetValue(name, out val))
+ 			{
+ 				return val.ToObject<T>();
+ 			}
+@@ -59,7 +59,7 @@
+ 			//IL_0011: Unknown result type (might be due to invalid IL or missing references)
+ 			//IL_001b: Expected Obj, but got Unknown
+ 			JToken val = default;
+-			if (_passRoot.TryGetValue(name, ref val))
++			if (_passRoot.TryGetValue(name, out val))
+ 			{
+ 				return new GameConfiguration((JObject)val);
+ 			}
