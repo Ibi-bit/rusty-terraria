@@ -1,11 +1,12 @@
 //! Projectile physics, ported from `Projectile.Update`, `AI_001`, the generic
 //! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang`, the
-//! `aiStyle == 4` body for type 7, the `aiStyle == 8` body for type 15 and the
-//! `aiStyle == 17` body for type 43.
+//! `aiStyle == 4` body for type 7, the `aiStyle == 5` body for type 12, the
+//! `aiStyle == 8` body for type 15 and the `aiStyle == 17` body for type 43.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
 //! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4),
-//! Ball O' Fire (type 15, aiStyle 8) and Tombstone (type 43, aiStyle 17) are
+//! Ball O' Fire (type 15, aiStyle 8), Falling Star (type 12, aiStyle 5) and
+//! Tombstone (type 43, aiStyle 17) are
 //! ported: world-bounds despawn, per-style gravity, terminal fall speed,
 //! lifetime, `Collision.TileCollision` against full solid tiles, and the
 //! hatchet's `extraUpdates` sub-steps. Rotation is not dumped, so it is not
@@ -186,6 +187,27 @@ impl ProjectileBody {
         }
     }
 
+    pub fn falling_star(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(12).expect("projectile 12 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            // `SetDefaults` sets `alpha = 50`.
+            alpha: 50,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            tile_collide: stats.tile_collide,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
@@ -228,6 +250,11 @@ impl ProjectileBody {
 
         if self.ai_style == 4 {
             self.step_ai_004();
+            return;
+        }
+
+        if self.ai_style == 5 {
+            self.step_ai_005(world);
             return;
         }
 
@@ -520,6 +547,32 @@ impl ProjectileBody {
         if self.time_left <= 0 {
             self.active = false;
         }
+    }
+
+    fn step_ai_005(&mut self, world: &TileGrid) {
+        if self.tile_collide {
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+
+            if self.velocity != last_velocity {
+                // HandleMovement's final generic else for an unknown type:
+                // move by the resolved step, kill, then `UpdatePosition` adds
+                // the resolved velocity once more before Update returns.
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.active = false;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+        }
+
+        // UpdatePosition.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        self.finish_lifetime();
     }
 
     /// `aiStyle == 8` for type 15 (Ball O' Fire): gravity starts after 20
@@ -1287,6 +1340,55 @@ mod tests {
     fn tombstone_despawns_when_lifetime_ends() {
         let world = grid(100, 100, &[]);
         let mut body = ProjectileBody::tombstone(Vec2::new(100.0, 100.0), Vec2::ZERO, 255);
+        body.time_left = 1;
+        body.step(&world);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.active);
+    }
+
+    #[test]
+    fn falling_star_uses_oracle_defaults() {
+        let body = ProjectileBody::falling_star(Vec2::new(0.0, 0.0), Vec2::new(0.0, 0.0));
+        assert_eq!(body.width, 18);
+        assert_eq!(body.height, 18);
+        assert_eq!(body.time_left, 3600);
+        assert_eq!(body.ai_style, 5);
+        assert_eq!(body.alpha, 50);
+        assert!(body.tile_collide);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn falling_star_keeps_velocity_without_gravity() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::falling_star(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        for _ in 0..40 {
+            body.step(&world);
+        }
+        // Style 5 leaves acceleration to the caller, so velocity is constant.
+        assert_eq!(body.velocity, Vec2::new(4.0, -2.0));
+        assert_eq!(body.position, Vec2::new(260.0, 20.0));
+        assert_eq!(body.ai0, 0.0);
+        assert_eq!(body.time_left, 3560);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn falling_star_hits_floor_and_dies() {
+        let world = grid(4, 100, &[(0, 20), (1, 20), (2, 20), (3, 20)]);
+        let mut body = ProjectileBody::falling_star(Vec2::new(10.0, 300.0), Vec2::new(2.0, 6.0));
+        body.step(&world);
+        assert_eq!(body.velocity, Vec2::new(2.0, 2.0));
+        // HandleMovement moves once before Kill and UpdatePosition moves again.
+        assert_eq!(body.position, Vec2::new(14.0, 304.0));
+        assert_eq!(body.time_left, 3600);
+        assert!(!body.active);
+    }
+
+    #[test]
+    fn falling_star_despawns_when_lifetime_ends() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::falling_star(Vec2::new(100.0, 100.0), Vec2::ZERO);
         body.time_left = 1;
         body.step(&world);
         assert_eq!(body.time_left, 0);
