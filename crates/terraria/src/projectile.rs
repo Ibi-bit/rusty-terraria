@@ -3,15 +3,15 @@
 //! `aiStyle == 4` body for type 7, the `aiStyle == 5` body for type 12, the
 //! `aiStyle == 8` body for type 15, the `aiStyle == 14` body for type 50,
 //! the `aiStyle == 17` body for type 43, the `aiStyle == 21` body for type 76,
-//! the `aiStyle == 25` body for type 99, the `aiStyle == 36` body for type 181
-//! and `AI_040_LeafBlower` for type 206.
+//! the `aiStyle == 25` body for type 99, the `aiStyle == 36` body for type 181,
+//! the `aiStyle == 12` body for type 22 and `AI_040_LeafBlower` for type 206.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
 //! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4),
 //! Ball O' Fire (type 15, aiStyle 8), Falling Star (type 12, aiStyle 5),
 //! Glowstick (type 50, aiStyle 14), Tombstone (type 43, aiStyle 17) and
-//! Boulder (type 99, aiStyle 25), Bee (type 181, aiStyle 36) and Leaf Blower
-//! (type 206, aiStyle 40) are
+//! Boulder (type 99, aiStyle 25), Bee (type 181, aiStyle 36), Water Stream
+//! (type 22, aiStyle 12) and Leaf Blower (type 206, aiStyle 40) are
 //! ported: world-bounds despawn, per-style gravity, terminal fall speed,
 //! lifetime, `Collision.TileCollision` against full solid tiles, slope lifts
 //! for the boulder, and the hatchet's `extraUpdates` sub-steps. Rotation is
@@ -408,6 +408,37 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 22 Water Stream (aiStyle 12).
+    ///
+    /// `SetDefaults` sets `alpha = 255` and `extraUpdates = 2`; the latter is
+    /// not part of the exported projectile table.
+    #[must_use]
+    pub fn water_stream(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(22).expect("projectile 22 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            // `SetDefaults` sets `extraUpdates = 2`.
+            extra_updates: 2,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
@@ -445,6 +476,29 @@ impl ProjectileBody {
                     return;
                 }
                 self.step_ai_036(world);
+            }
+            return;
+        }
+
+        // aiStyle 12 has two `extraUpdates`, so a tick runs three sub-updates,
+        // each with its own world-bounds despawn before the AI.
+        if self.ai_style == 12 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                if !self.active {
+                    break;
+                }
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                self.step_ai_012(world);
             }
             return;
         }
@@ -1085,6 +1139,55 @@ impl ProjectileBody {
         if self.time_left <= 0 {
             self.active = false;
         }
+    }
+
+    /// `aiStyle == 12` for the type 22 Water Stream: one sub-update of the
+    /// type-22 AI, its dry `HandleMovement`, then `UpdatePosition`.
+    ///
+    /// `SetDefaults` starts `scale` at 1; type 22 subtracts 0.01 per update.
+    /// The recorded run dies on a tile after 75 sub-updates, so `scale` is
+    /// still 0.25.
+    ///
+    /// shortcut: the `scale <= 0` kill and the lava-bounce branch that seeds
+    /// its velocity from `ai[2]` are not ported; the recording never reaches
+    /// them (TRTL v1 also carries no lava flag), and the `ai[1] == 1` dust /
+    /// RNG path exists only after a lava bounce.
+    fn step_ai_012(&mut self, world: &TileGrid) {
+        if self.ai0 > 3.0 {
+            self.velocity.y += 0.15;
+        } else {
+            self.ai0 += 1.0;
+        }
+
+        // Dry `HandleMovement` direct-`TileCollision` path; the type-22 speed
+        // never exceeds the 16 px sub-step threshold. `GetCollisionParams`
+        // keeps the full 18x18 body at `position`.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let (position, velocity) =
+            slope_collision(world, self.position, self.velocity, self.width, self.height);
+        let slope_changed = position != self.position;
+        self.position = position;
+        self.velocity = velocity;
+
+        if self.velocity != last_velocity || slope_changed {
+            // `aiStyle 12` falls through to `HandleMovement`'s final else:
+            // move by the resolved step, kill, then `UpdatePosition` adds the
+            // resolved velocity once more. `Update` returns before the
+            // lifetime tick.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.active = false;
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            return;
+        }
+
+        // UpdatePosition and the lifetime tail.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
     }
 
     /// `aiStyle == 14` for the Glowstick (type 50): the generic branch of the
@@ -2131,6 +2234,69 @@ mod tests {
     }
 
     #[test]
+    fn water_stream_uses_oracle_defaults() {
+        let body = ProjectileBody::water_stream(Vec2::ZERO, Vec2::ZERO);
+        assert_eq!(body.width, 18);
+        assert_eq!(body.height, 18);
+        assert_eq!(body.time_left, 3600);
+        assert_eq!(body.ai_style, 12);
+        assert_eq!(body.alpha, 255);
+        assert_eq!(body.extra_updates, 2);
+        assert_eq!(body.penetrate, 5);
+        assert!(body.tile_collide);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn water_stream_holds_velocity_until_fourth_sub_update() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::water_stream(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        // One tick runs three sub-updates; `ai[0]` only counts 0 -> 3, so no
+        // gravity yet.
+        body.step(&world);
+        assert_eq!(body.position, Vec2::new(112.0, 94.0));
+        assert_eq!(body.velocity, Vec2::new(4.0, -2.0));
+        assert_eq!(body.time_left, 3597);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn water_stream_adds_gravity_after_ai0_reaches_four() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::water_stream(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.step(&world);
+        body.step(&world);
+        // The second tick's first update still only increments `ai[0]`; the
+        // next two add 0.15 each.
+        assert_vec_close(body.position, Vec2::new(124.0, 88.45));
+        assert_vec_close(body.velocity, Vec2::new(4.0, -1.7));
+        assert_eq!(body.time_left, 3594);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn water_stream_double_moves_and_dies_on_floor() {
+        let world = grid(4, 100, &[(0, 20), (1, 20), (2, 20), (3, 20)]);
+        let mut body = ProjectileBody::water_stream(Vec2::new(10.0, 300.0), Vec2::new(2.0, 6.0));
+        body.step(&world);
+        // The first sub-update lands: TileCollision resolves Y to 2, the
+        // generic fallback moves and kills, then UpdatePosition moves again.
+        assert!(!body.active);
+        assert_eq!(body.velocity, Vec2::new(2.0, 2.0));
+        assert_eq!(body.position, Vec2::new(14.0, 304.0));
+        // The kill returns before this sub-update's lifetime tick.
+        assert_eq!(body.time_left, 3600);
+    }
+
+    #[test]
+    fn water_stream_despawns_at_world_edge() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::water_stream(Vec2::new(0.0, 50.0), Vec2::new(4.0, -2.0));
+        body.step(&world);
+        assert!(!body.active);
+        assert_eq!(body.time_left, 3600);
+    }
+
     #[test]
     fn glowstick_uses_oracle_defaults() {
         let body = ProjectileBody::glowstick(Vec2::ZERO, Vec2::ZERO);
