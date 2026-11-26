@@ -8,8 +8,9 @@
 //! Cave Bat (`NPC type 49`, `aiStyle 14`), Vulture (`NPC type 61`, `aiStyle
 //! 17`), Antlion (`NPC type 69`, `aiStyle 19`), Spike Ball (`NPC type 70`,
 //! `aiStyle 20`), Blazing Wheel (`NPC type 72`, `aiStyle 21`), Pixie (`NPC
-//! type 75`, `aiStyle 22`), Skeletron Hand (`NPC type 36`, `aiStyle 12`) and
-//! Blue Jellyfish (`NPC type 63`, `aiStyle 18`) AIs.
+//! type 75`, `aiStyle 22`), Skeletron Hand (`NPC type 36`, `aiStyle 12`),
+//! Blue Jellyfish (`NPC type 63`, `aiStyle 18`) and Cursed Hammer (`NPC type
+//! 83`, `aiStyle 23`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -542,6 +543,12 @@ impl Npc {
 		Self::from_stats(npc::BLAZING_WHEEL, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.CursedHammer` (`type 83`, `aiStyle 23`).
+	#[must_use]
+	pub fn cursed_hammer(position: Vec2) -> Self {
+		Self::from_stats(npc::CURSED_HAMMER, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -657,6 +664,7 @@ impl Npc {
 			20 => self.ai_020_spike_ball(world),
 			21 => self.ai_021_blazing_wheel(world),
 			22 => self.ai_022_pixie(world),
+			23 => self.ai_023_cursed_hammer(world),
 			_ => {}
 		}
 
@@ -2501,6 +2509,78 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 23` block of `NPC.AI`, restricted to the Cursed
+	/// Hammer (`type 83`) and its non-colliding flight.
+	///
+	/// `ai[0]` is the flight phase: 0 aims at the player once, 1 coasts while
+	/// decaying, and 2 spins before aiming again.
+	///
+	/// shortcut: the type-179/other lighting colours and the type-specific
+	/// draws are not ported; they do not change simulation state.
+	fn ai_023_cursed_hammer(&mut self, world: &mut World) {
+		self.no_gravity = true;
+		self.no_tile_collide = true;
+		// Type 83 adds a violet light; lighting does not affect the simulation.
+
+		if self.target < 0 || self.target == 255 || world.player_dead {
+			self.target_closest(world);
+		}
+
+		if self.ai[0] == 0.0 {
+			let center = self.center();
+			let mut num347 =
+				world.player_position.x + (world.player_width / 2) as f32 - center.x;
+			let mut num348 =
+				world.player_position.y + (world.player_height / 2) as f32 - center.y;
+			let mut num349 =
+				(f64::from(num347 * num347 + num348 * num348)).sqrt() as f32;
+			// `num350` keeps the original distance but is unused.
+			num349 = 9.0 / num349;
+			num347 *= num349;
+			num348 *= num349;
+			self.velocity.x = num347;
+			self.velocity.y = num348;
+			self.rotation = (f64::from(self.velocity.y)
+				.atan2(f64::from(self.velocity.x)) as f32)
+				+ 0.785;
+			self.ai[0] = 1.0;
+			self.ai[1] = 0.0;
+		} else if self.ai[0] == 1.0 {
+			if self.just_hit {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+			}
+			self.velocity.x *= 0.99;
+			self.velocity.y *= 0.99;
+			self.ai[1] += 1.0;
+			if self.ai[1] >= 100.0 {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+				self.velocity.x = 0.0;
+				self.velocity.y = 0.0;
+			} else {
+				self.rotation = (f64::from(self.velocity.y)
+					.atan2(f64::from(self.velocity.x)) as f32)
+					+ 0.785;
+			}
+		} else {
+			if self.just_hit {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+			}
+			self.velocity.x *= 0.96;
+			self.velocity.y *= 0.96;
+			self.ai[1] += 1.0;
+			let mut num351 = self.ai[1] / 120.0;
+			num351 = 0.1 + num351 * 0.4;
+			self.rotation += num351 * self.direction as f32;
+			if self.ai[1] >= 120.0 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+			}
+		}
+	}
+
 	/// `NPC.Center`.
 	fn center(&self) -> Vec2 {
 		Vec2::new(
@@ -4339,5 +4419,93 @@ mod tests {
 		assert_eq!(npc.ai[2], 0.0);
 		assert!(npc.active);
 		assert_eq!(npc.life, 600);
+	}
+
+	#[test]
+	fn cursed_hammer_defaults() {
+		let npc = Npc::cursed_hammer(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::CURSED_HAMMER);
+		assert_eq!(npc.ai_style, 23);
+		assert_eq!((npc.width, npc.height), (40, 40));
+		assert_eq!((npc.life, npc.life_max), (200, 200));
+	}
+
+	#[test]
+	fn cursed_hammer_targets_the_player_centre_and_starts_coasting() {
+		let mut world = open_world();
+		let mut npc = Npc::cursed_hammer(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+		assert_eq!((npc.ai[0], npc.ai[1]), (1.0, 0.0));
+		assert!(npc.no_gravity && npc.no_tile_collide);
+
+		let dx = 10.0f32 - 120.0;
+		let dy = 21.0f32 - 120.0;
+		let scale = 9.0 / (f64::from(dx * dx + dy * dy)).sqrt() as f32;
+		assert!((npc.velocity.x - dx * scale).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - dy * scale).abs() < 1e-6, "{}", npc.velocity.y);
+		let expected_rotation = ((f64::from(dy * scale)).atan2(f64::from(dx * scale)) as f32)
+			+ 0.785;
+		assert!((npc.rotation - expected_rotation).abs() < 1e-6);
+	}
+
+	#[test]
+	fn cursed_hammer_coasts_for_99_ticks_then_stops() {
+		let mut world = open_world();
+		let mut npc = Npc::cursed_hammer(Vec2::new(100.0, 100.0));
+		npc.ai = [1.0, 99.0, 0.0, 0.0];
+		npc.velocity = Vec2::new(2.0, -0.5);
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (2.0, 0.0));
+		assert_eq!(npc.velocity, Vec2::new(0.0, 0.0));
+		assert_eq!(npc.position, Vec2::new(100.0, 100.0));
+	}
+
+	#[test]
+	fn cursed_hammer_coast_keeps_aiming_while_decaying() {
+		let mut world = open_world();
+		let mut npc = Npc::cursed_hammer(Vec2::new(100.0, 100.0));
+		npc.ai = [1.0, 0.0, 0.0, 0.0];
+		npc.velocity = Vec2::new(3.0, 4.0);
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (1.0, 1.0));
+		assert!((npc.velocity.x - 2.97).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - 3.96).abs() < 1e-6, "{}", npc.velocity.y);
+		let expected_rotation =
+			((f64::from(3.96f32)).atan2(f64::from(2.97f32)) as f32) + 0.785;
+		assert!((npc.rotation - expected_rotation).abs() < 1e-6);
+	}
+
+	#[test]
+	fn cursed_hammer_spin_resets_and_slows() {
+		let mut world = open_world();
+		let mut npc = Npc::cursed_hammer(Vec2::new(100.0, 100.0));
+		npc.ai = [2.0, 119.0, 0.0, 0.0];
+		npc.target = 0;
+		npc.direction = 1;
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (0.0, 0.0));
+		assert!((npc.velocity.x - 0.96).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.rotation - 0.5).abs() < 1e-6, "{}", npc.rotation);
+	}
+
+	#[test]
+	fn cursed_hammer_hit_restarts_the_spin_counter() {
+		let mut world = open_world();
+		let mut npc = Npc::cursed_hammer(Vec2::new(100.0, 100.0));
+		npc.ai = [1.0, 50.0, 0.0, 0.0];
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.just_hit = true;
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (2.0, 1.0));
+		assert!((npc.velocity.x - 0.99).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!(!npc.just_hit);
 	}
 }
