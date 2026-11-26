@@ -26,9 +26,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check shell syntax and progress block
+      - name: Check shell syntax
         shell: bash
-        run: |
-          bash -n scripts/*.sh
-          bash scripts/test-lib.sh
-          bash scripts/progress.sh --check
+        run: bash -n scripts/*.sh
+      - name: Check Steam discovery
+        shell: bash
+        run: bash scripts/test-lib.sh
+      - name: Check progress block
+        shell: bash
+        run: bash scripts/progress.sh --check
