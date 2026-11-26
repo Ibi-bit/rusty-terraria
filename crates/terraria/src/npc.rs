@@ -588,6 +588,12 @@ impl Npc {
 		Self::from_stats(npc::ORCA, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.StatueMimic` (`type 690`, `aiStyle 126`).
+	#[must_use]
+	pub fn statue_mimic(position: Vec2) -> Self {
+		Self::from_stats(npc::STATUE_MIMIC, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.PirateGhost` (`type 662`, `aiStyle 122`).
 	#[must_use]
 	pub fn pirate_ghost(position: Vec2) -> Self {
@@ -1458,6 +1464,7 @@ impl Npc {
 			121 => self.ai_121_queen_slime_boss(world),
 			122 => self.ai_122_pirate_ghost(world),
 			123 => self.ai_123_deerclops(world),
+			126 => self.ai_126_statue_mimic(world),
 			_ => {}
 		}
 
@@ -14709,6 +14716,226 @@ impl Npc {
 	}
 
 
+	/// `AI_126_StatueMimic` (`NPC type 690`).
+	///
+	/// shortcut: `timeLeft`, `immortal`/`dontTakeDamage`, `netUpdate` and the
+	/// sound cues are not modelled. The recording never leaves the
+	/// statue-idle branch (`ai[0] == 0`), where only `ai[1]` (the statue style)
+	/// and the shared gravity/collision pass matter.
+	fn ai_126_statue_mimic(&mut self, world: &mut World) {
+		// `if (noTileCollide) wet = false`; liquid is not modelled.
+		if self.ai[0] == 0.0 {
+			// `timeLeft = 60`; despawn timing is not modelled.
+			let old_direction = self.direction;
+			self.target_closest(world);
+			self.direction = old_direction;
+			if world.net_mode == 1 {
+				return;
+			}
+			if self.local_ai[1] == 0.0 {
+				self.local_ai[1] = 1.0;
+				let mut style = world.rng.next_below(83);
+				while (43..=49).contains(&style) {
+					style = world.rng.next_below(83);
+				}
+				self.ai[1] = style as f32;
+			}
+			self.local_ai[0] += 1.0;
+			let player_center = Vec2::new(
+				world.player_position.x + world.player_width as f32 / 2.0,
+				world.player_position.y + world.player_height as f32 / 2.0,
+			);
+			let center = self.center();
+			let vector = Vec2::new(center.x - player_center.x, center.y - player_center.y);
+			if !world.player_dead && vector_length(vector) < 96.0 {
+				if can_hit(
+					&world.tiles,
+					self.position,
+					self.width,
+					self.height,
+					world.player_position,
+					world.player_width,
+					world.player_height,
+				) {
+					self.ai[0] = 1.0;
+				}
+			} else {
+				if !(self.local_ai[0] >= 10.0) {
+					return;
+				}
+				self.local_ai[0] = 0.0;
+				if can_any_player_see_this_tile(
+					world,
+					center.x as i32 / 16,
+					self.bottom().y as i32 / 16,
+				) {
+					return;
+				}
+				let num = 0;
+				let mut num2;
+				let mut num3;
+				if (player_center.x - center.x).abs() < 960.0 {
+					num2 = ((player_center.x - 960.0 - num as f32) / 16.0) as i32;
+					num3 = ((player_center.x + 960.0 + num as f32) / 16.0) as i32;
+				} else if player_center.x < center.x {
+					num2 = ((player_center.x + 960.0 + num as f32) / 16.0) as i32;
+					num3 = (center.x / 16.0) as i32;
+				} else {
+					num2 = (center.x / 16.0) as i32;
+					num3 = ((player_center.x - 960.0 - num as f32) / 16.0) as i32;
+				}
+				let mut num4;
+				let mut num5;
+				if (player_center.y - center.y).abs() < 600.0 {
+					num4 = ((player_center.y - 600.0 - num as f32) / 16.0) as i32;
+					num5 = ((player_center.y + 600.0 + num as f32) / 16.0) as i32;
+				} else if player_center.y < center.y {
+					num4 = ((player_center.y + 600.0 + num as f32) / 16.0) as i32;
+					num5 = (center.y / 16.0) as i32;
+				} else {
+					num4 = (center.y / 16.0) as i32;
+					num5 = ((player_center.y - 600.0 - num as f32) / 16.0) as i32;
+				}
+				for _ in 0..10 {
+					let num7 = world.rng.next_range(num2, num3);
+					let mut num8 = world.rng.next_range(num4, num5);
+					let mut flag = false;
+					for _ in 0..10 {
+						if solid_tile2_statue(world, num7, num8)
+							&& solid_tile2_statue(world, num7 + 1, num8)
+						{
+							if !can_any_player_see_this_tile(world, num7 + 1, num8) {
+								flag = true;
+							}
+							break;
+						}
+						num8 += 1;
+					}
+					if flag && is_this_a_good_place_for_a_statue_mimic(world, num7, num8) {
+						let vector2 = Vec2::new(
+							(num7 * 16 + 16) as f32 - (self.width / 2) as f32,
+							(num8 * 16) as f32 - self.height as f32,
+						);
+						let vector3 = Vec2::new(
+							self.position.x - world.player_position.x,
+							self.position.y - world.player_position.y,
+						);
+						let vector4 = Vec2::new(
+							vector2.x - world.player_position.x,
+							vector2.y - world.player_position.y,
+						);
+						if vector_length(vector4) < vector_length(vector3) {
+							if vector2.x < self.position.x {
+								self.direction = -1;
+							} else if vector2.x > self.position.x {
+								self.direction = 1;
+							}
+							self.position = vector2;
+							break;
+						}
+					}
+				}
+			}
+			return;
+		}
+
+		let player_center = Vec2::new(
+			world.player_position.x + world.player_width as f32 / 2.0,
+			world.player_position.y + world.player_height as f32 / 2.0,
+		);
+		let player_bottom_y = world.player_position.y + world.player_height as f32;
+		let player_top_y = world.player_position.y;
+		let player_left_x = world.player_position.x;
+		let player_right_x = world.player_position.x + world.player_width as f32;
+
+		let mut flag2 = false;
+		if self.local_ai[2] == 0.0 {
+			self.local_ai[2] = 1.0;
+		}
+		if self.velocity.y > 0.0 && self.top().y > player_bottom_y {
+			if solid_collision(&world.tiles, self.position, self.width, self.height) {
+				flag2 = true;
+			}
+		} else if self.velocity.y == 0.0 {
+			let num9 = 20.0;
+			self.velocity.x = 0.0;
+			self.ai[2] -= 1.0;
+			if self.ai[2] <= 0.0 {
+				self.ai[2] = num9;
+				flag2 = true;
+			}
+		}
+		let mut flag3 = false;
+		if self.position.x + self.width as f32 >= player_left_x
+			&& self.position.x <= player_right_x
+		{
+			if self.bottom().y < player_top_y {
+				self.velocity.x *= 0.75;
+				if self.velocity.y < 0.0 {
+					self.velocity.y *= 0.75;
+				}
+			}
+			flag3 = true;
+		}
+		if world.player_dead {
+			if self.ai[3] == 0.0 {
+				self.ai[3] = 300.0;
+			}
+			if self.ai[3] > 200.0 {
+				flag3 = true;
+				self.ai[3] -= 1.0;
+			}
+		} else if self.ai[3] > 0.0 {
+			self.ai[3] -= 1.0;
+		}
+		if flag2 {
+			self.no_tile_collide = true;
+			self.target_closest(world);
+			let mut num10 = (self.bottom().y - player_bottom_y) / 40.0;
+			num10 = if world.player_dead {
+				0.0
+			} else {
+				num10.clamp(0.0, 10.0)
+			};
+			self.velocity.y = -9.01 - num10;
+			let mut num11 = (self.center().x - player_center.x).abs() / 50.0;
+			if num11 > 12.0 {
+				num11 = 12.0;
+			}
+			self.velocity.x = (4.0 + num11) * self.direction as f32;
+		} else {
+			if self.velocity.y == 0.0 {
+				return;
+			}
+			if world.player_dead && flag3 && self.bottom().y < player_bottom_y {
+				self.velocity.y = 16.0;
+			} else if flag3 && self.bottom().y < player_top_y {
+				self.velocity.y = 16.0;
+			} else {
+				if self.velocity.y > 0.0 {
+					self.velocity.y += self.gravity(world);
+				}
+				if !world.player_dead {
+					if self.direction > 0 && self.center().x > player_center.x {
+						self.velocity.x *= 0.96;
+						self.velocity.y *= 0.96;
+					}
+					if self.direction < 0 && self.center().x < player_center.x {
+						self.velocity.x *= 0.96;
+						self.velocity.y *= 0.96;
+					}
+				}
+			}
+			if self.velocity.y < 0.0 {
+				self.no_tile_collide = true;
+			} else if flag3 && self.bottom().y < player_top_y {
+				self.no_tile_collide = true;
+			} else if !solid_collision(&world.tiles, self.position, self.width, self.height) {
+				self.no_tile_collide = false;
+			}
+		}
+	}
+
 	/// `AI_110_Betsy` (`NPC type 551`, `aiStyle 110`).
 	///
 	/// shortcut: sounds, dust, gore, networking and the Eternia summon spawns
@@ -16835,6 +17062,57 @@ fn player_overlaps(
 		&& player_position.x < npc_position.x + npc_width as f32
 		&& player_position.y + player_height as f32 > npc_position.y
 		&& player_position.y < npc_position.y + npc_height as f32
+}
+
+/// `NPC.CanAnyPlayerSeeThisTile` for the single tracked player, which is
+/// always active in a recording. `sWidth`/`sHeight` are the screen-size
+/// properties (1920/1200), not the NPC's own dimensions.
+fn can_any_player_see_this_tile(world: &World, x: i32, y: i32) -> bool {
+	let num = 32;
+	let rect = Vec2::new(
+		(x * 16 - 1920 / 2 - num / 2) as f32,
+		(y * 16 - 1200 / 2 - num / 2) as f32,
+	);
+	let player = Vec2::new(
+		world.player_position.x as i32 as f32,
+		world.player_position.y as i32 as f32,
+	);
+	player_overlaps(
+		player,
+		world.player_width,
+		world.player_height,
+		rect,
+		1920 + num,
+		1200 + num,
+	)
+}
+
+/// `WorldGen.SolidTile2` at a tile coordinate. A null tile is solid; platform
+/// half bricks are not, but platform top slopes are.
+fn solid_tile2_statue(world: &World, x: i32, y: i32) -> bool {
+	let Some(tile) = world.tiles.get(x, y) else {
+		return true;
+	};
+	let slope = world.tiles.slope(x, y);
+	let half_brick = world.half_bricks.contains(&(x, y));
+	let top_slope = slope == 1 || slope == 2;
+	tile.active
+		&& tile_traits::is_solid(tile.tile_type)
+		&& ((tile.tile_type == 19 && (half_brick || top_slope)) || slope == 0)
+		&& !half_brick
+}
+
+/// `NPC.IsThisAGoodPlaceForAStatueMimic`.
+fn is_this_a_good_place_for_a_statue_mimic(world: &World, x: i32, y: i32) -> bool {
+	let empty = |x: i32, y: i32| !world.tiles.get(x, y).is_some_and(|tile| tile.active);
+	solid_tile2_statue(world, x, y)
+		&& solid_tile2_statue(world, x + 1, y)
+		&& empty(x, y - 1)
+		&& empty(x, y - 2)
+		&& empty(x, y - 3)
+		&& empty(x + 1, y - 1)
+		&& empty(x + 1, y - 2)
+		&& empty(x + 1, y - 3)
 }
 
 /// `Collision.TileCollision` for full solid tiles. Slopes and half bricks are
