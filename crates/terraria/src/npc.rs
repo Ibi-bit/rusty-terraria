@@ -365,6 +365,12 @@ impl ParentNpc {
 impl Npc {
 	/// `NPC.SetDefaults` for `NPCID.BlueSlime`.
 	#[must_use]
+	/// `NPC.SetDefaults` for `NPCID.DD2OgreT3` (`type 577`, `aiStyle 107`).
+	#[must_use]
+	pub fn dd2_ogre_t3(position: Vec2) -> Self {
+		Self::from_stats(npc::DD2_OGRE_T3, position)
+	}
+
 	pub fn blue_slime(position: Vec2) -> Self {
 		Self {
 			npc_type: npc::BLUE_SLIME,
@@ -1477,6 +1483,7 @@ impl Npc {
 			101 => self.ai_101_ancient_doom(world),
 			102 => self.ai_102_sand_elemental(world),
 			103 => self.ai_103_sand_shark(world),
+			107 => self.ai_107_improved_walkers(world),
 			110 => self.ai_110_betsy(world),
 			117 => self.ai_117_blood_nautilus(world),
 			121 => self.ai_121_queen_slime_boss(world),
@@ -10719,6 +10726,242 @@ impl Npc {
 	///
 	/// shortcut: `dontTakeDamage` and `netUpdate` are not modelled; nothing
 	/// else in the port reads them.
+	/// `AI_107_ImprovedWalkers`, restricted to `NPCID.DD2OgreT3`
+	/// (`type 577`, `aiStyle 107`).
+	///
+	/// shortcut: the flag3/flag4 projectile and ground-pound countdowns only act
+	/// while `ai[0] > 0`, the flag35 StepUp/door/jump probes, sounds, dust,
+	/// gore, networking and projectile spawns are presentation/child-entity
+	/// effects, and the recorded run keeps `ai[0] == 0` on flat ground, so none
+	/// of them feeds back into this NPC's position, velocity or `ai` counters.
+	fn ai_107_improved_walkers(&mut self, world: &mut World) {
+		let target_center = player_center(world);
+		let has_target = self.target >= 0 && self.target < 255 && !world.player_dead;
+
+		// `flag2`: a fighter using the DD2 portal appear effect is airborne
+		// while its target is out of line of sight / behind it.
+		let mut flag2 = false;
+		if has_target {
+			let dx = target_center.x - self.center().x;
+			let sign = if dx > 0.0 {
+				1
+			} else if dx < 0.0 {
+				-1
+			} else {
+				0
+			};
+			flag2 = !can_hit(&world.tiles, self.center(), 0, 0, target_center, 0, 0)
+				&& (self.direction == sign
+					|| (self.no_gravity
+						&& distance(self.center(), target_center) > 50.0
+						&& self.center().y > target_center.y));
+		}
+		flag2 &= self.ai[0] <= 0.0;
+
+		if flag2 {
+			if self.velocity.y == 0.0 || (target_center.y - self.center().y).abs() > 800.0 {
+				self.no_gravity = true;
+				self.no_tile_collide = true;
+			}
+		} else {
+			self.no_gravity = false;
+			self.no_tile_collide = false;
+		}
+
+		let mut flag5 = false;
+		let mut num4 = 40.0f32;
+		let mut num5 = 30i32;
+		let mut num6 = 0.0f32;
+		let mut num7 = 0.9f32;
+		let num21 = 30i32;
+		let num23 = 1.0f32;
+		let num24 = 0.07f32;
+		let num25 = 0.8f32;
+
+		// `case 576: case 577:` in the shared walker switch.
+		num6 = 60.0;
+		num4 = 130.0;
+		num5 = 44;
+		flag5 = true;
+		num7 = 0.7f32;
+		if self.local_ai[0] > 0.0 {
+			self.local_ai[0] -= 1.0;
+		}
+		if self.ai[0] <= 0.0 {
+			let num33 = self.ai[1];
+			let num34 = distance(self.center(), target_center);
+			if self.local_ai[3] >= 60.0 {
+				if num34 <= num4 + 300.0 && self.local_ai[0] <= 0.0 {
+					self.ai[1] = 2.0;
+				} else if num34 > num4 + 30.0 {
+					self.ai[1] = 1.0;
+				} else if num34 <= num4 {
+					self.ai[1] = 0.0;
+					if num33 == 1.0 {
+						self.ai[0] = 0.0;
+					}
+				}
+			}
+		} else if self.ai[1] == 2.0 {
+			self.local_ai[0] = 300.0;
+		}
+
+		match self.ai[1] as i32 {
+			0 => {
+				num5 = 44;
+			}
+			2 => {
+				num5 = 90;
+				num4 = 250.0;
+			}
+			1 => {
+				num5 = 90;
+				num4 = 1000.0;
+				num6 = 240.0;
+			}
+			_ => {}
+		}
+		if self.ai[0] < -num6 {
+			self.ai[0] = -num6;
+		}
+
+		// flag28 (same-type separation) stays false.
+
+		// `flag29` (FighterUsesDD2PortalAppearEffect) is true for type 577.
+		if self.local_ai[3] == 0.0 {
+			self.alpha = 255.0;
+		}
+		if self.local_ai[3] < 60.0 {
+			self.local_ai[3] += 1.0;
+			self.alpha -= 5.0;
+			if self.alpha < 0.0 {
+				self.alpha = 0.0;
+			}
+		}
+
+		// flag27 and the flag35 jump probe stay false on the flat run.
+
+		let mut flag24 = false;
+		let flag12 = false;
+		let flag20 = false;
+		let flag22 = false;
+
+		if flag5 {
+			if self.ai[0] < 0.0 {
+				self.ai[0] += 1.0;
+			}
+			if self.ai[0] == 0.0
+				&& self.velocity.y == 0.0
+				&& has_target
+				&& (can_hit(
+					&world.tiles,
+					self.position,
+					self.width,
+					self.height,
+					world.player_position,
+					world.player_width,
+					world.player_height,
+				) || can_hit_line(&world.tiles, self.center(), target_center))
+				&& distance(self.center(), target_center) < num4
+			{
+				self.ai[0] = num5 as f32;
+			}
+			if self.ai[0] > 0.0 {
+				self.sprite_direction = self.direction;
+				self.velocity.x *= num7;
+				flag24 = true;
+				self.ai[3] = 0.0;
+				self.ai[0] -= 1.0;
+				if self.ai[0] == 0.0 {
+					self.ai[0] = -num6;
+				}
+			}
+		}
+
+		// flag3/flag4 only act while `ai[0] > 0`; the recorded run keeps it 0.
+
+		// `if (!flag17 & flag18)`; flag17 is false and flag18 stays true here.
+		if !((flag12 || flag5) && self.ai[0] > 0.0) {
+			if self.velocity.y == 0.0 && self.velocity.x * (self.direction as f32) < 0.0 {
+				// flag19 is only consumed by the skipped jump probe.
+			}
+			if self.position.x == self.old_position.x || self.ai[3] >= num21 as f32 {
+				self.ai[3] += 1.0;
+			} else if self.velocity.x.abs() > 0.9 && self.ai[3] > 0.0 {
+				self.ai[3] -= 1.0;
+			}
+			if self.ai[3] > (num21 * 10) as f32 {
+				self.ai[3] = 0.0;
+			}
+			if has_target
+				&& self.hitbox().intersects(&Rect {
+					x: world.player_position.x as i32,
+					y: world.player_position.y as i32,
+					width: world.player_width,
+					height: world.player_height,
+				})
+			{
+				self.ai[3] = 0.0;
+			}
+			if self.ai[3] == num21 as f32 {
+				self.no_gravity = true;
+				self.no_tile_collide = true;
+				self.position.x += (self.direction * self.width * 2) as f32;
+				return;
+			}
+		}
+
+		if !flag20 {
+			if (self.ai[3] < num21 as f32) && true {
+				// `TargetClosestOldOnesInvasion`: the Eternia crystal and
+				// players within 200px; only the player target is modelled.
+				if has_target && distance(self.center(), target_center) <= 200.0 {
+					self.target = 0;
+					let rect_center_x =
+						world.player_position.x + (world.player_width / 2) as f32;
+					self.direction = if rect_center_x < self.center().x { -1 } else { 1 };
+				}
+			} else if !flag22 {
+				if self.velocity.x == 0.0 {
+					if self.velocity.y == 0.0 {
+						self.ai[2] += 1.0;
+						if self.ai[2] >= 2.0 {
+							self.direction *= -1;
+							self.sprite_direction = self.direction;
+							self.ai[2] = 0.0;
+						}
+					}
+				} else if self.ai[2] != 0.0 {
+					self.ai[2] = 0.0;
+				}
+				if self.direction == 0 {
+					self.direction = 1;
+				}
+			}
+		}
+
+		if !flag24 {
+			if self.velocity.x < -num23 || self.velocity.x > num23 {
+				if self.velocity.y == 0.0 {
+					self.velocity.x *= num25;
+					self.velocity.y *= num25;
+				}
+			} else if (self.velocity.x < num23 && self.direction == 1)
+				|| (self.velocity.x > -num23 && self.direction == -1)
+			{
+				self.velocity.x =
+					(self.velocity.x + num24 * self.direction as f32).clamp(-num23, num23);
+			}
+		}
+
+		// `flag12` stays false; the StepUp and jump probes are skipped.
+
+		if !flag2 || !self.no_tile_collide {
+			return;
+		}
+		// `flag2 && noTileCollide` free-flight branch is unreachable here.
+	}
+
 	fn ai_091_granite_flyer(&mut self, world: &mut World) {
 		self.no_gravity = true;
 		self.no_tile_collide = false;
