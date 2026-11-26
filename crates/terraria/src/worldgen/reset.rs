@@ -15,6 +15,7 @@ const BEACH_SAND_RANDOM_CENTER: i32 = 320;
 const BEACH_SAND_RANDOM_WIDTH_RANGE: i32 = 20;
 const BEACH_SAND_DUNGEON_EXTRA_WIDTH: i32 = 40;
 const BEACH_SAND_JUNGLE_EXTRA_WIDTH: i32 = 20;
+const DUNGEON_BEACH_PADDING: i32 = 50;
 
 /// The `Reset` values the implemented passes read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,6 +27,10 @@ pub struct ResetValues {
 	pub snow_origin_right: i32,
 	/// `GenVars.CurrentDungeonGenVars.dungeonSide == DungeonSide.Right`.
 	pub dungeon_side_right: bool,
+	/// `GenVars.CurrentDungeonGenVars.dungeonLocation`.
+	pub dungeon_location: i32,
+	/// `GenVars.crimsonLeft`, deciding which half the evil biome prefers.
+	pub crimson_left: bool,
 	/// `GenVars.copper`/`iron`/`silver`/`gold`, the tier that `OresAndShinies`
 	/// places.
 	pub copper: u16,
@@ -47,7 +52,7 @@ pub fn reset_values(seed: i32, width: i32) -> ResetValues {
 	let mut rng = UnifiedRandom::new(seed);
 
 	rng.next_below(5); // jungleHut
-	rng.next_below(2); // crimsonLeft
+	let crimson_left = rng.next_below(2) == 1;
 	randomize_weather(&mut rng);
 
 	// hellChestItem shuffle: 5, 4, 3, 2, 1 items left.
@@ -123,6 +128,27 @@ pub fn reset_values(seed: i32, width: i32) -> ResetValues {
 		BEACH_SAND_JUNGLE_EXTRA_WIDTH
 	};
 
+	// Small synthetic test worlds cannot hold a dungeon; only the real oracle
+	// sizes reach this draw. Skipping it cannot affect earlier values because
+	// nothing after it reads the RNG in this prefix.
+	let dungeon_location = if side_left {
+		let min = left_beach_end + DUNGEON_BEACH_PADDING;
+		let max = (width as f64 * 0.2) as i32;
+		if min < max {
+			rng.next_range(min, max)
+		} else {
+			0
+		}
+	} else {
+		let min = (width as f64 * 0.8) as i32;
+		let max = right_beach_start - DUNGEON_BEACH_PADDING;
+		if min < max {
+			rng.next_range(min, max)
+		} else {
+			0
+		}
+	};
+
 	ResetValues {
 		left_beach_end,
 		right_beach_start,
@@ -130,6 +156,8 @@ pub fn reset_values(seed: i32, width: i32) -> ResetValues {
 		snow_origin_left,
 		snow_origin_right,
 		dungeon_side_right: !side_left,
+		dungeon_location,
+		crimson_left,
 		copper,
 		iron,
 		silver,
