@@ -2,6 +2,14 @@
 # Reject generated game material and oversized blobs before they enter history.
 set -euo pipefail
 
+repo=$(git rev-parse --show-toplevel)
+
+# Keep the README progress block in every commit.
+if [ -f "$repo/progress.tsv" ] && [ -x "$repo/scripts/progress.sh" ]; then
+	"$repo/scripts/progress.sh" --write
+	git add README.md
+fi
+
 bad=$(git diff --cached --name-only --diff-filter=ACM | grep -Ei \
 	'(^|/)(oracle|dumps|logs|worktrees)/|\.(cs|xnb|xwb|xsb|dll|exe|pdb|wav|mp3|ogg|png|jpg|jpeg|webp|ttf|otf)$' || true)
 
