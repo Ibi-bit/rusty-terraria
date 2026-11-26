@@ -1,8 +1,9 @@
 //! NPC record plus the Blue Slime (`NPC type 1`, `aiStyle 1`), Demon Eye
 //! (`NPC type 2`, `aiStyle 2`), Zombie (`NPC type 3`, `aiStyle 3`), Eye of
 //! Cthulhu (`NPC type 4`, `aiStyle 4`), Eater of Souls (`NPC type 6`,
-//! `aiStyle 5`), Cursed Skull (`NPC type 34`, `aiStyle 10`) and Cave Bat
-//! (`NPC type 49`, `aiStyle 14`) AIs.
+//! `aiStyle 5`), Servant of Cthulhu (`NPC type 5`, `aiStyle 5`), Cursed Skull
+//! (`NPC type 34`, `aiStyle 10`) and Cave Bat (`NPC type 49`, `aiStyle 14`)
+//! AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -224,6 +225,37 @@ impl Npc {
 	#[must_use]
 	pub fn devourer(position: Vec2) -> Self {
 		Self::eater_of_souls(position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.ServantofCthulhu` (`type 5`, `aiStyle 5`).
+	#[must_use]
+	pub fn servant_of_cthulhu(position: Vec2) -> Self {
+		let stats = crate::data::npc(npc::SERVANTOF_CTHULHU as u16)
+			.expect("Servant of Cthulhu stats exist");
+		Self {
+			npc_type: npc::SERVANTOF_CTHULHU,
+			ai_style: stats.ai_style as i16,
+			position,
+			velocity: Vec2::new(0.0, 0.0),
+			direction: 0,
+			direction_y: 0,
+			width: stats.width,
+			height: stats.height,
+			life: stats.life_max,
+			life_max: stats.life_max,
+			ai: [0.0; 4],
+			target: 255,
+			active: true,
+			// `NPC.value` is not in the entity table; no ported AI reads it.
+			value: 0.0,
+			old_velocity: Vec2::new(0.0, 0.0),
+			old_position: Vec2::new(0.0, 0.0),
+			scale: stats.scale,
+			collide_x: false,
+			collide_y: false,
+			no_gravity: stats.no_gravity,
+			no_tile_collide: stats.no_tile_collide,
+		}
 	}
 
 	/// `NPC.SetDefaults` for `NPCID.CursedSkull`.
@@ -720,19 +752,21 @@ impl Npc {
 	}
 
 	/// `AI_005_EaterOfSouls`, restricted to `NPCID.EaterOfSouls` (`type 6`)
-	/// on the dry path.
+	/// and `NPCID.ServantofCthulhu` (`type 5`) on the dry path.
 	///
 	/// shortcut: the other `aiStyle == 5` types, the remix steering
-	/// constants, the good-world spawn and the water/despawn branches are not
-	/// ported; the recorded Eater of Souls never reaches them.
+	/// constants, the good-world spawn and the water branches are not ported;
+	/// the recorded Servant and Eater never reach them. `EncourageDespawn` is
+	/// also omitted because this slice has no despawn timer.
 	fn ai_005_eater_of_souls(&mut self, world: &World) {
 		// `target <= 255` is always true for a byte target, so the port always
 		// re-targets the single tracked player.
 		self.target_closest(world);
 
-		let num = 4.0f32;
-		let mut num2 = 0.02f32;
-		if self.npc_type == npc::EATEROF_SOULS && world.expert_mode {
+		let is_eater = self.npc_type == npc::EATEROF_SOULS;
+		let num = if is_eater { 4.0f32 } else { 5.0f32 };
+		let mut num2 = if is_eater { 0.02f32 } else { 0.03f32 };
+		if is_eater && world.expert_mode {
 			num2 = 0.035;
 		}
 
@@ -756,41 +790,62 @@ impl Npc {
 			num5 *= num6;
 		}
 
-		// `type == 6` sets `num8` and clears `flag4`.
-		if num7 > 100.0 {
-			self.ai[0] += 1.0;
-			if self.ai[0] > 0.0 {
-				self.velocity.y += 0.023;
-			} else {
-				self.velocity.y -= 0.023;
+		// `num8` is the eater family whose far-target recoil runs; the
+		// Servant (`type 5`) only reaches the steering below. `flag4` is false
+		// and `flag5` is true for both ported types' reachable branches.
+		let num8 = is_eater;
+		let flag4 = false;
+		let flag5 = !is_eater;
+		if num8 || flag4 {
+			if num7 > 100.0 || flag4 {
+				self.ai[0] += 1.0;
+				if self.ai[0] > 0.0 {
+					self.velocity.y += 0.023;
+				} else {
+					self.velocity.y -= 0.023;
+				}
+				if self.ai[0] < -100.0 || self.ai[0] > 100.0 {
+					self.velocity.x += 0.023;
+				} else {
+					self.velocity.x -= 0.023;
+				}
+				if self.ai[0] > 200.0 {
+					self.ai[0] = -200.0;
+				}
 			}
-			if self.ai[0] < -100.0 || self.ai[0] > 100.0 {
-				self.velocity.x += 0.023;
-			} else {
-				self.velocity.x -= 0.023;
+			if num7 < 150.0 && is_eater {
+				self.velocity.x += num4 * 0.007;
+				self.velocity.y += num5 * 0.007;
 			}
-			if self.ai[0] > 200.0 {
-				self.ai[0] = -200.0;
-			}
-		}
-		if num7 < 150.0 {
-			self.velocity.x += num4 * 0.007;
-			self.velocity.y += num5 * 0.007;
 		}
 
-		// `flag5` is false for type 6, so the steering does not double-step.
+		// `flag5` double-steps the Servant's steering; the Eater takes the
+		// single step.
 		if self.velocity.x < num4 {
 			self.velocity.x += num2;
+			if flag5 && self.velocity.x < 0.0 && num4 > 0.0 {
+				self.velocity.x += num2;
+			}
 		} else if self.velocity.x > num4 {
 			self.velocity.x -= num2;
+			if flag5 && self.velocity.x > 0.0 && num4 < 0.0 {
+				self.velocity.x -= num2;
+			}
 		}
 		if self.velocity.y < num5 {
 			self.velocity.y += num2;
+			if flag5 && self.velocity.y < 0.0 && num5 > 0.0 {
+				self.velocity.y += num2;
+			}
 		} else if self.velocity.y > num5 {
 			self.velocity.y -= num2;
+			if flag5 && self.velocity.y > 0.0 && num5 < 0.0 {
+				self.velocity.y -= num2;
+			}
 		}
 
-		// Type 6 uses `num15 = 0.4f` for the collision bounce.
+		// Type 6 uses `num15 = 0.4f` for the collision bounce. The Servant has
+		// `noTileCollide`, so its collide flags never become true.
 		if self.collide_x {
 			self.velocity.x = self.old_velocity.x * -0.4;
 			if self.direction == -1 && self.velocity.x > 0.0 && self.velocity.x < 2.0 {
@@ -808,6 +863,13 @@ impl Npc {
 			if self.velocity.y < 0.0 && self.velocity.y > -1.5 {
 				self.velocity.y = -2.0;
 			}
+		}
+
+		// `Main.IsItDay()` excludes the Eater but not the Servant; a dead
+		// tracked player triggers it for either type.
+		if (self.npc_type == npc::SERVANTOF_CTHULHU && world.day_time) || world.player_dead {
+			self.velocity.y -= num2 * 2.0;
+			// EncourageDespawn(10) is not modelled (no timeLeft in this slice).
 		}
 	}
 
@@ -1652,6 +1714,70 @@ mod tests {
 
 		// 4 * -0.4 = -1.6, outside the 1.5 floor band.
 		assert!((npc.velocity.y - -1.6).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn servant_of_cthulhu_defaults() {
+		let npc = Npc::servant_of_cthulhu(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::SERVANTOF_CTHULHU);
+		assert_eq!(npc.ai_style, 5);
+		assert_eq!((npc.width, npc.height), (20, 20));
+		assert_eq!((npc.life, npc.life_max), (8, 8));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn servant_of_cthulhu_steers_with_the_faster_type_five_step() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		world.day_time = false;
+		let mut npc = Npc::servant_of_cthulhu(Vec2::new(400.0, 400.0));
+		npc.update(&mut world);
+
+		// The servant's `num2` is 0.03, not the eater's 0.02.
+		assert!((npc.velocity.x - -0.03).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - -0.03).abs() < 1e-6, "{}", npc.velocity.y);
+		assert!((npc.position.x - 399.97).abs() < 1e-5, "{}", npc.position.x);
+		assert!((npc.position.y - 399.97).abs() < 1e-5, "{}", npc.position.y);
+	}
+
+	#[test]
+	fn servant_of_cthulhu_double_steps_when_steering_through_zero() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(1000.0, 0.0);
+		world.day_time = false;
+		let mut npc = Npc::servant_of_cthulhu(Vec2::new(0.0, 0.0));
+		npc.velocity.x = -1.0;
+		npc.update(&mut world);
+
+		// `flag5` is set for type 5: -1 + 0.03 stays negative, so it steps
+		// once more to -0.94.
+		assert!((npc.velocity.x - -0.94).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn servant_of_cthulhu_rises_an_extra_step_during_the_day() {
+		let mut night = open_world();
+		night.player_position = Vec2::new(0.0, 0.0);
+		night.day_time = false;
+		let mut npc = Npc::servant_of_cthulhu(Vec2::new(400.0, 400.0));
+		npc.update(&mut night);
+		let night_y = npc.velocity.y;
+
+		let mut day = open_world();
+		day.player_position = Vec2::new(0.0, 0.0);
+		day.day_time = true;
+		let mut npc = Npc::servant_of_cthulhu(Vec2::new(400.0, 400.0));
+		npc.update(&mut day);
+
+		// `Main.IsItDay()` subtracts `num2 * 2 = 0.06` after steering.
+		assert!(
+			(npc.velocity.y - night_y - -0.06).abs() < 1e-6,
+			"{}",
+			npc.velocity.y
+		);
 	}
 
 	#[test]
