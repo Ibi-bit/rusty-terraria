@@ -587,6 +587,12 @@ impl Npc {
 		Self::from_stats(npc::BLOOD_NAUTILUS, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.DD2Betsy` (`type 551`, `aiStyle 110`).
+	#[must_use]
+	pub fn dd2_betsy(position: Vec2) -> Self {
+		Self::from_stats(npc::DD2_BETSY, position)
+	}
+
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
 	fn from_stats(npc_type: i16, position: Vec2) -> Self {
 		let stats = crate::data::npc(npc_type as u16).expect("ported NPC stats exist");
@@ -1400,6 +1406,7 @@ impl Npc {
 			91 => self.ai_091_granite_flyer(world),
 			102 => self.ai_102_sand_elemental(world),
 			103 => self.ai_103_sand_shark(world),
+			110 => self.ai_110_betsy(world),
 			117 => self.ai_117_blood_nautilus(world),
 			122 => self.ai_122_pirate_ghost(world),
 			123 => self.ai_123_deerclops(world),
@@ -14029,6 +14036,395 @@ impl Npc {
 		}
 	}
 
+
+	/// `AI_110_Betsy` (`NPC type 551`, `aiStyle 110`).
+	///
+	/// shortcut: sounds, dust, gore, networking and the Eternia summon spawns
+	/// (types 549/560) are presentation/child-entity effects; the recorded run
+	/// stays in the approach and fireball phases and they do not feed back into
+	/// this NPC's position, velocity or `ai` counters.
+	fn ai_110_betsy(&mut self, world: &mut World) {
+		self.target_closest_without_facing(world);
+		let target_center = player_center(world);
+		let mut num2 = 1.0f32;
+		let num3 = 35;
+		let num4 = 35;
+		let num5 = 10.0f32;
+		let num6 = 0.45f32;
+		let num7 = 7.5f32;
+		let num8 = 30.0f32;
+		let num9 = 30.0f32;
+		let num10 = 23.0f32;
+		let num11 = 600.0f32;
+		let num12 = 12.0f32;
+		let num13 = 40.0f32;
+		let num14 = 80.0f32;
+		let num15 = num13 + num14;
+		let num16 = 1500.0f32;
+		let num17 = 60.0f32;
+		let num18 = 13.0f32;
+		let amount = 1.0f32 / 30.0f32;
+		let num19 = 12.0f32;
+		let num20 = 10;
+		let num21 = 6 * num20;
+		let num22 = 60.0f32;
+		let num23 = num17 + num21 as f32 + num22;
+		let num24 = 60.0f32;
+		let num25 = 1.0f32;
+		let num26 = std::f32::consts::PI * 2.0 * (num25 / num24);
+		let num27 = 0.1f32;
+		let num28 = 32.0f32;
+		let num29 = 90.0f32;
+		let num30 = 20.0f32;
+
+		if self.ai[0] == 0.0 {
+			self.ai[1] += 1.0;
+			if self.ai[1] >= num5 {
+				self.ai[1] = 0.0;
+				self.ai[0] = 1.0;
+				self.ai[2] = 0.0;
+			}
+		} else if self.ai[0] == 1.0 {
+			if self.ai[2] == 0.0 {
+				self.ai[2] = if self.center().x < target_center.x {
+					1.0
+				} else {
+					-1.0
+				};
+			}
+			let destination = Vec2::new(
+				target_center.x + -self.ai[2] * 300.0,
+				target_center.y - 200.0,
+			);
+			let desired_velocity =
+				multiply(direction_to(self.center(), destination), num7);
+			steer_axis(&mut self.velocity.x, desired_velocity.x, num6);
+			steer_axis(&mut self.velocity.y, desired_velocity.y, num6);
+			let num31 = if self.center().x < target_center.x {
+				1
+			} else {
+				-1
+			};
+			self.direction = num31;
+			self.sprite_direction = num31;
+			self.ai[1] += 1.0;
+			if self.ai[1] >= num8 {
+				let mut num32 = 1;
+				if self.ai[3] == 5.0 && world.rng.next_below(3) == 0 {
+					self.ai[3] += 1.0;
+				}
+				match self.ai[3] as i32 {
+					0 | 1 | 3 => num32 = 2,
+					2 => num32 = 3,
+					4 => num32 = 4,
+					5 => num32 = 5,
+					6 => num32 = 3,
+					7 => num32 = 6,
+					_ => {}
+				}
+				self.ai[0] = num32 as f32;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] += 1.0;
+				if self.ai[3] >= 8.0 {
+					self.ai[3] = 0.0;
+				}
+				match num32 {
+					2 => {
+						let vector2 = direction_to(self.center(), target_center);
+						self.sprite_direction = if vector2.x > 0.0 { 1 } else { -1 };
+						self.rotation = to_rotation(vector2);
+						if self.sprite_direction == -1 {
+							self.rotation += std::f32::consts::PI;
+						}
+						self.velocity = multiply(vector2, num10);
+					}
+					3 => {
+						let vector3 = Vec2::new(
+							if target_center.x > self.center().x {
+								1.0
+							} else {
+								-1.0
+							},
+							0.0,
+						);
+						self.sprite_direction = if vector3.x > 0.0 { 1 } else { -1 };
+						self.velocity = multiply(vector3, -2.0);
+					}
+					5 => {
+						let vector = direction_to(self.center(), target_center);
+						self.sprite_direction = if vector.x > 0.0 { 1 } else { -1 };
+						self.rotation = to_rotation(vector);
+						if self.sprite_direction == -1 {
+							self.rotation += std::f32::consts::PI;
+						}
+						self.velocity = multiply(vector, num28);
+					}
+					_ => {}
+				}
+			}
+		} else if self.ai[0] == 2.0 {
+			self.ai[1] += 1.0;
+			if self.ai[1] >= num9 {
+				self.ai[0] = 1.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+			}
+		} else if self.ai[0] == 3.0 {
+			self.ai[1] += 1.0;
+			let num33 = if self.center().x < target_center.x {
+				1
+			} else {
+				-1
+			};
+			self.ai[2] = num33 as f32;
+			if self.ai[1] < num13 {
+				let vector4 = Vec2::new(
+					target_center.x + num33 as f32 * -num11,
+					target_center.y - 250.0,
+				);
+				let vector5 = multiply(direction_to(self.center(), vector4), num12);
+				if self.distance_to(vector4) < num12 {
+					self.position = Vec2::new(
+						vector4.x - (self.width / 2) as f32,
+						vector4.y - (self.height / 2) as f32,
+					);
+				} else {
+					self.position.x += vector5.x;
+					self.position.y += vector5.y;
+				}
+				if self.distance_to(vector4) < 16.0 {
+					self.ai[1] = num13 - 1.0;
+				}
+				num2 = 1.5;
+			}
+			if self.ai[1] == num13 {
+				let num34 = if target_center.x > self.center().x {
+					1
+				} else {
+					-1
+				};
+				self.velocity = Vec2::new(num34 as f32 * 10.0, 0.0);
+				self.direction = num34;
+				self.sprite_direction = num34;
+				if world.net_mode != 1 {
+					spawn_npc_projectile(
+						world,
+						self.center(),
+						self.velocity,
+						687,
+						num3,
+						[0.0, 0.0],
+					);
+				}
+			}
+			if self.ai[1] >= num13 {
+				num2 = 1.5;
+				if (target_center.x - self.center().x).abs() > 550.0
+					&& self.velocity.x.abs() < 20.0
+				{
+					self.velocity.x += math_sign(self.velocity.x) as f32 * 0.5;
+				}
+			}
+			if self.ai[1] >= num15 {
+				self.ai[0] = 1.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+			}
+		} else if self.ai[0] == 4.0 {
+			let num35 = if self.center().x < target_center.x {
+				1
+			} else {
+				-1
+			};
+			self.ai[2] = num35 as f32;
+			if self.ai[1] < num17 {
+				let vector6 = Vec2::new(
+					target_center.x + num35 as f32 * -num16,
+					target_center.y - 350.0,
+				);
+				let value = multiply(direction_to(self.center(), vector6), num18);
+				self.velocity = lerp(self.velocity, value, amount);
+				let num36 = if self.center().x < target_center.x {
+					1
+				} else {
+					-1
+				};
+				self.direction = num36;
+				self.sprite_direction = num36;
+				if self.distance_to(vector6) < 16.0 {
+					self.ai[1] = num17 - 1.0;
+				}
+				num2 = 1.5;
+			} else if self.ai[1] == num17 {
+				let mut v = direction_to(self.center(), target_center);
+				v.y *= 0.25;
+				v = if v == Vec2::ZERO || v.x.is_nan() || v.y.is_nan() {
+					Vec2::new(self.direction as f32, 0.0)
+				} else {
+					normalize(v)
+				};
+				self.sprite_direction = if v.x > 0.0 { 1 } else { -1 };
+				self.rotation = to_rotation(v);
+				if self.sprite_direction == -1 {
+					self.rotation += std::f32::consts::PI;
+				}
+				self.velocity = multiply(v, num19);
+			} else {
+				self.position.x += direction_to(self.center(), target_center).x * 7.0;
+				let below = Vec2::new(target_center.x, target_center.y - 400.0);
+				self.position.y += direction_to(self.center(), below).y * 6.0;
+				if self.ai[1] <= num23 - num22 {
+					num2 = 1.5;
+				}
+				let num37 = 30.0f32;
+				let offset = rotate(
+					Vec2::new(
+						(110.0 + num37) * self.direction as f32,
+						20.0,
+					),
+					self.rotation,
+				);
+				let center = self.center();
+				let vector7 = Vec2::new(center.x + offset.x, center.y + offset.y);
+				let num38 = (self.ai[1] - num17 + 1.0) as i32;
+				if num38 <= num21 && num38 % num20 == 0 && world.net_mode != 1 {
+					spawn_npc_projectile(
+						world,
+						vector7,
+						self.velocity,
+						686,
+						num4,
+						[0.0, 0.0],
+					);
+				}
+			}
+			if self.ai[1] > num23 - num22 {
+				self.velocity.y -= 0.1;
+			}
+			self.ai[1] += 1.0;
+			if self.ai[1] >= num23 {
+				self.ai[0] = 1.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+			}
+		} else if self.ai[0] == 5.0 {
+			self.velocity = rotate(
+				self.velocity,
+				(-num26) * self.direction as f32,
+			);
+			self.position.y -= num27;
+			let toward = multiply(direction_to(self.center(), target_center), 10.0);
+			self.position.x += toward.x;
+			self.position.y += toward.y;
+			self.rotation -= num26 * self.direction as f32;
+			num2 *= 0.7;
+			self.ai[1] += 1.0;
+			if self.ai[1] >= num24 {
+				self.ai[0] = 1.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.velocity = multiply(self.velocity, 0.5);
+			}
+		} else if self.ai[0] == 6.0 {
+			if self.ai[1] == 0.0 {
+				let destination2 = Vec2::new(target_center.x, target_center.y - 200.0);
+				let desired_velocity2 = multiply(
+					direction_to(self.center(), destination2),
+					num7 * 2.0,
+				);
+				steer_axis(
+					&mut self.velocity.x,
+					desired_velocity2.x,
+					num6 * 2.0,
+				);
+				steer_axis(
+					&mut self.velocity.y,
+					desired_velocity2.y,
+					num6 * 2.0,
+				);
+				let num39 = if self.center().x < target_center.x {
+					1
+				} else {
+					-1
+				};
+				self.direction = num39;
+				self.sprite_direction = num39;
+				self.ai[2] += 1.0;
+				if self.distance_to(target_center) < 350.0 || self.ai[2] >= 180.0 {
+					self.ai[1] = 1.0;
+				}
+			} else {
+				if self.ai[1] < num30 {
+					self.velocity = multiply(self.velocity, 0.95);
+				} else {
+					self.velocity = multiply(self.velocity, 0.98);
+				}
+				if self.ai[1] == num30 {
+					if self.velocity.y > 0.0 {
+						self.velocity.y /= 3.0;
+					}
+					self.velocity.y -= 3.0;
+				}
+				num2 *= 0.85;
+				// The tile-dust, gore and 549/560 summon effects only create
+				// other entities.
+				self.ai[1] += 1.0;
+			}
+			if self.ai[1] >= num29 {
+				self.ai[0] = 1.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+			}
+		}
+
+		self.local_ai[0] += num2;
+		if self.local_ai[0] >= 36.0 {
+			self.local_ai[0] = 0.0;
+		}
+		self.local_ai[1] += 1.0;
+		if self.local_ai[1] >= 60.0 {
+			self.local_ai[1] = 0.0;
+		}
+
+		let mut num46 = to_rotation(direction_to(self.center(), target_center));
+		let mut num47 = 0.04f32;
+		match self.ai[0] as i32 {
+			2 | 5 => num47 = 0.0,
+			3 => {
+				num47 = 0.01;
+				num46 = 0.0;
+				if self.sprite_direction == -1 {
+					num46 -= std::f32::consts::PI;
+				}
+				if self.ai[1] >= num13 {
+					num46 += self.sprite_direction as f32 * std::f32::consts::PI / 12.0;
+					num47 = 0.05;
+				}
+			}
+			4 => {
+				num47 = 0.01;
+				num46 = std::f32::consts::PI;
+				if self.sprite_direction == 1 {
+					num46 += std::f32::consts::PI;
+				}
+			}
+			6 => {
+				num47 = 0.02;
+				num46 = 0.0;
+				if self.sprite_direction == -1 {
+					num46 -= std::f32::consts::PI;
+				}
+			}
+			_ => {}
+		}
+		if self.sprite_direction == -1 {
+			num46 += std::f32::consts::PI;
+		}
+		if num47 != 0.0 {
+			self.rotation = angle_towards(self.rotation, num46, num47);
+		}
+	}
 
 	/// `AI_117_BloodNautilus` (`NPC type 618`).
 	///
