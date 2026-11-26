@@ -1,9 +1,9 @@
 //! The RNG-consuming prefix of `WorldGen.Reset` up to the beach bounds.
 //!
-//! `TerrainPass` reads `GenVars.leftBeachEnd` and `GenVars.rightBeachStart`,
-//! which `Reset` computes before the pass list runs. Every other Reset value is
-//! irrelevant to pass 0, but every `genRand` call still has to happen so the
-//! two beach draws see the same stream position as the oracle.
+//! `TerrainPass` reads the beach bounds and `Dunes` reads the jungle and snow
+//! origins, all computed before the pass list runs. Every other Reset value is
+//! irrelevant to passes 0 and 1, but every `genRand` call still has to happen
+//! so the beach draws see the same stream position as the oracle.
 //!
 //! Only the normal/vanilla branches are ported: the secret-seed flags are all
 //! off for numeric seeds, and `drunkWorldGen`, `remixWorldGen` and
@@ -16,8 +16,24 @@ const BEACH_SAND_RANDOM_WIDTH_RANGE: i32 = 20;
 const BEACH_SAND_DUNGEON_EXTRA_WIDTH: i32 = 40;
 const BEACH_SAND_JUNGLE_EXTRA_WIDTH: i32 = 20;
 
+/// The `Reset` values the implemented passes read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ResetValues {
+	pub left_beach_end: i32,
+	pub right_beach_start: i32,
+	pub jungle_origin_x: i32,
+	pub snow_origin_left: i32,
+	pub snow_origin_right: i32,
+}
+
 /// Returns `(leftBeachEnd, rightBeachStart)` after resetting `Main.rand`.
 pub fn beach_bounds(seed: i32, width: i32) -> (i32, i32) {
+	let values = reset_values(seed, width);
+	(values.left_beach_end, values.right_beach_start)
+}
+
+/// Runs the `Reset` RNG prefix and returns the values later passes read.
+pub fn reset_values(seed: i32, width: i32) -> ResetValues {
 	let mut rng = UnifiedRandom::new(seed);
 
 	rng.next_below(5); // jungleHut
@@ -43,7 +59,14 @@ pub fn beach_bounds(seed: i32, width: i32) -> (i32, i32) {
 	rng.next_below(9); // RandomizeMoonState: one draw, guaranteeNewStyle is false.
 
 	let side_left = rng.next_below(2) == 0;
-	rng.next_range(15, 30); // jungleOriginX
+	let jungle_origin_x = {
+		let n = f64::from(rng.next_range(15, 30));
+		if side_left {
+			(f64::from(width) * (1.0 - n * 0.01)) as i32
+		} else {
+			(f64::from(width) * (n * 0.01)) as i32
+		}
+	};
 
 	let max_x = f64::from(width);
 	let mut num7 = rng.next_below(width);
@@ -61,11 +84,11 @@ pub fn beach_bounds(seed: i32, width: i32) -> (i32, i32) {
 	let mut num8 = rng.next_range(50, 90);
 	num8 += (f64::from(rng.next_range(20, 40)) * num9) as i32;
 	num8 += (f64::from(rng.next_range(20, 40)) * num9) as i32;
-	let _num10 = num7 - num8;
+	let snow_origin_left = (num7 - num8).max(0);
 	num8 = rng.next_range(50, 90);
 	num8 += (f64::from(rng.next_range(20, 40)) * num9) as i32;
 	num8 += (f64::from(rng.next_range(20, 40)) * num9) as i32;
-	let _num11 = num7 + num8;
+	let snow_origin_right = (num7 + num8).min(width);
 
 	let mut left_beach_end = rng.next_range(
 		BEACH_SAND_RANDOM_CENTER - BEACH_SAND_RANDOM_WIDTH_RANGE,
@@ -88,7 +111,13 @@ pub fn beach_bounds(seed: i32, width: i32) -> (i32, i32) {
 		BEACH_SAND_JUNGLE_EXTRA_WIDTH
 	};
 
-	(left_beach_end, right_beach_start)
+	ResetValues {
+		left_beach_end,
+		right_beach_start,
+		jungle_origin_x,
+		snow_origin_left,
+		snow_origin_right,
+	}
 }
 
 /// The RNG calls before the beach draws, in Reset order. Values that do not
