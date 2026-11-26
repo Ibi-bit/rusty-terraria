@@ -18,8 +18,8 @@
 //! (`NPC type 153`, `aiStyle 39`), Dungeon Spirit (`NPC type 288`, `aiStyle 56`),
 //! Martian Probe (`NPC type 399`, `aiStyle 80`), Lost Girl (`NPC type 195`,
 //! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Granite Flyer
-//! (`NPC type 483`, `aiStyle 91`) and Herpling (`NPC type 174`, `aiStyle 41`)
-//! AIs.
+//! (`NPC type 483`, `aiStyle 91`), Herpling (`NPC type 174`, `aiStyle 41`) and
+//! Retinazer (`NPC type 125`, `aiStyle 30`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -29,9 +29,10 @@
 //! flyer, the inline `aiStyle == 18` dry fall, the inline `aiStyle == 21`
 //! bouncer, the inline `aiStyle == 22` flyer, `AI_026_Unicorns`, the inline
 //! `aiStyle == 39` walker, the inline `aiStyle == 56` homing, the inline
-//! `aiStyle == 80` Martian Probe and the inline `aiStyle == 91` flyer: gravity,
-//! steering, `Collision.TileCollision`, the slime jump thresholds and the
-//! small-hit path of `NPC.StrikeNPC`.
+//! `aiStyle == 80` Martian Probe, the inline `aiStyle == 91` flyer and the
+//! daytime despawn course of `aiStyle == 30` Retinazer: gravity, steering,
+//! `Collision.TileCollision`, the slime jump thresholds and the small-hit path
+//! of `NPC.StrikeNPC`.
 //!
 //! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
 //! `NPCID.EaterOfSouls`; the Devourer head is type 7.
@@ -889,6 +890,12 @@ impl Npc {
 		}
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Retinazer` (`type 125`, `aiStyle 30`).
+	#[must_use]
+	pub fn retinazer(position: Vec2) -> Self {
+		Self::from_stats(npc::RETINAZER, position)
+	}
+
 	/// One `NPC.UpdateNPC` tick for the ported dry slice.
 	pub fn update(&mut self, world: &mut World) {
 		if !self.active {
@@ -935,6 +942,7 @@ impl Npc {
 			24 => self.ai_024_bird(world),
 			25 => self.ai_025_mimic(world),
 			26 => self.ai_026_unicorn(world),
+			30 => self.ai_030_retinazer(world),
 			38 => self.ai_038_snowman_gangsta(world),
 			44 => self.ai_044_flying_fish(world),
 			56 => self.ai_056_dungeon_spirit(world),
@@ -3152,6 +3160,83 @@ impl Npc {
 		// `EncourageDespawn(10)` only touches network bookkeeping here.
 		if world.day_time || world.player_dead {
 			self.velocity.y -= 0.04;
+		}
+	}
+
+	/// The inline `aiStyle == 30` Retinazer, restricted to the daytime despawn
+	/// course.
+	///
+	/// The rotation track, the unconditional `Main.rand.Next(5)` dust roll and
+	/// the `Main.IsItDay() | dead` upward drift run before the phase machine.
+	/// `EncourageDespawn(10)` only touches `timeLeft`, which this port does not
+	/// model.
+	///
+	/// shortcut: the nighttime `ai[0] == 0` hover/charge phases and the
+	/// `ai[0] == 1/2` spin, plus every projectile (types 83 and 100) and the
+	/// mech-queen/expert/good-world variants, are not ported. The recorded
+	/// Retinazer is in daylight over the whole run and only takes the drift
+	/// branch. The despawn loop over the sibling mech boss (`timeLeft < 10`) is
+	/// also omitted with `timeLeft`.
+	fn ai_030_retinazer(&mut self, world: &mut World) {
+		// `Main.player[target].active` is always true for the single tracked
+		// player in this slice.
+		if self.target < 0 || self.target == 255 || world.player_dead {
+			self.target_closest(world);
+		}
+		let dead = world.player_dead;
+
+		let num425 = self.position.x + (self.width / 2) as f32
+			- world.player_position.x
+			- (world.player_width / 2) as f32;
+		let num426 = self.position.y + self.height as f32 - 59.0
+			- world.player_position.y
+			- (world.player_height / 2) as f32;
+		let mut num427 =
+			(f64::from(num426).atan2(f64::from(num425)) as f32) + 1.57;
+		if num427 < 0.0 {
+			num427 += 6.283;
+		} else if f64::from(num427) > 6.283 {
+			num427 -= 6.283;
+		}
+
+		let num428 = 0.1f32;
+		if self.rotation < num427 {
+			if f64::from(num427 - self.rotation) > 3.1415 {
+				self.rotation -= num428;
+			} else {
+				self.rotation += num428;
+			}
+		} else if self.rotation > num427 {
+			if f64::from(self.rotation - num427) > 3.1415 {
+				self.rotation += num428;
+			} else {
+				self.rotation -= num428;
+			}
+		}
+		if self.rotation > num427 - num428 && self.rotation < num427 + num428 {
+			self.rotation = num427;
+		}
+		if self.rotation < 0.0 {
+			self.rotation += 6.283;
+		} else if f64::from(self.rotation) > 6.283 {
+			self.rotation -= 6.283;
+		}
+		if self.rotation > num427 - num428 && self.rotation < num427 + num428 {
+			self.rotation = num427;
+		}
+
+		// `Main.rand.Next(5)` is evaluated every tick; when it hits zero the
+		// dust spawn is presentation-only.
+		if world.rng.next_below(5) == 0 {
+			// `Dust.NewDust` at the upper quarter of the boss.
+		}
+
+		// `reflectsProjectiles = false`; the mech-queen rendezvous is not
+		// modelled because `IsMechQueenUp` is false.
+
+		if world.day_time || dead {
+			self.velocity.y -= 0.04;
+			return;
 		}
 	}
 
@@ -9042,6 +9127,25 @@ mod tests {
 		npc.update(&mut world);
 
 		assert_eq!((npc.ai[0], npc.ai[1]), (4.0, 0.0));
+	}
+
+	#[test]
+	fn retinazer_day_refreshes_target_and_drifts() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(100.0, 500.0);
+		let mut npc = Npc::retinazer(Vec2::new(500.0, 400.0));
+		npc.target = 255;
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+		assert!((npc.velocity.y + 0.04).abs() < 1e-6, "{}", npc.velocity.y);
+		// `noGravity` and `noTileCollide`: the boss moves by its velocity.
+		assert!(
+			(npc.position.y - (400.0 - 0.04)).abs() < 1e-6,
+			"{}",
+			npc.position.y
+		);
 	}
 
 	#[test]
