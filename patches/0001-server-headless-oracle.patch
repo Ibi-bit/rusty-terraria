@@ -212,8 +212,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/OracleHarness.cs	2026-11-26 15:25:51.646142051 +0000
-@@ -0,0 +1,377 @@
++++ sv/OracleHarness.cs	2026-11-26 15:33:40.352146815 +0000
+@@ -0,0 +1,398 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -525,6 +525,27 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +					catch (Exception e)
 +					{
 +						Console.WriteLine("entity npc " + type + ": " + e.Message);
++					}
++				}
++
++				writer.WriteLine("projectile\ttype\twidth\theight\taiStyle\ttimeLeft\tpenetrate\tdamage\tknockBack\ttileCollide\tignoreWater\tlight\tfriendly\thostile\tmagic\tranged\tmelee");
++				for (int type = 0; type < ProjectileID.Count; type++)
++				{
++					try
++					{
++						Projectile projectile = new Projectile();
++						projectile.SetDefaults(type);
++						writer.WriteLine(string.Join("\t", new string[] {
++							"projectile", Inv(type), Inv(projectile.width), Inv(projectile.height),
++							Inv(projectile.aiStyle), Inv(projectile.timeLeft), Inv(projectile.penetrate),
++							Inv(projectile.damage), Inv(projectile.knockBack), B(projectile.tileCollide),
++							B(projectile.ignoreWater), Inv(projectile.light), B(projectile.friendly),
++							B(projectile.hostile), B(projectile.magic), B(projectile.ranged), B(projectile.melee)
++						}));
++					}
++					catch (Exception e)
++					{
++						Console.WriteLine("entity projectile " + type + ": " + e.Message);
 +					}
 +				}
 +			}

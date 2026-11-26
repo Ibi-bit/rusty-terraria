@@ -25,3 +25,16 @@ fn npc_table_matches_oracle_defaults() {
     assert_eq!(slime.scale, 1.0);
     assert!(data::npc(697).is_none());
 }
+
+#[test]
+fn projectile_table_matches_oracle_defaults() {
+    assert_eq!(data::PROJECTILE_COUNT, 1137);
+    let arrow = data::projectile(1).unwrap();
+    assert_eq!(arrow.width, 10);
+    assert_eq!(arrow.height, 10);
+    assert_eq!(arrow.ai_style, 1);
+    assert_eq!(arrow.time_left, 1200);
+    assert!(arrow.tile_collide);
+    assert!(arrow.friendly);
+    assert!(data::projectile(1137).is_none());
+}

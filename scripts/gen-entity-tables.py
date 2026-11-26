@@ -56,6 +56,23 @@ NPC_FIELDS = [
     ("scale", "f32"),
     ("rarity", "i32"),
 ]
+PROJECTILE_FIELDS = [
+    ("width", "i32"),
+    ("height", "i32"),
+    ("ai_style", "i32"),
+    ("time_left", "i32"),
+    ("penetrate", "i32"),
+    ("damage", "i32"),
+    ("knock_back", "f32"),
+    ("tile_collide", "bool"),
+    ("ignore_water", "bool"),
+    ("light", "f32"),
+    ("friendly", "bool"),
+    ("hostile", "bool"),
+    ("magic", "bool"),
+    ("ranged", "bool"),
+    ("melee", "bool"),
+]
 CHUNK = 1600
 
 
@@ -76,12 +93,15 @@ def main():
     tsv = Path(sys.argv[1])
     out = Path(sys.argv[2])
     items, npcs = [], []
+    projectiles = []
     for line in tsv.read_text(encoding="utf-8-sig").splitlines():
         parts = line.split("\t")
         if parts[0] == "item" and parts[1] != "type":
             items.append(parts[2:])
         elif parts[0] == "npc" and parts[1] != "type":
             npcs.append(parts[2:])
+        elif parts[0] == "projectile" and parts[1] != "type":
+            projectiles.append(parts[2:])
 
     out.mkdir(parents=True, exist_ok=True)
     for index in range(0, len(items), CHUNK):
@@ -100,11 +120,21 @@ def main():
         encoding="utf-8",
     )
 
+    body = "".join(struct_literal("ProjectileStats", PROJECTILE_FIELDS, row) for row in projectiles)
+    (out / "projectiles.rs").write_text(
+        "use super::ProjectileStats;\n\n"
+        f"pub static PROJECTILES: &[ProjectileStats] = &[\n{body}];\n",
+        encoding="utf-8",
+    )
+
     item_defs = "".join(
         f"    pub {field}: {kind},\n" for field, kind in ITEM_FIELDS
     )
     npc_defs = "".join(
         f"    pub {field}: {kind},\n" for field, kind in NPC_FIELDS
+    )
+    projectile_defs = "".join(
+        f"    pub {field}: {kind},\n" for field, kind in PROJECTILE_FIELDS
     )
     chunks = [f"mod items_{i};" for i in range((len(items) + CHUNK - 1) // CHUNK)]
     chunk_refs = ",\n    ".join(f"items_{i}::ITEMS" for i in range((len(items) + CHUNK - 1) // CHUNK))
@@ -114,6 +144,7 @@ def main():
 
 {chr(10).join(chunks)}
 mod npcs;
+mod projectiles;
 
 /// Item defaults from `Item.SetDefaults`.
 #[derive(Clone, Copy, Debug)]
@@ -125,12 +156,18 @@ pub struct ItemStats {{
 pub struct NpcStats {{
 {npc_defs}}}
 
+/// Projectile defaults from `Projectile.SetDefaults`.
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectileStats {{
+{projectile_defs}}}
+
 const ITEM_CHUNKS: [&[ItemStats]; {len(chunks)}] = [
     {chunk_refs},
 ];
 
 pub const ITEM_COUNT: usize = {len(items)};
 pub const NPC_COUNT: usize = {len(npcs)};
+pub const PROJECTILE_COUNT: usize = {len(projectiles)};
 
 pub fn item(id: u16) -> Option<&'static ItemStats> {{
     let index = id as usize;
@@ -142,6 +179,10 @@ pub fn item(id: u16) -> Option<&'static ItemStats> {{
 
 pub fn npc(id: u16) -> Option<&'static NpcStats> {{
     npcs::NPCS.get(id as usize)
+}}
+
+pub fn projectile(id: u16) -> Option<&'static ProjectileStats> {{
+    projectiles::PROJECTILES.get(id as usize)
 }}
 """
     (out / "mod.rs").write_text(mod, encoding="utf-8")

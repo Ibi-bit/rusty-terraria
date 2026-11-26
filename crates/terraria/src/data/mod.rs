@@ -7,6 +7,7 @@ mod items_1;
 mod items_2;
 mod items_3;
 mod npcs;
+mod projectiles;
 
 /// Item defaults from `Item.SetDefaults`.
 #[derive(Clone, Copy, Debug)]
@@ -62,6 +63,26 @@ pub struct NpcStats {
     pub rarity: i32,
 }
 
+/// Projectile defaults from `Projectile.SetDefaults`.
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectileStats {
+    pub width: i32,
+    pub height: i32,
+    pub ai_style: i32,
+    pub time_left: i32,
+    pub penetrate: i32,
+    pub damage: i32,
+    pub knock_back: f32,
+    pub tile_collide: bool,
+    pub ignore_water: bool,
+    pub light: f32,
+    pub friendly: bool,
+    pub hostile: bool,
+    pub magic: bool,
+    pub ranged: bool,
+    pub melee: bool,
+}
+
 const ITEM_CHUNKS: [&[ItemStats]; 4] = [
     items_0::ITEMS,
     items_1::ITEMS,
@@ -71,6 +92,7 @@ const ITEM_CHUNKS: [&[ItemStats]; 4] = [
 
 pub const ITEM_COUNT: usize = 6196;
 pub const NPC_COUNT: usize = 697;
+pub const PROJECTILE_COUNT: usize = 1137;
 
 pub fn item(id: u16) -> Option<&'static ItemStats> {
     let index = id as usize;
@@ -82,4 +104,8 @@ pub fn item(id: u16) -> Option<&'static ItemStats> {
 
 pub fn npc(id: u16) -> Option<&'static NpcStats> {
     npcs::NPCS.get(id as usize)
+}
+
+pub fn projectile(id: u16) -> Option<&'static ProjectileStats> {
+    projectiles::PROJECTILES.get(id as usize)
 }
