@@ -12,8 +12,9 @@
 //! Blue Jellyfish (`NPC type 63`, `aiStyle 18`), Cursed Hammer (`NPC type
 //! 83`, `aiStyle 23`), Bird (`NPC type 74`, `aiStyle 24`), the dry idle branch
 //! of the town-NPC AI shared by the Merchant (`NPC type 17`, `aiStyle 7`),
-//! Unicorn (`NPC type 86`, `aiStyle 26`) and King Slime (`NPC type 50`,
-//! `aiStyle 15`) and Giant Tortoise (`NPC type 153`, `aiStyle 39`) AIs.
+//! Unicorn (`NPC type 86`, `aiStyle 26`), King Slime (`NPC type 50`,
+//! `aiStyle 15`), Giant Tortoise (`NPC type 153`, `aiStyle 39`) and Granite
+//! Flyer (`NPC type 483`, `aiStyle 91`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -21,8 +22,8 @@
 //! `aiStyle == 4` boss, `aiStyle == 9` homing, the inline `aiStyle == 12`
 //! orphaned hand, `aiStyle == 13` anchored plant, the inline `aiStyle == 14`
 //! flyer, the inline `aiStyle == 18` dry fall, the inline `aiStyle == 21`
-//! bouncer, the inline `aiStyle == 22` flyer, `AI_026_Unicorns` and the inline
-//! `aiStyle == 39` walker: gravity,
+//! bouncer, the inline `aiStyle == 22` flyer, `AI_026_Unicorns`, the inline
+//! `aiStyle == 39` walker and the inline `aiStyle == 91` flyer: gravity,
 //! steering, `Collision.TileCollision`, the slime jump thresholds and the
 //! small-hit path of `NPC.StrikeNPC`.
 //!
@@ -616,6 +617,12 @@ impl Npc {
 		Self::from_stats(npc::GIANT_TORTOISE, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.GraniteFlyer` (`type 483`, `aiStyle 91`).
+	#[must_use]
+	pub fn granite_flyer(position: Vec2) -> Self {
+		Self::from_stats(npc::GRANITE_FLYER, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -740,6 +747,7 @@ impl Npc {
 			24 => self.ai_024_bird(world),
 			25 => self.ai_025_mimic(world),
 			26 => self.ai_026_unicorn(world),
+			91 => self.ai_091_granite_flyer(world),
 			_ => {}
 		}
 
@@ -3806,6 +3814,223 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 91` block of `NPC.AI` for the Granite Flyer
+	/// (`NPCID.GraniteFlyer`, `type 483`).
+	///
+	/// `ai[0]` is the flight state: -1 flails after a hit, 0 picks a straight
+	/// or dogleg approach, 1 chases directly, 2 homes through tiles, 3 flies to
+	/// a stored waypoint and 4 bounces off terrain. The recorded run stays in
+	/// state 1.
+	///
+	/// shortcut: `dontTakeDamage` and `netUpdate` are not modelled; nothing
+	/// else in the port reads them.
+	fn ai_091_granite_flyer(&mut self, world: &mut World) {
+		self.no_gravity = true;
+		self.no_tile_collide = false;
+		if self.just_hit && world.net_mode != 1 && world.expert_mode && world.rng.next_below(6) == 0
+		{
+			self.ai[0] = -1.0;
+			self.ai[1] = 0.0;
+		}
+
+		let center = self.center();
+		let player = player_center(world);
+		if self.ai[0] == -1.0 {
+			self.no_gravity = false;
+			self.velocity.x *= 0.98;
+			self.ai[1] += 1.0;
+			if self.ai[1] >= 120.0 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+			return;
+		}
+
+		if self.ai[0] == 0.0 {
+			self.target_closest(world);
+			if can_hit(&world.tiles, center, 1, 1, player, 1, 1) {
+				self.ai[0] = 1.0;
+				return;
+			}
+
+			let mut vector184 = Vec2::new(player.x - center.x, player.y - center.y);
+			vector184.y -= (world.player_height / 4) as f32;
+			let mut center37 = Vec2::new(player.x, center.y);
+			let vector185 = Vec2::new(center37.x - center.x, center37.y - center.y);
+			if vector_length(vector185) > 8.0
+				&& can_hit(&world.tiles, center, 1, 1, center37, 1, 1)
+			{
+				self.ai[0] = 3.0;
+				self.ai[1] = center37.x;
+				self.ai[2] = center37.y;
+				let center38 = Vec2::new(center.x, player.y);
+				if vector_length(vector185) > 8.0
+					&& can_hit(&world.tiles, center, 1, 1, center38, 1, 1)
+					&& can_hit(
+						&world.tiles,
+						center38,
+						1,
+						1,
+						world.player_position,
+						1,
+						1,
+					)
+				{
+					self.ai[0] = 3.0;
+					self.ai[1] = center38.x;
+					self.ai[2] = center38.y;
+				}
+			} else {
+				center37 = Vec2::new(center.x, player.y);
+				if vector_length(Vec2::new(center37.x - center.x, center37.y - center.y)) > 8.0
+					&& can_hit(&world.tiles, center, 1, 1, center37, 1, 1)
+				{
+					self.ai[0] = 3.0;
+					self.ai[1] = center37.x;
+					self.ai[2] = center37.y;
+				}
+			}
+
+			if self.ai[0] == 0.0 {
+				self.local_ai[0] = 0.0;
+				vector184 = normalize(vector184);
+				vector184.x *= 0.5;
+				vector184.y *= 0.5;
+				self.velocity.x += vector184.x;
+				self.velocity.y += vector184.y;
+				self.ai[0] = 4.0;
+				self.ai[1] = 0.0;
+			}
+			return;
+		}
+
+		if self.ai[0] == 1.0 {
+			let mut vector186 = Vec2::new(player.x - center.x, player.y - center.y);
+			let num1341 = vector_length(vector186);
+			let mut num1342 = 2.0f32;
+			num1342 += num1341 / 200.0;
+			let num1343 = 50.0f32;
+			vector186 = normalize(vector186);
+			vector186.x *= num1342;
+			vector186.y *= num1342;
+			self.velocity.x = (self.velocity.x * (num1343 - 1.0) + vector186.x) / num1343;
+			self.velocity.y = (self.velocity.y * (num1343 - 1.0) + vector186.y) / num1343;
+			if !can_hit(&world.tiles, center, 1, 1, player, 1, 1) {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+			}
+			return;
+		}
+
+		if self.ai[0] == 2.0 {
+			self.no_tile_collide = true;
+			let mut vector187 = Vec2::new(player.x - center.x, player.y - center.y);
+			let num1344 = vector_length(vector187);
+			let num1345 = 2.0f32;
+			let num1346 = 4.0f32;
+			vector187 = normalize(vector187);
+			vector187.x *= num1345;
+			vector187.y *= num1345;
+			self.velocity.x = (self.velocity.x * (num1346 - 1.0) + vector187.x) / num1346;
+			self.velocity.y = (self.velocity.y * (num1346 - 1.0) + vector187.y) / num1346;
+			if num1344 < 600.0
+				&& !solid_collision(&world.tiles, self.position, self.width, self.height)
+			{
+				self.ai[0] = 0.0;
+			}
+			return;
+		}
+
+		if self.ai[0] == 3.0 {
+			let mut vector189 = Vec2::new(self.ai[1] - center.x, self.ai[2] - center.y);
+			let num1347 = vector_length(vector189);
+			let num1348 = 1.0f32;
+			let num1349 = 3.0f32;
+			vector189 = normalize(vector189);
+			vector189.x *= num1348;
+			vector189.y *= num1348;
+			self.velocity.x = (self.velocity.x * (num1349 - 1.0) + vector189.x) / num1349;
+			self.velocity.y = (self.velocity.y * (num1349 - 1.0) + vector189.y) / num1349;
+			if self.collide_x || self.collide_y {
+				self.ai[0] = 4.0;
+				self.ai[1] = 0.0;
+			}
+			if num1347 < num1348
+				|| num1347 > 800.0
+				|| can_hit(&world.tiles, center, 1, 1, player, 1, 1)
+			{
+				self.ai[0] = 0.0;
+			}
+			return;
+		}
+
+		if self.ai[0] != 4.0 {
+			return;
+		}
+
+		if self.collide_x {
+			self.velocity.x *= -0.8;
+		}
+		if self.collide_y {
+			self.velocity.y *= -0.8;
+		}
+		if self.velocity.x == 0.0 && self.velocity.y == 0.0 {
+			let mut vector190 = Vec2::new(player.x - center.x, player.y - center.y);
+			vector190.y -= (world.player_height / 4) as f32;
+			vector190 = normalize(vector190);
+			self.velocity.x = vector190.x * 0.1;
+			self.velocity.y = vector190.y * 0.1;
+		}
+
+		let num1350 = 1.5f32;
+		let num1351 = 20.0f32;
+		let mut vector190 = normalize(self.velocity);
+		vector190.x *= num1350;
+		vector190.y *= num1350;
+		self.velocity.x = (self.velocity.x * (num1351 - 1.0) + vector190.x) / num1351;
+		self.velocity.y = (self.velocity.y * (num1351 - 1.0) + vector190.y) / num1351;
+		self.ai[1] += 1.0;
+		if self.ai[1] > 180.0 {
+			self.ai[0] = 0.0;
+			self.ai[1] = 0.0;
+		}
+		if can_hit(&world.tiles, center, 1, 1, player, 1, 1) {
+			self.ai[0] = 0.0;
+		}
+		self.local_ai[0] += 1.0;
+		if !(self.local_ai[0] >= 5.0)
+			|| solid_collision(
+				&world.tiles,
+				Vec2::new(self.position.x - 10.0, self.position.y - 10.0),
+				self.width + 20,
+				self.height + 20,
+			)
+		{
+			return;
+		}
+		self.local_ai[0] = 0.0;
+		let mut center39 = Vec2::new(player.x, center.y);
+		if can_hit(&world.tiles, center, 1, 1, center39, 1, 1)
+			&& can_hit(&world.tiles, center, 1, 1, center39, 1, 1)
+			&& can_hit(&world.tiles, player, 1, 1, center39, 1, 1)
+		{
+			self.ai[0] = 3.0;
+			self.ai[1] = center39.x;
+			self.ai[2] = center39.y;
+			return;
+		}
+		center39 = Vec2::new(center.x, player.y);
+		if can_hit(&world.tiles, center, 1, 1, center39, 1, 1)
+			&& can_hit(&world.tiles, player, 1, 1, center39, 1, 1)
+		{
+			self.ai[0] = 3.0;
+			self.ai[1] = center39.x;
+			self.ai[2] = center39.y;
+		}
+	}
+
 	/// `NPC.Center`.
 	fn center(&self) -> Vec2 {
 		Vec2::new(
@@ -3848,6 +4073,17 @@ fn distance(a: Vec2, b: Vec2) -> f32 {
 	let dx = a.x - b.x;
 	let dy = a.y - b.y;
 	(dx * dx + dy * dy).sqrt()
+}
+
+/// `Vector2.Length`, widened before the square root like XNA.
+fn vector_length(vector: Vec2) -> f32 {
+	(f64::from(vector.x * vector.x + vector.y * vector.y)).sqrt() as f32
+}
+
+/// `Vector2.Normalize`, including XNA's reciprocal form.
+fn normalize(vector: Vec2) -> Vec2 {
+	let scale = 1.0 / vector_length(vector);
+	Vec2::new(vector.x * scale, vector.y * scale)
 }
 
 /// `Collision.CanHitLine` between the two centres, with zero widths and
@@ -6417,5 +6653,98 @@ mod tests {
 
 		assert_eq!(npc.direction, -1);
 		assert!((npc.velocity.x + 0.07).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn granite_flyer_defaults() {
+		let npc = Npc::granite_flyer(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::GRANITE_FLYER);
+		assert_eq!(npc.ai_style, 91);
+		assert_eq!((npc.width, npc.height), (20, 30));
+		assert_eq!((npc.life, npc.life_max), (40, 40));
+		assert!(!npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
+	fn granite_flyer_expert_hit_can_start_the_flail() {
+		let mut world = open_world();
+		world.expert_mode = true;
+		let seed = (0..1000)
+			.find(|&seed| UnifiedRandom::new(seed).next_below(6) == 0)
+			.expect("a seed draws zero");
+		world.rng = UnifiedRandom::new(seed);
+
+		let mut npc = Npc::granite_flyer(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 1.0;
+		npc.just_hit = true;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], -1.0);
+		assert_eq!(npc.ai[1], 1.0);
+		assert!(!npc.just_hit);
+	}
+
+	#[test]
+	fn granite_flyer_hit_flail_counts_to_120_and_resets() {
+		let mut world = open_world();
+		let mut npc = Npc::granite_flyer(Vec2::new(100.0, 100.0));
+		npc.ai = [-1.0, 119.0, 2.0, 3.0];
+		npc.velocity = Vec2::new(2.0, 0.0);
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!((npc.velocity.x - 1.96).abs() < 1e-6, "{}", npc.velocity.x);
+		// State -1 clears `noGravity`, so the shared tail adds gravity.
+		assert!((npc.velocity.y - 0.075).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn granite_flyer_homing_releases_its_tile_collision() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::granite_flyer(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 2.0;
+		let before = npc.position;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 0.0);
+		assert!(npc.no_tile_collide);
+		assert!(npc.position != before);
+	}
+
+	#[test]
+	fn granite_flyer_waypoint_collision_switches_to_bounce() {
+		let mut world = World::new(grid(200, 100, |x, _| x == 30));
+		world.world_surface = 337.0;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(100.0, 500.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::granite_flyer(Vec2::new(500.0, 500.0));
+		npc.ai = [3.0, 550.0, 500.0, 0.0];
+		npc.collide_x = true;
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (4.0, 0.0));
+	}
+
+	#[test]
+	fn granite_flyer_bounce_reverses_a_collision_axis() {
+		let mut world = World::new(grid(200, 100, |x, _| x == 30));
+		world.world_surface = 337.0;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(100.0, 500.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::granite_flyer(Vec2::new(500.0, 500.0));
+		npc.ai[0] = 4.0;
+		npc.velocity = Vec2::new(2.0, 0.0);
+		npc.collide_x = true;
+		npc.local_ai[0] = 0.0;
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (4.0, 1.0));
+		assert!((npc.velocity.x + 1.595).abs() < 1e-6, "{}", npc.velocity.x);
 	}
 }
