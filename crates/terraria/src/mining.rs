@@ -522,6 +522,7 @@ mod tests {
                 tile_type: 1,
                 wall: 0,
                 liquid: 0,
+                liquid_type: 0,
             })
         );
     }

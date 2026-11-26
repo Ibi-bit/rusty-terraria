@@ -92,6 +92,7 @@ impl TileGrid {
                 tile_type: u16::from_le_bytes([record[0], record[1]]),
                 wall: u16::from_le_bytes([record[2], record[3]]),
                 liquid: record[4],
+                liquid_type: 0,
             });
         }
         Ok(Self {
@@ -220,6 +221,7 @@ mod tests {
                     tile_type: 1,
                     wall: 0,
                     liquid: 0,
+                    liquid_type: 0,
                 },
                 Tile::default(),
                 Tile {
@@ -227,12 +229,14 @@ mod tests {
                     tile_type: 0,
                     wall: 5,
                     liquid: 0,
+                    liquid_type: 0,
                 },
                 Tile {
                     active: false,
                     tile_type: 7,
                     wall: 2,
                     liquid: 1,
+                    liquid_type: 0,
                 },
             ],
             slopes: vec![0; 4],
@@ -285,6 +289,7 @@ mod tests {
                 tile_type: 3,
                 wall: 7,
                 liquid: 9,
+                liquid_type: 0,
             })
         );
         assert_eq!(grid.get(1, 0), Some(&Tile::default()));

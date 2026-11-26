@@ -141,10 +141,10 @@ pub(super) fn tile_runner(
 						continue;
 					}
 					// `-2` floods an active tile above the water line or below
-					// the lava line before clearing it. The liquid type bits are
-					// not in the tile hash or the `Tile` model.
+					// the lava line before clearing it.
 					if tile_type == -2 && tile.active && (l < water_line || l > lava_line) {
 						tile.liquid = u8::MAX;
+						tile.liquid_type = u8::from(l > lava_line);
 					}
 					tile.active = false;
 					continue;

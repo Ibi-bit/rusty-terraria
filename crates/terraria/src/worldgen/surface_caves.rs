@@ -355,6 +355,7 @@ fn dig_tunnel(
 					tile.active = false;
 					if wet {
 						tile.liquid = u8::MAX;
+						tile.liquid_type = 0;
 					}
 				}
 				k += 1;

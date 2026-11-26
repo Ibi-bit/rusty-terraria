@@ -153,6 +153,7 @@ fn clear_everything(tile: &mut crate::world::Tile) {
 	tile.tile_type = 0;
 	tile.wall = 0;
 	tile.liquid = 0;
+	tile.liquid_type = 0;
 }
 
 fn clear_tile(tile: &mut crate::world::Tile) {
@@ -161,6 +162,7 @@ fn clear_tile(tile: &mut crate::world::Tile) {
 
 fn reset_to_type(tile: &mut crate::world::Tile, tile_type: u16) {
 	tile.liquid = 0;
+	tile.liquid_type = 0;
 	tile.active = true;
 	tile.tile_type = tile_type;
 }
@@ -875,6 +877,7 @@ fn place_sand_column(world: &mut World, rng: &mut UnifiedRandom, start_x: i32, s
 	for num in (start_y..start_y + height).rev() {
 		if let Some(tile) = world.tiles.get_mut(start_x, num) {
 			tile.liquid = 0;
+			tile.liquid_type = 0;
 			tile.tile_type = SAND;
 			tile.active = true;
 		}
@@ -1154,6 +1157,9 @@ fn place_clusters_area(
 				tile.wall = SAND_WALL;
 				if f64::from(j) < world.main_world_surface {
 					tile.liquid = 0;
+					tile.liquid_type = 0;
+				} else {
+					tile.liquid_type = 1;
 				}
 				let active = tile.active;
 				if !flag || active {
@@ -1165,6 +1171,7 @@ fn place_clusters_area(
 				let tile = world.tiles.get_mut(i, j).unwrap();
 				tile.wall = HARDENED_SAND_WALL;
 				tile.liquid = 0;
+				tile.liquid_type = 0;
 				let active = tile.active;
 				if !flag || active {
 					reset_to_type(tile, tile_type);
@@ -1179,6 +1186,9 @@ fn place_clusters_area(
 					tile.wall = SAND_WALL;
 					if f64::from(j) < world.main_world_surface {
 						tile.liquid = 0;
+						tile.liquid_type = 0;
+					} else {
+						tile.liquid_type = 1;
 					}
 					if tile.active {
 						reset_to_type(tile, tile_type);

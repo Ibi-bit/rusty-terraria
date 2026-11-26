@@ -159,6 +159,7 @@ fn tile_runner(
 				// `addTile` is true.
 				tile.active = true;
 				tile.liquid = 0;
+				tile.liquid_type = 0;
 			}
 		}
 
