@@ -37,6 +37,8 @@ run_task() {
 	local log="$root/logs/$name.jsonl"
 	local branch="task/$name"
 
+	rm -f "$root/logs/$name.green"
+
 	if git show-ref --quiet "refs/heads/$branch"; then
 		echo "skip $name: branch $branch exists" >&2
 		return 1
@@ -72,6 +74,8 @@ run_task() {
 		echo "$name produced no commits" >&2
 		return 1
 	}
+
+	touch "$root/logs/$name.green"
 }
 
 while IFS=$'\t' read -r name agent test prompt; do
@@ -84,8 +88,9 @@ while IFS=$'\t' read -r name agent test prompt; do
 	pids+=($!)
 done <"$tasks"
 
+failed=0
 for pid in "${pids[@]}"; do
-	wait "$pid" || true
+	wait "$pid" || failed=1
 done
 
 # Merge serially; a conflict is a red task, not a broken main.
@@ -93,6 +98,11 @@ for wt in "$root"/worktrees/*/; do
 	[ -d "$wt" ] || continue
 	name=$(basename "$wt")
 	branch="task/$name"
+	[ -f "$root/logs/$name.green" ] || {
+		echo "RED $name; branch kept for triage" >&2
+		failed=1
+		continue
+	}
 	[ -n "$(git -C "$wt" log --oneline "main..$branch" 2>/dev/null)" ] || continue
 	if git merge --quiet --no-ff "$branch" -m "merge: $name"; then
 		green+=("$name")
@@ -100,6 +110,7 @@ for wt in "$root"/worktrees/*/; do
 	else
 		git merge --abort
 		echo "CONFLICT merging $name; branch kept for triage" >&2
+		failed=1
 	fi
 done
 
@@ -107,3 +118,5 @@ echo "merged: ${green[*]:-none}"
 if [ "${PUSH:-0}" = "1" ] && [ ${#green[@]} -gt 0 ]; then
 	git push origin main
 fi
+
+exit "$failed"
