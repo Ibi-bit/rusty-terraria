@@ -3,4 +3,5 @@
 0	6	Determinism harness
 0	1	Dump format frozen
 0	8	Recordings
+1	1	UnifiedRandom
 0	7	Rust port

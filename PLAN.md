@@ -5,6 +5,7 @@ Private, agent-driven port of Terraria from C# to Rust, verified tick by tick ag
 ## Goals
 
 - Port vanilla Terraria to Rust with behaviour matching the original
+- Build and test on Linux, Windows, and macOS
 - Have coding agents (OpenCode + DeepSeek V4.1 Flash 1017) do the porting
 - Never distribute Terraria code or assets
 

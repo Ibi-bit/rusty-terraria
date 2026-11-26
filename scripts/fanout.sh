@@ -15,6 +15,9 @@ root=$(repo_root)
 cd "$root"
 source "$root/versions.lock"
 
+[ "${BASH_VERSINFO[0]:-0}" -ge 4 ] ||
+	die "fanout needs bash 4+ for 'wait -n' (macOS: brew install bash)"
+
 tasks=${1:?usage: fanout.sh <task-file>}
 [ -f "$tasks" ] || die "no such task file: $tasks"
 max_jobs=${MAX_JOBS:-8}

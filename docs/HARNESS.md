@@ -26,6 +26,20 @@ Result: 8,862 errors before references, **about 300 after**. The remaining error
 
 Steam-specific failures are confined to `Terraria.Social.Steam`; the simulation does not use them. The build patch may stub that namespace as long as the stub is listed in the patch header.
 
+## Host platforms
+
+Source acquisition and recording must work on Linux, macOS, and Windows (Git Bash or WSL). `scripts/lib.sh` finds the Steam root per OS, parses `libraryfolders.vdf` and `appmanifest_105600.acf`, and resolves the macOS app bundle.
+
+The build patch must not hardcode any host path. Add a required `TerrariaDir` MSBuild property and use `$(TerrariaDir)/FNA.dll`; the acquisition script passes it. Extracted `Terraria.Libraries.*.dll` references stay relative to the project.
+
+- Linux: `dotnet build`, run under `mono`.
+- macOS: `dotnet build`, run under `mono`; no WinForms window in headless mode.
+- Windows: `dotnet build`, run under .NET Framework.
+
+If `net40` cannot host the harness on macOS, retarget the build patch to `net8.0` and stub FNA in simulation code. That is a separate decision with its own patch header.
+
+The Rust workspace builds and tests on all three hosts; `.github/workflows/ci.yml` runs the matrix on every push.
+
 ## Patch order
 
 Stage 2 patches, applied serially to the oracle:
