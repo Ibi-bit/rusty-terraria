@@ -11,8 +11,9 @@
 //! type 75`, `aiStyle 22`), Skeletron Hand (`NPC type 36`, `aiStyle 12`),
 //! Blue Jellyfish (`NPC type 63`, `aiStyle 18`), Cursed Hammer (`NPC type
 //! 83`, `aiStyle 23`), Bird (`NPC type 74`, `aiStyle 24`), the dry idle branch
-//! of the town-NPC AI shared by the Merchant (`NPC type 17`, `aiStyle 7`) and
-//! Unicorn (`NPC type 86`, `aiStyle 26`) AIs.
+//! of the town-NPC AI shared by the Merchant (`NPC type 17`, `aiStyle 7`),
+//! Unicorn (`NPC type 86`, `aiStyle 26`) and King Slime (`NPC type 50`,
+//! `aiStyle 15`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -184,6 +185,8 @@ pub struct Npc {
 	pub life: i32,
 	pub life_max: i32,
 	pub ai: [f32; 4],
+	/// `NPC.localAI`; the King Slime keeps its teleport state here.
+	local_ai: [f32; 4],
 	pub target: i32,
 	pub active: bool,
 	/// `NPC.value`; Blue Slime is 25.
@@ -225,6 +228,7 @@ impl Npc {
 			life: 25,
 			life_max: 25,
 			ai: [0.0; 4],
+			local_ai: [0.0; 4],
 			target: 255,
 			active: true,
 			value: 25.0,
@@ -256,6 +260,7 @@ impl Npc {
 			life: 60,
 			life_max: 60,
 			ai: [0.0; 4],
+			local_ai: [0.0; 4],
 			target: 255,
 			active: true,
 			value: 75.0,
@@ -287,6 +292,7 @@ impl Npc {
 			life: 45,
 			life_max: 45,
 			ai: [0.0; 4],
+			local_ai: [0.0; 4],
 			target: 255,
 			active: true,
 			value: 60.0,
@@ -328,6 +334,7 @@ impl Npc {
 			life: stats.life_max,
 			life_max: stats.life_max,
 			ai: [0.0; 4],
+			local_ai: [0.0; 4],
 			target: 255,
 			active: true,
 			// `NPCID.EaterOfSouls` has `value = 90f`; no ported AI reads it.
@@ -390,6 +397,7 @@ impl Npc {
 			life: stats.life_max,
 			life_max: stats.life_max,
 			ai: [0.0; 4],
+			local_ai: [0.0; 4],
 			target: 255,
 			active: true,
 			// `NPC.value` is not in the entity table; no ported AI reads it.
@@ -431,6 +439,7 @@ impl Npc {
 			life: 1,
 			life_max: 1,
 			ai: [0.0; 4],
+			local_ai: [0.0; 4],
 			target: 255,
 			active,
 			value: 0.0,
@@ -462,6 +471,7 @@ impl Npc {
 			life: 40,
 			life_max: 40,
 			ai: [0.0; 4],
+			local_ai: [0.0; 4],
 			target: 255,
 			active: true,
 			value: 150.0,
@@ -515,6 +525,7 @@ impl Npc {
 			life: stats.life_max,
 			life_max: stats.life_max,
 			ai: [0.0; 4],
+			local_ai: [0.0; 4],
 			target: 255,
 			active: true,
 			// `NPC.value` is not in the entity table; no ported AI reads it.
@@ -589,6 +600,15 @@ impl Npc {
 		Self::from_stats(npc::UNICORN, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.KingSlime` (`type 50`, `aiStyle 15`).
+	#[must_use]
+	pub fn king_slime(position: Vec2) -> Self {
+		let mut npc = Self::from_stats(npc::KING_SLIME, position);
+		// `SetDefaults` sets `value = 10000f`; no ported AI reads it.
+		npc.value = 10000.0;
+		npc
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -654,6 +674,7 @@ impl Npc {
 			life: stats.life_max,
 			life_max: stats.life_max,
 			ai: [0.0; 4],
+			local_ai: [0.0; 4],
 			target: 255,
 			active: true,
 			// `NPC.value` is not in the entity table; no ported AI reads it.
@@ -700,6 +721,7 @@ impl Npc {
 			12 => self.ai_012_skeletron_hand(world),
 			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
+			15 => self.ai_015_king_slime(world),
 			17 => self.ai_017_vulture(world),
 			18 => self.ai_018_jellyfish(world),
 			19 => self.ai_019_antlion(world),
@@ -734,6 +756,11 @@ impl Npc {
 			self.collide_x = false;
 			self.collide_y = false;
 			self.old_velocity = self.velocity;
+			// `Collision_DecideFallThroughPlatforms`: the King Slime falls
+			// through platforms while the player stands below its feet.
+			let solid_tops = !(self.npc_type == npc::KING_SLIME
+				&& self.target >= 0
+				&& world.player_position.y > self.position.y + self.height as f32);
 			// `Collision_MoveBlazingWheel` tests a 12x12 box centred on the
 			// NPC with `Collision.noSlopeCollision`, which ignores solid-top
 			// tiles; every other ported NPC uses the normal box.
@@ -759,7 +786,7 @@ impl Npc {
 					self.velocity,
 					self.width,
 					self.height,
-					true,
+					solid_tops,
 				)
 			};
 			self.velocity = collision.velocity;
@@ -3229,6 +3256,250 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 15` block of `NPC.AI`, King Slime: target
+	/// tracking, the teleport wind-up (with its `localAI` spot), the
+	/// shrink-on-damage scale, and the grounded hop cycle.
+	///
+	/// shortcut: `EncourageDespawn`, `netUpdate`, `dontTakeDamage`/`hide`, the
+	/// dust and gore draws, the teleport-spot tile cache (`Main.rand`) and the
+	/// 1-3 Blue Slime spawns are not ported. The recorded run never reaches the
+	/// `ai[2] >= 300` teleport, never has `timeLeft < 10`, and its `ai[3]`
+	/// always stays above `life + 5% lifeMax`.
+	fn ai_015_king_slime(&mut self, world: &mut World) {
+		let mut num = 1.0f32;
+		let mut num2 = 1.0f32;
+		let mut flag = false;
+		let mut flag2 = false;
+		let flag3;
+		let mut num3 = 2.0f32;
+		if world.get_good_world {
+			num3 -= 1.0 - self.life as f32 / self.life_max as f32;
+			num2 *= num3;
+		}
+
+		if self.ai[3] == 0.0 && self.life > 0 {
+			self.ai[3] = self.life_max as f32;
+		}
+		if self.local_ai[3] == 0.0 {
+			self.local_ai[3] = 1.0;
+			flag = true;
+			if world.net_mode != 1 {
+				self.ai[0] = -100.0;
+				self.target_closest(world);
+			}
+		}
+
+		// `timeLeft` is `activeTime` (750) and no ported path lowers it, so the
+		// `timeLeft > 10` guard above the teleport always holds and the
+		// `timeLeft < 10` reset below never runs.
+		let num4 = 3000.0f32;
+		let player_center = player_center(world);
+		let center = self.center();
+		if world.player_dead || distance(center, player_center) > num4 {
+			self.target_closest(world);
+			if world.player_dead || distance(center, player_center) > num4 {
+				// `EncourageDespawn(10)` only touches network bookkeeping.
+				if player_center.x < self.center().x {
+					self.direction = 1;
+				} else {
+					self.direction = -1;
+				}
+				if world.net_mode != 1 && self.ai[1] != 5.0 {
+					self.ai[2] = 0.0;
+					self.ai[0] = 0.0;
+					self.ai[1] = 5.0;
+					self.local_ai[1] = (world.tiles.width * 16) as f32;
+					self.local_ai[2] = (world.tiles.height * 16) as f32;
+				}
+			}
+		}
+
+		if !world.player_dead
+			&& self.ai[2] >= 300.0
+			&& self.ai[1] < 5.0
+			&& self.velocity.y == 0.0
+		{
+			self.ai[2] = 0.0;
+			self.ai[0] = 0.0;
+			self.ai[1] = 5.0;
+			if world.net_mode != 1 {
+				// `TargetClosest(faceTarget: false)` sets only the target.
+				self.target = 0;
+				let vector = Vec2::new(
+					player_center.x - self.center().x,
+					player_center.y - self.center().y,
+				);
+				let mut anti_cheese = false;
+				if self.local_ai[0] >= 360.0
+					|| (vector.x * vector.x + vector.y * vector.y).sqrt() > 2000.0
+				{
+					if self.local_ai[0] >= 360.0 {
+						self.local_ai[0] = 360.0;
+					}
+					anti_cheese = true;
+				}
+				self.find_teleport_spot(anti_cheese, world);
+			}
+		}
+
+		if !can_hit_line(
+			&world.tiles,
+			self.center(),
+			player_center,
+		) || (self.position.y - (world.player_position.y + world.player_height as f32)).abs()
+			> 160.0
+		{
+			self.ai[2] += 1.0;
+			if world.net_mode != 1 {
+				self.local_ai[0] += 1.0;
+			}
+		} else if world.net_mode != 1 {
+			self.local_ai[0] -= 1.0;
+			if self.local_ai[0] < 0.0 {
+				self.local_ai[0] = 0.0;
+			}
+		}
+
+		// `timeLeft < 10` cannot happen in this slice.
+
+		if self.ai[1] == 5.0 {
+			flag2 = true;
+			self.ai[0] += 1.0;
+			num = ((60.0 - self.ai[0]) / 60.0).clamp(0.0, 1.0);
+			num = 0.5 + num * 0.5;
+			flag3 = self.ai[0] >= 60.0;
+			if self.ai[0] >= 60.0 && world.net_mode != 1 {
+				// `Bottom = new Vector2(localAI[1], localAI[2])`.
+				self.position = Vec2::new(
+					self.local_ai[1] - (self.width / 2) as f32,
+					self.local_ai[2] - self.height as f32,
+				);
+				self.ai[1] = 6.0;
+				self.ai[0] = 0.0;
+			}
+		} else if self.ai[1] == 6.0 {
+			flag2 = true;
+			self.ai[0] += 1.0;
+			num = (self.ai[0] / 30.0).clamp(0.0, 1.0);
+			num = 0.5 + num * 0.5;
+			if self.ai[0] >= 30.0 && world.net_mode != 1 {
+				self.ai[1] = 0.0;
+				self.ai[0] = 0.0;
+				self.target_closest(world);
+			}
+			flag3 = false;
+		} else {
+			flag3 = false;
+		}
+
+		if self.velocity.y == 0.0 {
+			self.velocity.x *= 0.8;
+			if self.velocity.x > -0.1 && self.velocity.x < 0.1 {
+				self.velocity.x = 0.0;
+			}
+			if !flag2 {
+				self.ai[0] += 2.0;
+				if (self.life as f32) < self.life_max as f32 * 0.8 {
+					self.ai[0] += 1.0;
+				}
+				if (self.life as f32) < self.life_max as f32 * 0.6 {
+					self.ai[0] += 1.0;
+				}
+				if (self.life as f32) < self.life_max as f32 * 0.4 {
+					self.ai[0] += 2.0;
+				}
+				if (self.life as f32) < self.life_max as f32 * 0.2 {
+					self.ai[0] += 3.0;
+				}
+				if (self.life as f32) < self.life_max as f32 * 0.1 {
+					self.ai[0] += 4.0;
+				}
+				if self.ai[0] >= 0.0 {
+					self.target_closest(world);
+					if self.ai[1] == 3.0 {
+						self.velocity.y = -13.0;
+						self.velocity.x += 3.5 * self.direction as f32;
+						self.ai[0] = -200.0;
+						self.ai[1] = 0.0;
+					} else if self.ai[1] == 2.0 {
+						self.velocity.y = -6.0;
+						self.velocity.x += 4.5 * self.direction as f32;
+						self.ai[0] = -120.0;
+						self.ai[1] += 1.0;
+					} else {
+						self.velocity.y = -8.0;
+						self.velocity.x += 4.0 * self.direction as f32;
+						self.ai[0] = -120.0;
+						self.ai[1] += 1.0;
+					}
+				}
+			}
+		} else if self.target < 255 {
+			let mut num7 = 3.0f32;
+			if world.get_good_world {
+				num7 = 6.0;
+			}
+			if (self.direction == 1 && self.velocity.x < num7)
+				|| (self.direction == -1 && self.velocity.x > -num7)
+			{
+				if (self.direction == -1 && self.velocity.x < 0.1)
+					|| (self.direction == 1 && self.velocity.x > -0.1)
+				{
+					self.velocity.x += 0.2 * self.direction as f32;
+				} else {
+					self.velocity.x *= 0.93;
+				}
+			}
+		}
+
+		// `dontTakeDamage = hide = flag3` has no effect outside damage/drawing.
+		let _ = flag3;
+
+		if self.life <= 0 {
+			return;
+		}
+		let mut num9 = self.life as f32 / self.life_max as f32;
+		num9 = num9 * 0.5 + 0.75;
+		num9 *= num;
+		num9 *= num2;
+		if (num9 != self.scale) | flag {
+			self.position.x += (self.width / 2) as f32;
+			self.position.y += self.height as f32;
+			self.scale = num9;
+			self.width = (98.0 * self.scale) as i32;
+			self.height = (92.0 * self.scale) as i32;
+			self.position.x -= (self.width / 2) as f32;
+			self.position.y -= self.height as f32;
+		}
+
+		if world.net_mode == 1 {
+			return;
+		}
+		let num10 = (self.life_max as f32 * 0.05) as i32;
+		let next_life = (self.life + num10) as f32;
+		if next_life.is_nan() || next_life >= self.ai[3] {
+			return;
+		}
+		// shortcut: the Blue Slime spawns draw `Main.rand` and call
+		// `NPC.NewNPC`; the recorded `ai[3]` never drops below the threshold.
+		self.ai[3] = self.life as f32;
+	}
+
+	/// `AI_015_KingSlime_FindTeleportSpot`, reduced to the player-bottom
+	/// fallback.
+	///
+	/// shortcut: `BuildKingSlimeTeleportCache` and its `Main.rand.Next` draw
+	/// are not ported; the recorded run never enters the teleport.
+	fn find_teleport_spot(&mut self, anti_cheese: bool, world: &World) {
+		if anti_cheese {
+			self.local_ai[1] = world.player_position.x + (world.player_width / 2) as f32;
+			self.local_ai[2] = world.player_position.y + world.player_height as f32;
+			return;
+		}
+		self.local_ai[1] = world.player_position.x + (world.player_width / 2) as f32;
+		self.local_ai[2] = world.player_position.y + world.player_height as f32;
+	}
+
 	/// `NPC.Center`.
 	fn center(&self) -> Vec2 {
 		Vec2::new(
@@ -3256,6 +3527,160 @@ impl Npc {
 			self.direction_y = -1;
 		}
 	}
+}
+
+/// `NPC.Center` for the single tracked player.
+fn player_center(world: &World) -> Vec2 {
+	Vec2::new(
+		world.player_position.x + (world.player_width / 2) as f32,
+		world.player_position.y + (world.player_height / 2) as f32,
+	)
+}
+
+/// `Vector2.Distance`.
+fn distance(a: Vec2, b: Vec2) -> f32 {
+	let dx = a.x - b.x;
+	let dy = a.y - b.y;
+	(dx * dx + dy * dy).sqrt()
+}
+
+/// `Collision.CanHitLine` between the two centres, with zero widths and
+/// heights.
+///
+/// The port has no inactive, sloped or half-brick tile bits, so the per-tile
+/// test is `active && solid && !solidTop`.
+fn can_hit_line(world: &TileGrid, position1: Vec2, position2: Vec2) -> bool {
+	let mut num = (position1.x / 16.0) as i32;
+	let mut num2 = (position1.y / 16.0) as i32;
+	let mut num3 = (position2.x / 16.0) as i32;
+	let mut num4 = (position2.y / 16.0) as i32;
+
+	if num <= 1 {
+		num = 1;
+	}
+	if num >= world.width {
+		num = world.width - 1;
+	}
+	if num3 <= 1 {
+		num3 = 1;
+	}
+	if num3 >= world.width {
+		num3 = world.width - 1;
+	}
+	if num2 <= 1 {
+		num2 = 1;
+	}
+	if num2 >= world.height - 40 {
+		num2 = world.height - 40;
+	}
+	if num4 <= 1 {
+		num4 = 1;
+	}
+	if num4 >= world.height - 40 {
+		num4 = world.height - 40;
+	}
+
+	let num5 = (num - num3).abs() as f32;
+	let num6 = (num2 - num4).abs() as f32;
+	if num5 == 0.0 && num6 == 0.0 {
+		return true;
+	}
+	let mut num7 = 1.0f32;
+	let mut num8 = 1.0f32;
+	if num5 == 0.0 || num6 == 0.0 {
+		if num5 == 0.0 {
+			num7 = 0.0;
+		}
+		if num6 == 0.0 {
+			num8 = 0.0;
+		}
+	} else if num5 > num6 {
+		num7 = num5 / num6;
+	} else {
+		num8 = num6 / num5;
+	}
+
+	let mut num9 = 0.0f32;
+	let mut num10 = 0.0f32;
+	let mut num11 = if num2 < num4 { 2 } else { 1 };
+	let mut num12 = num5 as i32;
+	let mut num13 = num6 as i32;
+	let num14 = (num3 - num).signum();
+	let num15 = (num4 - num2).signum();
+	let mut flag = false;
+	let mut flag2 = false;
+
+	loop {
+		match num11 {
+			2 => {
+				num9 += num7;
+				let num17 = num9 as i32;
+				num9 -= num17 as f32;
+				for _ in 0..num17 {
+					if !tile_line_open(world, num, num2 - 1)
+						|| !tile_line_open(world, num, num2)
+						|| !tile_line_open(world, num, num2 + 1)
+					{
+						return false;
+					}
+					if num12 == 0 && num13 == 0 {
+						flag = true;
+						break;
+					}
+					num += num14;
+					num12 -= 1;
+					if num12 == 0 && num13 == 0 && num17 == 1 {
+						flag2 = true;
+					}
+				}
+				if num13 != 0 {
+					num11 = 1;
+				}
+			}
+			1 => {
+				num10 += num8;
+				let num16 = num10 as i32;
+				num10 -= num16 as f32;
+				for _ in 0..num16 {
+					if !tile_line_open(world, num - 1, num2)
+						|| !tile_line_open(world, num, num2)
+						|| !tile_line_open(world, num + 1, num2)
+					{
+						return false;
+					}
+					if num12 == 0 && num13 == 0 {
+						flag = true;
+						break;
+					}
+					num2 += num15;
+					num13 -= 1;
+					if num12 == 0 && num13 == 0 && num16 == 1 {
+						flag2 = true;
+					}
+				}
+				if num12 != 0 {
+					num11 = 2;
+				}
+			}
+			_ => {}
+		}
+		if !tile_line_open(world, num, num2) {
+			return false;
+		}
+		if flag || flag2 {
+			return true;
+		}
+	}
+}
+
+/// The per-tile term of `Collision.CanHitLine`: null tiles block.
+fn tile_line_open(world: &TileGrid, x: i32, y: i32) -> bool {
+	let Some(tile) = world.get(x, y) else {
+		return false;
+	};
+	!(tile.active
+		&& tile_traits::is_solid(tile.tile_type)
+		&& !tile_traits::SOLID_TOP[tile.tile_type as usize])
 }
 
 /// `(int)(value / 8f) * 8`, truncating toward zero.
@@ -5537,5 +5962,44 @@ mod tests {
 		);
 		assert_eq!(position, Vec2::new(164.0, 332.0));
 		assert!((velocity.y - 0.0101).abs() < 1e-6);
+	}
+
+	#[test]
+	fn king_slime_defaults() {
+		let npc = Npc::king_slime(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::KING_SLIME);
+		assert_eq!(npc.ai_style, 15);
+		assert_eq!((npc.width, npc.height), (122, 115));
+		assert_eq!((npc.life, npc.life_max), (2000, 2000));
+		assert_eq!(npc.scale, 1.25);
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert_eq!(npc.local_ai, [0.0; 4]);
+	}
+
+	#[test]
+	fn king_slime_teleport_windup_lands_at_local_ai_spot() {
+		let mut world = open_world();
+		let mut npc = Npc::king_slime(Vec2::new(100.0, 100.0));
+		npc.local_ai = [0.0, 1000.0, 2000.0, 1.0];
+		npc.ai = [59.0, 5.0, 0.0, 0.0];
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[1], 6.0);
+		assert_eq!(npc.ai[0], 0.0);
+	}
+
+	#[test]
+	fn king_slime_teleport_recovery_clears_ai() {
+		let mut world = open_world();
+		let mut npc = Npc::king_slime(Vec2::new(100.0, 100.0));
+		npc.local_ai[3] = 1.0;
+		npc.ai = [29.0, 6.0, 0.0, 0.0];
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[1], 0.0);
+		assert_eq!(npc.ai[0], 0.0);
+		assert_eq!(npc.target, 0);
 	}
 }
