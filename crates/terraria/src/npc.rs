@@ -23,8 +23,9 @@
 //! 91`), Herpling (`NPC type 174`, `aiStyle 41`), Pumpking (`NPC type 327`,
 //! `aiStyle 58`), its blades (`NPC type 328`, `aiStyle 59`), Retinazer
 //! (`NPC type 125`, `aiStyle 30`), Spazmatism (`NPC type 126`, `aiStyle
-//! 31`) and The Destroyer head/body/tail (`NPC types 134/135/136`,
-//! `aiStyle 37`) AIs.
+//! 31`), Skeletron Prime (`NPC type 127`, `aiStyle 32`) with its cannon, saw,
+//! vice and laser limbs (`NPC types 128-131`, `aiStyle 35/33/34/36`) and The
+//! Destroyer head/body/tail (`NPC types 134/135/136`, `aiStyle 37`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -263,6 +264,23 @@ pub struct SpawnedProjectile {
 	pub knock_back: f32,
 	/// `Projectile.NewProjectile` `ai0`/`ai1` arguments.
 	pub ai: [f32; 2],
+}
+
+/// The parent fields the Skeletron Prime limbs read through `ai[1]`.
+#[derive(Clone, Copy)]
+struct ParentNpc {
+	active: bool,
+	ai_style: i16,
+	ai: [f32; 4],
+	position: Vec2,
+	velocity: Vec2,
+	width: i32,
+}
+
+impl ParentNpc {
+	fn center_x(&self) -> f32 {
+		self.position.x + (self.width / 2) as f32
+	}
 }
 
 impl Npc {
@@ -1002,6 +1020,37 @@ impl Npc {
 		Self::from_stats(npc::SPAZMATISM, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.SkeletronPrime` (`type 127`,
+	/// `aiStyle 32`).
+	#[must_use]
+	pub fn skeletron_prime(position: Vec2) -> Self {
+		Self::from_stats(npc::SKELETRON_PRIME, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.PrimeCannon` (`type 128`, `aiStyle 35`).
+	#[must_use]
+	pub fn prime_cannon(position: Vec2) -> Self {
+		Self::from_stats(npc::PRIME_CANNON, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.PrimeSaw` (`type 129`, `aiStyle 33`).
+	#[must_use]
+	pub fn prime_saw(position: Vec2) -> Self {
+		Self::from_stats(npc::PRIME_SAW, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.PrimeVice` (`type 130`, `aiStyle 34`).
+	#[must_use]
+	pub fn prime_vice(position: Vec2) -> Self {
+		Self::from_stats(npc::PRIME_VICE, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.PrimeLaser` (`type 131`, `aiStyle 36`).
+	#[must_use]
+	pub fn prime_laser(position: Vec2) -> Self {
+		Self::from_stats(npc::PRIME_LASER, position)
+	}
+
 	/// One `NPC.UpdateNPC` tick for the ported dry slice.
 	pub fn update(&mut self, world: &mut World) {
 		if !self.active {
@@ -1053,6 +1102,11 @@ impl Npc {
 			26 => self.ai_026_unicorn(world),
 			30 => self.ai_030_retinazer(world),
 			31 => self.ai_031_spazmatism(world),
+			32 => self.ai_032_skeletron_prime(world),
+			33 => self.ai_033_prime_saw(world),
+			34 => self.ai_034_prime_vice(world),
+			35 => self.ai_035_prime_cannon(world),
+			36 => self.ai_036_prime_laser(world),
 			37 => self.ai_037_destroyer(world),
 			38 => self.ai_038_snowman_gangsta(world),
 			44 => self.ai_044_flying_fish(world),
@@ -5224,6 +5278,1188 @@ impl Npc {
 		self.local_ai[2] = world.player_position.y + world.player_height as f32;
 	}
 
+	/// The NPC this limb follows, or an inactive placeholder when `ai[1]`
+	/// points outside `Main.npc`.
+	fn ai_parent(&self, world: &World) -> ParentNpc {
+		let index = self.ai[1] as i32;
+		if index < 0 {
+			return ParentNpc {
+				active: false,
+				ai_style: 0,
+				ai: [0.0; 4],
+				position: Vec2::new(0.0, 0.0),
+				velocity: Vec2::new(0.0, 0.0),
+				width: 0,
+			};
+		}
+		world.npcs.get(index as usize).map_or(
+			ParentNpc {
+				active: false,
+				ai_style: 0,
+				ai: [0.0; 4],
+				position: Vec2::new(0.0, 0.0),
+				velocity: Vec2::new(0.0, 0.0),
+				width: 0,
+			},
+			|parent| ParentNpc {
+				active: parent.active,
+				ai_style: parent.ai_style,
+				ai: parent.ai,
+				position: parent.position,
+				velocity: parent.velocity,
+				width: parent.width,
+			},
+		)
+	}
+
+	/// The inline `aiStyle == 32` Skeletron Prime head.
+	///
+	/// On its first server-side tick it spawns the four limbs in the next free
+	/// slots and points each back at itself. Daylight switches it to the
+	/// `ai[1] == 2` charge at the player; the recorded run stays there for all
+	/// 101 ticks.
+	///
+	/// shortcut: `IsMechQueenUp` (the Mechdusa seed), the mech-queen orbit and
+	/// `damage`/`defense` writes are not modelled; the recorded head starts
+	/// with `ai[3] == 0` and runs in clear daylight, so both are inert.
+	fn ai_032_skeletron_prime(&mut self, world: &mut World) {
+		// `damage = defDamage` and `defense = defDefense` are combat fields the
+		// dump does not carry.
+		if self.ai[3] != 0.0 {
+			// `mechQueen = whoAmI`; the mech-queen branch is not modelled.
+		}
+
+		if self.ai[0] == 0.0 && world.net_mode != 1 {
+			self.target_closest(world);
+			self.ai[0] = 1.0;
+			let who_am_i = world.current_npc;
+			let x = (self.position.x + (self.width / 2) as f32) as i32;
+			let y = self.position.y as i32 + self.height / 2;
+
+			let slot = world.spawn_npc(who_am_i, npc::PRIME_CANNON, x, y);
+			if slot < MAX_NPCS {
+				let child = &mut world.npcs[slot as usize];
+				child.ai[0] = -1.0;
+				child.ai[1] = who_am_i as f32;
+				child.target = self.target;
+			}
+			let slot = world.spawn_npc(who_am_i, npc::PRIME_SAW, x, y);
+			if slot < MAX_NPCS {
+				let child = &mut world.npcs[slot as usize];
+				child.ai[0] = 1.0;
+				child.ai[1] = who_am_i as f32;
+				child.target = self.target;
+			}
+			let slot = world.spawn_npc(who_am_i, npc::PRIME_VICE, x, y);
+			if slot < MAX_NPCS {
+				let child = &mut world.npcs[slot as usize];
+				child.ai[0] = -1.0;
+				child.ai[1] = who_am_i as f32;
+				child.target = self.target;
+				child.ai[3] = 150.0;
+			}
+			let slot = world.spawn_npc(who_am_i, npc::PRIME_LASER, x, y);
+			if slot < MAX_NPCS {
+				let child = &mut world.npcs[slot as usize];
+				child.ai[0] = 1.0;
+				child.ai[1] = who_am_i as f32;
+				child.target = self.target;
+				child.ai[3] = 150.0;
+			}
+		}
+
+		if world.player_dead
+			|| (self.position.x - world.player_position.x).abs() > 6000.0
+			|| (self.position.y - world.player_position.y).abs() > 6000.0
+		{
+			self.target_closest(world);
+			if world.player_dead
+				|| (self.position.x - world.player_position.x).abs() > 6000.0
+				|| (self.position.y - world.player_position.y).abs() > 6000.0
+			{
+				self.ai[1] = 3.0;
+			}
+		}
+
+		if world.day_time && self.ai[1] != 3.0 && self.ai[1] != 2.0 {
+			self.ai[1] = 2.0;
+		}
+
+		if self.ai[1] == 0.0 {
+			self.ai[2] += 1.0;
+			if self.ai[2] >= 600.0 {
+				self.ai[2] = 0.0;
+				self.ai[1] = 1.0;
+				self.target_closest(world);
+			}
+			self.rotation = self.velocity.x / 15.0;
+
+			let (num509, num510, num511, num512, num513, num514) =
+				if world.expert_mode {
+					(0.03f32, 4.0f32, 0.07f32, 9.5f32, 200, 500)
+				} else {
+					(0.1f32, 2.0f32, 0.1f32, 8.0f32, 200, 500)
+				};
+			let num513 = num513 as f32;
+			let num514 = num514 as f32;
+			// `num515` is zero without the mech queen.
+			let num515 = 0.0f32;
+			let player_center_x = world.player_position.x + (world.player_width / 2) as f32;
+			let _num516 = if player_center_x < self.center().x { -1 } else { 1 };
+
+			if self.position.y > world.player_position.y - num513 {
+				if self.velocity.y > 0.0 {
+					self.velocity.y *= 0.98;
+				}
+				self.velocity.y -= num509;
+				if self.velocity.y > num510 {
+					self.velocity.y = num510;
+				}
+			} else if self.position.y < world.player_position.y - num514 {
+				if self.velocity.y < 0.0 {
+					self.velocity.y *= 0.98;
+				}
+				self.velocity.y += num509;
+				if self.velocity.y < -num510 {
+					self.velocity.y = -num510;
+				}
+			}
+
+			if self.center().x > player_center_x + 100.0 + num515 {
+				if self.velocity.x > 0.0 {
+					self.velocity.x *= 0.98;
+				}
+				self.velocity.x -= num511;
+				if self.velocity.x > num512 {
+					self.velocity.x = num512;
+				}
+			}
+			if self.center().x < player_center_x - 100.0 + num515 {
+				if self.velocity.x < 0.0 {
+					self.velocity.x *= 0.98;
+				}
+				self.velocity.x += num511;
+				if self.velocity.x < -num512 {
+					self.velocity.x = -num512;
+				}
+			}
+		} else if self.ai[1] == 1.0 {
+			self.ai[2] += 1.0;
+			if self.ai[2] >= 400.0 {
+				self.ai[2] = 0.0;
+				self.ai[1] = 0.0;
+			}
+			self.rotation += self.direction as f32 * 0.3;
+
+			let center = self.center();
+			let player_center_x = world.player_position.x + (world.player_width / 2) as f32;
+			let player_center_y = world.player_position.y + (world.player_height / 2) as f32;
+			let num517 = player_center_x - center.x;
+			let num518 = player_center_y - center.y;
+			let mut num519 = (num517 * num517 + num518 * num518).sqrt();
+			if num519 <= 0.0 {
+				num519 = 1.0;
+			}
+			let mut num520 = 2.0f32;
+			if world.expert_mode {
+				num520 = 6.0;
+				if num519 > 150.0 {
+					num520 *= 1.05;
+				}
+				if num519 > 200.0 {
+					num520 *= 1.1;
+				}
+				if num519 > 250.0 {
+					num520 *= 1.1;
+				}
+				if num519 > 300.0 {
+					num520 *= 1.1;
+				}
+				if num519 > 350.0 {
+					num520 *= 1.1;
+				}
+				if num519 > 400.0 {
+					num520 *= 1.1;
+				}
+				if num519 > 450.0 {
+					num520 *= 1.1;
+				}
+				if num519 > 500.0 {
+					num520 *= 1.1;
+				}
+				if num519 > 550.0 {
+					num520 *= 1.1;
+				}
+				if num519 > 600.0 {
+					num520 *= 1.1;
+				}
+			}
+			num519 = num520 / num519;
+			self.velocity.x = num517 * num519;
+			self.velocity.y = num518 * num519;
+		} else if self.ai[1] == 2.0 {
+			self.rotation += self.direction as f32 * 0.3;
+
+			let center = self.center();
+			let num523 =
+				world.player_position.x + (world.player_width / 2) as f32 - center.x;
+			let num524 =
+				world.player_position.y + (world.player_height / 2) as f32 - center.y;
+			let mut num525 = (num523 * num523 + num524 * num524).sqrt();
+			if num525 <= 0.0 {
+				num525 = 1.0;
+			}
+			let mut num526 = 10.0f32;
+			num526 += num525 / 100.0;
+			if num526 < 8.0 {
+				num526 = 8.0;
+			}
+			if num526 > 32.0 {
+				num526 = 32.0;
+			}
+			num525 = num526 / num525;
+			self.velocity.x = num523 * num525;
+			self.velocity.y = num524 * num525;
+		} else {
+			if self.ai[1] != 3.0 {
+				return;
+			}
+			self.velocity.y += 0.1;
+			if self.velocity.y < 0.0 {
+				self.velocity.y *= 0.95;
+			}
+			self.velocity.x *= 0.95;
+		}
+	}
+
+	/// The inline `aiStyle == 33` Prime Saw.
+	///
+	/// shortcut: `HitEffect`, `netUpdate` and `EncourageDespawn` are side
+	/// channels. The recorded daytime run only uses the `ai[2] == 0` chase.
+	fn ai_033_prime_saw(&mut self, world: &mut World) {
+		let parent = self.ai_parent(world);
+		let center = self.center();
+		let mut num528 =
+			parent.center_x() - 200.0 * self.ai[0] - center.x;
+		let mut num529 = parent.position.y + 230.0 - center.y;
+		let num530 = (num528 * num528 + num529 * num529).sqrt();
+		if self.ai[2] != 99.0 {
+			if num530 > 800.0 {
+				self.ai[2] = 99.0;
+			}
+		} else if num530 < 400.0 {
+			self.ai[2] = 0.0;
+		}
+
+		self.sprite_direction = -(self.ai[0] as i32);
+		if !parent.active || parent.ai_style != 32 {
+			self.ai[2] += 10.0;
+			if self.ai[2] > 50.0 || world.net_mode != 2 {
+				self.life = -1;
+				self.active = false;
+			}
+		}
+
+		if self.ai[2] == 99.0 {
+			if self.position.y > parent.position.y {
+				if self.velocity.y > 0.0 {
+					self.velocity.y *= 0.96;
+				}
+				self.velocity.y -= 0.1;
+				if self.velocity.y > 8.0 {
+					self.velocity.y = 8.0;
+				}
+			} else if self.position.y < parent.position.y {
+				if self.velocity.y < 0.0 {
+					self.velocity.y *= 0.96;
+				}
+				self.velocity.y += 0.1;
+				if self.velocity.y < -8.0 {
+					self.velocity.y = -8.0;
+				}
+			}
+			if self.position.x + (self.width / 2) as f32 > parent.center_x() {
+				if self.velocity.x > 0.0 {
+					self.velocity.x *= 0.96;
+				}
+				self.velocity.x -= 0.5;
+				if self.velocity.x > 12.0 {
+					self.velocity.x = 12.0;
+				}
+			}
+			if self.position.x + ((self.width / 2) as f32) < parent.center_x() {
+				if self.velocity.x < 0.0 {
+					self.velocity.x *= 0.96;
+				}
+				self.velocity.x += 0.5;
+				if self.velocity.x < -12.0 {
+					self.velocity.x = -12.0;
+				}
+			}
+		} else if self.ai[2] == 0.0 || self.ai[2] == 3.0 {
+			if parent.ai[1] == 3.0 {
+				// `EncourageDespawn(10)`.
+			}
+			if parent.ai[1] != 0.0 {
+				self.target_closest(world);
+				if world.player_dead {
+					self.velocity.y += 0.1;
+					if self.velocity.y > 16.0 {
+						self.velocity.y = 16.0;
+					}
+				} else {
+					let vector50 = self.center();
+					let mut num531 = world.player_position.x
+						+ (world.player_width / 2) as f32
+						- vector50.x;
+					let mut num532 = world.player_position.y
+						+ (world.player_height / 2) as f32
+						- vector50.y;
+					let mut num533 = (num531 * num531 + num532 * num532).sqrt();
+					num533 = 7.0 / num533;
+					num531 *= num533;
+					num532 *= num533;
+					self.rotation =
+						(f64::from(num532).atan2(f64::from(num531)) as f32) - 1.57;
+					if self.velocity.x > num531 {
+						if self.velocity.x > 0.0 {
+							self.velocity.x *= 0.97;
+						}
+						self.velocity.x -= 0.05;
+					}
+					if self.velocity.x < num531 {
+						if self.velocity.x < 0.0 {
+							self.velocity.x *= 0.97;
+						}
+						self.velocity.x += 0.05;
+					}
+					if self.velocity.y > num532 {
+						if self.velocity.y > 0.0 {
+							self.velocity.y *= 0.97;
+						}
+						self.velocity.y -= 0.05;
+					}
+					if self.velocity.y < num532 {
+						if self.velocity.y < 0.0 {
+							self.velocity.y *= 0.97;
+						}
+						self.velocity.y += 0.05;
+					}
+				}
+				self.ai[3] += 1.0;
+				if self.ai[3] >= 600.0 {
+					self.ai[2] = 0.0;
+					self.ai[3] = 0.0;
+				}
+			} else {
+				self.ai[3] += 1.0;
+				if self.ai[3] >= 300.0 {
+					self.ai[2] += 1.0;
+					self.ai[3] = 0.0;
+				}
+				if self.position.y > parent.position.y + 320.0 {
+					if self.velocity.y > 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y -= 0.04;
+					if self.velocity.y > 3.0 {
+						self.velocity.y = 3.0;
+					}
+				} else if self.position.y < parent.position.y + 260.0 {
+					if self.velocity.y < 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y += 0.04;
+					if self.velocity.y < -3.0 {
+						self.velocity.y = -3.0;
+					}
+				}
+				if self.position.x + (self.width / 2) as f32 > parent.center_x() {
+					if self.velocity.x > 0.0 {
+						self.velocity.x *= 0.96;
+					}
+					self.velocity.x -= 0.3;
+					if self.velocity.x > 12.0 {
+						self.velocity.x = 12.0;
+					}
+				}
+				if self.position.x + ((self.width / 2) as f32) < parent.center_x() - 250.0 {
+					if self.velocity.x < 0.0 {
+						self.velocity.x *= 0.96;
+					}
+					self.velocity.x += 0.3;
+					if self.velocity.x < -12.0 {
+						self.velocity.x = -12.0;
+					}
+				}
+			}
+			let vector51 = self.center();
+			num528 = parent.center_x() - 200.0 * self.ai[0] - vector51.x;
+			num529 = parent.position.y + 230.0 - vector51.y;
+			let _num536 = (num528 * num528 + num529 * num529).sqrt();
+			self.rotation =
+				(f64::from(num529).atan2(f64::from(num528)) as f32) + 1.57;
+		} else if self.ai[2] == 1.0 {
+			let mut vector52 = self.center();
+			let mut num537 =
+				parent.center_x() - 200.0 * self.ai[0] - vector52.x;
+			let mut num538 = parent.position.y + 230.0 - vector52.y;
+			self.rotation =
+				(f64::from(num538).atan2(f64::from(num537)) as f32) + 1.57;
+			self.velocity.x *= 0.95;
+			self.velocity.y -= 0.1;
+			if self.velocity.y < -8.0 {
+				self.velocity.y = -8.0;
+			}
+			if self.position.y < parent.position.y - 200.0 {
+				self.target_closest(world);
+				self.ai[2] = 2.0;
+				vector52 = self.center();
+				num537 = world.player_position.x
+					+ (world.player_width / 2) as f32
+					- vector52.x;
+				num538 = world.player_position.y
+					+ (world.player_height / 2) as f32
+					- vector52.y;
+				let mut num539 = (num537 * num537 + num538 * num538).sqrt();
+				num539 = 22.0 / num539;
+				self.velocity.x = num537 * num539;
+				self.velocity.y = num538 * num539;
+			}
+		} else if self.ai[2] == 2.0 {
+			if self.position.y > world.player_position.y || self.velocity.y < 0.0 {
+				self.ai[2] = 3.0;
+			}
+		} else if self.ai[2] == 4.0 {
+			self.target_closest(world);
+			let mut vector53 = self.center();
+			let mut num540 = world.player_position.x
+				+ (world.player_width / 2) as f32
+				- vector53.x;
+			let mut num541 = world.player_position.y
+				+ (world.player_height / 2) as f32
+				- vector53.y;
+			let mut num542 = (num540 * num540 + num541 * num541).sqrt();
+			num542 = 7.0 / num542;
+			num540 *= num542;
+			num541 *= num542;
+			if self.velocity.x > num540 {
+				if self.velocity.x > 0.0 {
+					self.velocity.x *= 0.97;
+				}
+				self.velocity.x -= 0.05;
+			}
+			if self.velocity.x < num540 {
+				if self.velocity.x < 0.0 {
+					self.velocity.x *= 0.97;
+				}
+				self.velocity.x += 0.05;
+			}
+			if self.velocity.y > num541 {
+				if self.velocity.y > 0.0 {
+					self.velocity.y *= 0.97;
+				}
+				self.velocity.y -= 0.05;
+			}
+			if self.velocity.y < num541 {
+				if self.velocity.y < 0.0 {
+					self.velocity.y *= 0.97;
+				}
+				self.velocity.y += 0.05;
+			}
+			self.ai[3] += 1.0;
+			if self.ai[3] >= 600.0 {
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+			vector53 = self.center();
+			num540 = parent.center_x() - 200.0 * self.ai[0] - vector53.x;
+			num541 = parent.position.y + 230.0 - vector53.y;
+			self.rotation =
+				(f64::from(num541).atan2(f64::from(num540)) as f32) + 1.57;
+		} else if self.ai[2] == 5.0
+			&& ((self.velocity.x > 0.0
+				&& self.position.x + (self.width / 2) as f32
+					> world.player_position.x + (world.player_width / 2) as f32)
+				|| (self.velocity.x < 0.0
+					&& (self.position.x + (self.width / 2) as f32)
+						< world.player_position.x + (world.player_width / 2) as f32))
+		{
+			self.ai[2] = 0.0;
+		}
+	}
+
+	/// The inline `aiStyle == 34` Prime Vice.
+	fn ai_034_prime_vice(&mut self, world: &mut World) {
+		let parent = self.ai_parent(world);
+		self.sprite_direction = -(self.ai[0] as i32);
+		let vector54 = self.center();
+		let mut num543 = parent.center_x() - 200.0 * self.ai[0] - vector54.x;
+		let mut num544 = parent.position.y + 230.0 - vector54.y;
+		let num545 = (num543 * num543 + num544 * num544).sqrt();
+		if self.ai[2] != 99.0 {
+			if num545 > 800.0 {
+				self.ai[2] = 99.0;
+			}
+		} else if num545 < 400.0 {
+			self.ai[2] = 0.0;
+		}
+
+		if !parent.active || parent.ai_style != 32 {
+			self.ai[2] += 10.0;
+			if self.ai[2] > 50.0 || world.net_mode != 2 {
+				self.life = -1;
+				self.active = false;
+			}
+		}
+
+		if self.ai[2] == 99.0 {
+			if self.position.y > parent.position.y {
+				if self.velocity.y > 0.0 {
+					self.velocity.y *= 0.96;
+				}
+				self.velocity.y -= 0.1;
+				if self.velocity.y > 8.0 {
+					self.velocity.y = 8.0;
+				}
+			} else if self.position.y < parent.position.y {
+				if self.velocity.y < 0.0 {
+					self.velocity.y *= 0.96;
+				}
+				self.velocity.y += 0.1;
+				if self.velocity.y < -8.0 {
+					self.velocity.y = -8.0;
+				}
+			}
+			if self.position.x + (self.width / 2) as f32 > parent.center_x() {
+				if self.velocity.x > 0.0 {
+					self.velocity.x *= 0.96;
+				}
+				self.velocity.x -= 0.5;
+				if self.velocity.x > 12.0 {
+					self.velocity.x = 12.0;
+				}
+			}
+			if self.position.x + ((self.width / 2) as f32) < parent.center_x() {
+				if self.velocity.x < 0.0 {
+					self.velocity.x *= 0.96;
+				}
+				self.velocity.x += 0.5;
+				if self.velocity.x < -12.0 {
+					self.velocity.x = -12.0;
+				}
+			}
+		} else if self.ai[2] == 0.0 || self.ai[2] == 3.0 {
+			if parent.ai[1] == 3.0 {
+				// `EncourageDespawn(10)`.
+			}
+			if parent.ai[1] != 0.0 {
+				self.target_closest(world);
+				self.target_closest(world);
+				if world.player_dead {
+					self.velocity.y += 0.1;
+					if self.velocity.y > 16.0 {
+						self.velocity.y = 16.0;
+					}
+				} else {
+					let vector55 = self.center();
+					let mut num546 = world.player_position.x
+						+ (world.player_width / 2) as f32
+						- vector55.x;
+					let mut num547 = world.player_position.y
+						+ (world.player_height / 2) as f32
+						- vector55.y;
+					let mut num548 = (num546 * num546 + num547 * num547).sqrt();
+					num548 = 12.0 / num548;
+					num546 *= num548;
+					num547 *= num548;
+					self.rotation =
+						(f64::from(num547).atan2(f64::from(num546)) as f32) - 1.57;
+					if self.velocity.x.abs() + self.velocity.y.abs() < 2.0 {
+						self.rotation =
+							(f64::from(num547).atan2(f64::from(num546)) as f32) - 1.57;
+						self.velocity.x = num546;
+						self.velocity.y = num547;
+					} else {
+						self.velocity.x *= 0.97;
+						self.velocity.y *= 0.97;
+					}
+					self.ai[3] += 1.0;
+					if self.ai[3] >= 600.0 {
+						self.ai[2] = 0.0;
+						self.ai[3] = 0.0;
+					}
+				}
+			} else {
+				self.ai[3] += 1.0;
+				if self.ai[3] >= 600.0 {
+					self.ai[2] += 1.0;
+					self.ai[3] = 0.0;
+				}
+				if self.position.y > parent.position.y + 300.0 {
+					if self.velocity.y > 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y -= 0.1;
+					if self.velocity.y > 3.0 {
+						self.velocity.y = 3.0;
+					}
+				} else if self.position.y < parent.position.y + 230.0 {
+					if self.velocity.y < 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y += 0.1;
+					if self.velocity.y < -3.0 {
+						self.velocity.y = -3.0;
+					}
+				}
+				if self.position.x + (self.width / 2) as f32 > parent.center_x() + 250.0 {
+					if self.velocity.x > 0.0 {
+						self.velocity.x *= 0.94;
+					}
+					self.velocity.x -= 0.3;
+					if self.velocity.x > 9.0 {
+						self.velocity.x = 9.0;
+					}
+				}
+				if self.position.x + ((self.width / 2) as f32) < parent.center_x() {
+					if self.velocity.x < 0.0 {
+						self.velocity.x *= 0.94;
+					}
+					self.velocity.x += 0.2;
+					if self.velocity.x < -8.0 {
+						self.velocity.x = -8.0;
+					}
+				}
+			}
+			let vector56 = self.center();
+			num543 = parent.center_x() - 200.0 * self.ai[0] - vector56.x;
+			num544 = parent.position.y + 230.0 - vector56.y;
+			let _num551 = (num543 * num543 + num544 * num544).sqrt();
+			self.rotation =
+				(f64::from(num544).atan2(f64::from(num543)) as f32) + 1.57;
+		} else if self.ai[2] == 1.0 {
+			if self.velocity.y > 0.0 {
+				self.velocity.y *= 0.9;
+			}
+			let mut vector57 = self.center();
+			let mut num552 =
+				parent.center_x() - 280.0 * self.ai[0] - vector57.x;
+			let mut num553 = parent.position.y + 230.0 - vector57.y;
+			self.rotation =
+				(f64::from(num553).atan2(f64::from(num552)) as f32) + 1.57;
+			self.velocity.x = (self.velocity.x * 5.0 + parent.velocity.x) / 6.0;
+			self.velocity.x += 0.5;
+			self.velocity.y -= 0.5;
+			if self.velocity.y < -9.0 {
+				self.velocity.y = -9.0;
+			}
+			if self.position.y < parent.position.y - 280.0 {
+				self.target_closest(world);
+				self.ai[2] = 2.0;
+				vector57 = self.center();
+				num552 = world.player_position.x
+					+ (world.player_width / 2) as f32
+					- vector57.x;
+				num553 = world.player_position.y
+					+ (world.player_height / 2) as f32
+					- vector57.y;
+				let mut num554 = (num552 * num552 + num553 * num553).sqrt();
+				num554 = 20.0 / num554;
+				self.velocity.x = num552 * num554;
+				self.velocity.y = num553 * num554;
+			}
+		} else if self.ai[2] == 2.0 {
+			if self.position.y > world.player_position.y || self.velocity.y < 0.0 {
+				if self.ai[3] >= 4.0 {
+					self.ai[2] = 3.0;
+					self.ai[3] = 0.0;
+				} else {
+					self.ai[2] = 1.0;
+					self.ai[3] += 1.0;
+				}
+			}
+		} else if self.ai[2] == 4.0 {
+			let mut vector58 = self.center();
+			let mut num555 =
+				parent.center_x() - 200.0 * self.ai[0] - vector58.x;
+			let mut num556 = parent.position.y + 230.0 - vector58.y;
+			self.rotation =
+				(f64::from(num556).atan2(f64::from(num555)) as f32) + 1.57;
+			self.velocity.y = (self.velocity.y * 5.0 + parent.velocity.y) / 6.0;
+			self.velocity.x += 0.5;
+			if self.velocity.x > 12.0 {
+				self.velocity.x = 12.0;
+			}
+			if self.position.x + ((self.width / 2) as f32) < parent.center_x() - 500.0
+				|| self.position.x + (self.width / 2) as f32 > parent.center_x() + 500.0
+			{
+				self.target_closest(world);
+				self.ai[2] = 5.0;
+				vector58 = self.center();
+				num555 = world.player_position.x
+					+ (world.player_width / 2) as f32
+					- vector58.x;
+				num556 = world.player_position.y
+					+ (world.player_height / 2) as f32
+					- vector58.y;
+				let mut num557 = (num555 * num555 + num556 * num556).sqrt();
+				num557 = 17.0 / num557;
+				self.velocity.x = num555 * num557;
+				self.velocity.y = num556 * num557;
+			}
+		} else if self.ai[2] == 5.0
+			&& (self.position.x + (self.width / 2) as f32)
+				< world.player_position.x + (world.player_width / 2) as f32 - 100.0
+		{
+			if self.ai[3] >= 4.0 {
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			} else {
+				self.ai[2] = 4.0;
+				self.ai[3] += 1.0;
+			}
+		}
+	}
+
+	/// The inline `aiStyle == 35` Prime Cannon.
+	fn ai_035_prime_cannon(&mut self, world: &mut World) {
+		let parent = self.ai_parent(world);
+		self.sprite_direction = -(self.ai[0] as i32);
+		if !parent.active || parent.ai_style != 32 {
+			self.ai[2] += 10.0;
+			if self.ai[2] > 50.0 || world.net_mode != 2 {
+				self.life = -1;
+				self.active = false;
+			}
+		}
+
+		if self.ai[2] == 0.0 {
+			if parent.ai[1] == 3.0 {
+				// `EncourageDespawn(10)`.
+			}
+			if parent.ai[1] != 0.0 {
+				self.local_ai[0] += 2.0;
+				if self.position.y > parent.position.y - 100.0 {
+					if self.velocity.y > 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y -= 0.07;
+					if self.velocity.y > 6.0 {
+						self.velocity.y = 6.0;
+					}
+				} else if self.position.y < parent.position.y - 100.0 {
+					if self.velocity.y < 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y += 0.07;
+					if self.velocity.y < -6.0 {
+						self.velocity.y = -6.0;
+					}
+				}
+				if self.position.x + (self.width / 2) as f32
+					> parent.center_x() - 120.0 * self.ai[0]
+				{
+					if self.velocity.x > 0.0 {
+						self.velocity.x *= 0.96;
+					}
+					self.velocity.x -= 0.1;
+					if self.velocity.x > 8.0 {
+						self.velocity.x = 8.0;
+					}
+				}
+				if (self.position.x + (self.width / 2) as f32)
+					< parent.center_x() - 120.0 * self.ai[0]
+				{
+					if self.velocity.x < 0.0 {
+						self.velocity.x *= 0.96;
+					}
+					self.velocity.x += 0.1;
+					if self.velocity.x < -8.0 {
+						self.velocity.x = -8.0;
+					}
+				}
+			} else {
+				self.ai[3] += 1.0;
+				if self.ai[3] >= 1100.0 {
+					self.local_ai[0] = 0.0;
+					self.ai[2] = 1.0;
+					self.ai[3] = 0.0;
+				}
+				if self.position.y > parent.position.y - 150.0 {
+					if self.velocity.y > 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y -= 0.04;
+					if self.velocity.y > 3.0 {
+						self.velocity.y = 3.0;
+					}
+				} else if self.position.y < parent.position.y - 150.0 {
+					if self.velocity.y < 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y += 0.04;
+					if self.velocity.y < -3.0 {
+						self.velocity.y = -3.0;
+					}
+				}
+				if self.position.x + (self.width / 2) as f32 > parent.center_x() + 200.0 {
+					if self.velocity.x > 0.0 {
+						self.velocity.x *= 0.96;
+					}
+					self.velocity.x -= 0.2;
+					if self.velocity.x > 8.0 {
+						self.velocity.x = 8.0;
+					}
+				}
+				if self.position.x + ((self.width / 2) as f32) < parent.center_x() + 160.0 {
+					if self.velocity.x < 0.0 {
+						self.velocity.x *= 0.96;
+					}
+					self.velocity.x += 0.2;
+					if self.velocity.x < -8.0 {
+						self.velocity.x = -8.0;
+					}
+				}
+			}
+			let mut vector59 = self.center();
+			let mut num558 = parent.center_x() - 200.0 * self.ai[0] - vector59.x;
+			let mut num559 = parent.position.y + 230.0 - vector59.y;
+			let mut num560 = (num558 * num558 + num559 * num559).sqrt();
+			self.rotation =
+				(f64::from(num559).atan2(f64::from(num558)) as f32) + 1.57;
+			if world.net_mode != 1 {
+				self.local_ai[0] += 1.0;
+				if self.local_ai[0] > 140.0 {
+					self.local_ai[0] = 0.0;
+					let num561 = 12.0f32;
+					let num562 = 0;
+					let num563 = 102;
+					num560 = num561 / num560;
+					num558 = (-num558) * num560;
+					num559 = (-num559) * num560;
+					num558 += (world.rng.next_range(-40, 41) as f32) * 0.01;
+					num559 += (world.rng.next_range(-40, 41) as f32) * 0.01;
+					vector59.x += num558 * 4.0;
+					vector59.y += num559 * 4.0;
+					world.spawned_projectiles.push(SpawnedProjectile {
+						// Projectile 102 is 7x7; `NewProjectile` centres it on
+						// the argument.
+						position: Vec2::new(vector59.x - 3.5, vector59.y - 3.5),
+						velocity: Vec2::new(num558, num559),
+						projectile_type: num563,
+						damage: num562,
+						knock_back: 0.0,
+						ai: [0.0, 0.0],
+					});
+				}
+			}
+		} else {
+			if self.ai[2] != 1.0 {
+				return;
+			}
+			self.ai[3] += 1.0;
+			if self.ai[3] >= 300.0 {
+				self.local_ai[0] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+			let mut vector60 = self.center();
+			let mut num565 = parent.center_x() - vector60.x;
+			let mut num566 =
+				world.player_position.y + (world.player_height / 2) as f32 - 80.0 - vector60.y;
+			let mut num567 = (num565 * num565 + num566 * num566).sqrt();
+			num567 = 6.0 / num567;
+			num565 *= num567;
+			num566 *= num567;
+			if self.velocity.x > num565 {
+				if self.velocity.x > 0.0 {
+					self.velocity.x *= 0.9;
+				}
+				self.velocity.x -= 0.04;
+			}
+			if self.velocity.x < num565 {
+				if self.velocity.x < 0.0 {
+					self.velocity.x *= 0.9;
+				}
+				self.velocity.x += 0.04;
+			}
+			if self.velocity.y > num566 {
+				if self.velocity.y > 0.0 {
+					self.velocity.y *= 0.9;
+				}
+				self.velocity.y -= 0.08;
+			}
+			if self.velocity.y < num566 {
+				if self.velocity.y < 0.0 {
+					self.velocity.y *= 0.9;
+				}
+				self.velocity.y += 0.08;
+			}
+			self.target_closest(world);
+			vector60 = self.center();
+			num565 = world.player_position.x
+				+ (world.player_width / 2) as f32
+				- vector60.x;
+			num566 = world.player_position.y
+				+ (world.player_height / 2) as f32
+				- vector60.y;
+			num567 = (num565 * num565 + num566 * num566).sqrt();
+			self.rotation =
+				(f64::from(num566).atan2(f64::from(num565)) as f32) - 1.57;
+			if world.net_mode != 1 {
+				self.local_ai[0] += 1.0;
+				if self.local_ai[0] > 40.0 {
+					self.local_ai[0] = 0.0;
+					let num568 = 10.0f32;
+					let num569 = 0;
+					let num570 = 102;
+					num567 = num568 / num567;
+					num565 *= num567;
+					num566 *= num567;
+					num565 += (world.rng.next_range(-40, 41) as f32) * 0.01;
+					num566 += (world.rng.next_range(-40, 41) as f32) * 0.01;
+					vector60.x += num565 * 4.0;
+					vector60.y += num566 * 4.0;
+					world.spawned_projectiles.push(SpawnedProjectile {
+						// Projectile 102 is 7x7.
+						position: Vec2::new(vector60.x - 3.5, vector60.y - 3.5),
+						velocity: Vec2::new(num565, num566),
+						projectile_type: num570,
+						damage: num569,
+						knock_back: 0.0,
+						ai: [0.0, 0.0],
+					});
+				}
+			}
+		}
+	}
+
+	/// The inline `aiStyle == 36` Prime Laser.
+	fn ai_036_prime_laser(&mut self, world: &mut World) {
+		let parent = self.ai_parent(world);
+		self.sprite_direction = -(self.ai[0] as i32);
+		if !parent.active || parent.ai_style != 32 {
+			self.ai[2] += 10.0;
+			if self.ai[2] > 50.0 || world.net_mode != 2 {
+				self.life = -1;
+				self.active = false;
+			}
+		}
+
+		if self.ai[2] == 0.0 || self.ai[2] == 3.0 {
+			if parent.ai[1] == 3.0 {
+				// `EncourageDespawn(10)`.
+			}
+			if parent.ai[1] != 0.0 {
+				self.local_ai[0] += 3.0;
+				if self.position.y > parent.position.y - 100.0 {
+					if self.velocity.y > 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y -= 0.07;
+					if self.velocity.y > 6.0 {
+						self.velocity.y = 6.0;
+					}
+				} else if self.position.y < parent.position.y - 100.0 {
+					if self.velocity.y < 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y += 0.07;
+					if self.velocity.y < -6.0 {
+						self.velocity.y = -6.0;
+					}
+				}
+				if self.position.x + (self.width / 2) as f32
+					> parent.center_x() - 120.0 * self.ai[0]
+				{
+					if self.velocity.x > 0.0 {
+						self.velocity.x *= 0.96;
+					}
+					self.velocity.x -= 0.1;
+					if self.velocity.x > 8.0 {
+						self.velocity.x = 8.0;
+					}
+				}
+				if (self.position.x + (self.width / 2) as f32)
+					< parent.center_x() - 120.0 * self.ai[0]
+				{
+					if self.velocity.x < 0.0 {
+						self.velocity.x *= 0.96;
+					}
+					self.velocity.x += 0.1;
+					if self.velocity.x < -8.0 {
+						self.velocity.x = -8.0;
+					}
+				}
+			} else {
+				self.ai[3] += 1.0;
+				if self.ai[3] >= 800.0 {
+					self.ai[2] += 1.0;
+					self.ai[3] = 0.0;
+				}
+				if self.position.y > parent.position.y - 100.0 {
+					if self.velocity.y > 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y -= 0.1;
+					if self.velocity.y > 3.0 {
+						self.velocity.y = 3.0;
+					}
+				} else if self.position.y < parent.position.y - 100.0 {
+					if self.velocity.y < 0.0 {
+						self.velocity.y *= 0.96;
+					}
+					self.velocity.y += 0.1;
+					if self.velocity.y < -3.0 {
+						self.velocity.y = -3.0;
+					}
+				}
+				if self.position.x + (self.width / 2) as f32
+					> parent.center_x() - 180.0 * self.ai[0]
+				{
+					if self.velocity.x > 0.0 {
+						self.velocity.x *= 0.96;
+					}
+					self.velocity.x -= 0.14;
+					if self.velocity.x > 8.0 {
+						self.velocity.x = 8.0;
+					}
+				}
+				if (self.position.x + (self.width / 2) as f32)
+					< parent.center_x() - 180.0 * self.ai[0]
+				{
+					if self.velocity.x < 0.0 {
+						self.velocity.x *= 0.96;
+					}
+					self.velocity.x += 0.14;
+					if self.velocity.x < -8.0 {
+						self.velocity.x = -8.0;
+					}
+				}
+			}
+			self.target_closest(world);
+			let mut vector61 = self.center();
+			let mut num572 = world.player_position.x
+				+ (world.player_width / 2) as f32
+				- vector61.x;
+			let mut num573 = world.player_position.y
+				+ (world.player_height / 2) as f32
+				- vector61.y;
+			let mut num574 = (num572 * num572 + num573 * num573).sqrt();
+			self.rotation =
+				(f64::from(num573).atan2(f64::from(num572)) as f32) - 1.57;
+			if world.net_mode != 1 {
+				self.local_ai[0] += 1.0;
+				if self.local_ai[0] > 200.0 {
+					self.local_ai[0] = 0.0;
+					let num575 = 8.0f32;
+					let num576 = 25;
+					let num577 = 100;
+					num574 = num575 / num574;
+					num572 *= num574;
+					num573 *= num574;
+					num572 += (world.rng.next_range(-40, 41) as f32) * 0.05;
+					num573 += (world.rng.next_range(-40, 41) as f32) * 0.05;
+					vector61.x += num572 * 8.0;
+					vector61.y += num573 * 8.0;
+					world.spawned_projectiles.push(SpawnedProjectile {
+						// Projectile 100 is 10x10.
+						position: Vec2::new(vector61.x - 5.0, vector61.y - 5.0),
+						velocity: Vec2::new(num572, num573),
+						projectile_type: num577,
+						damage: num576,
+						knock_back: 0.0,
+						ai: [0.0, 0.0],
+					});
+				}
+			}
+		} else {
+			if self.ai[2] != 1.0 {
+				return;
+			}
+			self.ai[3] += 1.0;
+			if self.ai[3] >= 200.0 {
+				self.local_ai[0] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+			let mut vector62 = self.center();
+			let mut num579 = world.player_position.x
+				+ (world.player_width / 2) as f32
+				- 350.0
+				- vector62.x;
+			let mut num580 = world.player_position.y
+				+ (world.player_height / 2) as f32
+				- 20.0
+				- vector62.y;
+			let mut num581 = (num579 * num579 + num580 * num580).sqrt();
+			num581 = 7.0 / num581;
+			num579 *= num581;
+			num580 *= num581;
+			if self.velocity.x > num579 {
+				if self.velocity.x > 0.0 {
+					self.velocity.x *= 0.9;
+				}
+				self.velocity.x -= 0.1;
+			}
+			if self.velocity.x < num579 {
+				if self.velocity.x < 0.0 {
+					self.velocity.x *= 0.9;
+				}
+				self.velocity.x += 0.1;
+			}
+			if self.velocity.y > num580 {
+				if self.velocity.y > 0.0 {
+					self.velocity.y *= 0.9;
+				}
+				self.velocity.y -= 0.03;
+			}
+			if self.velocity.y < num580 {
+				if self.velocity.y < 0.0 {
+					self.velocity.y *= 0.9;
+				}
+				self.velocity.y += 0.03;
+			}
+			self.target_closest(world);
+			vector62 = self.center();
+			num579 = world.player_position.x
+				+ (world.player_width / 2) as f32
+				- vector62.x;
+			num580 = world.player_position.y
+				+ (world.player_height / 2) as f32
+				- vector62.y;
+			num581 = (num579 * num579 + num580 * num580).sqrt();
+			self.rotation =
+				(f64::from(num580).atan2(f64::from(num579)) as f32) - 1.57;
+			if world.net_mode != 1 {
+				self.local_ai[0] += 1.0;
+				if self.local_ai[0] > 80.0 {
+					self.local_ai[0] = 0.0;
+					let num582 = 10.0f32;
+					let num583 = 25;
+					let num584 = 100;
+					num581 = num582 / num581;
+					num579 *= num581;
+					num580 *= num581;
+					num579 += (world.rng.next_range(-40, 41) as f32) * 0.05;
+					num580 += (world.rng.next_range(-40, 41) as f32) * 0.05;
+					vector62.x += num579 * 8.0;
+					vector62.y += num580 * 8.0;
+					world.spawned_projectiles.push(SpawnedProjectile {
+						// Projectile 100 is 10x10.
+						position: Vec2::new(vector62.x - 5.0, vector62.y - 5.0),
+						velocity: Vec2::new(num579, num580),
+						projectile_type: num584,
+						damage: num583,
+						knock_back: 0.0,
+						ai: [0.0, 0.0],
+					});
+				}
+			}
+		}
+	}
+
 	/// `AI_037_Destroyer` for The Destroyer head/body/tail (`types 134/135/136`).
 	///
 	/// On its first server-side tick the head spawns 81 segments (80 bodies and
@@ -6999,12 +8235,30 @@ impl Npc {
 			let num4 = if that_center.x > self.center().x { -1 } else { 1 };
 			self.strike_internal(Some(world), num2, 6.0, num4);
 			self.npc_hit_immune = 30;
+			// `StrikeNPCNoInteraction` ends with `checkDead`, which deactivates
+			// a town NPC immediately.
+			if self.life <= 0 {
+				self.active = false;
+			}
 		}
 	}
 
-	/// `NPC.damage` from the entity table.
+	/// `NPC.damage`. Skeletron Prime is the only ported type whose AI raises
+	/// its contact damage above the SetDefaults value: phase 1 doubles it and
+	/// phase 2 sets 9999. `GetHurtByOtherNPCs` reads it from the previous
+	/// tick's AI state, so deriving it from `ai[1]` matches the persisted
+	/// field.
 	fn type_damage(&self) -> i32 {
-		crate::data::npc(self.npc_type as u16).map_or(0, |stats| stats.damage)
+		let base = crate::data::npc(self.npc_type as u16).map_or(0, |stats| stats.damage);
+		if self.npc_type == npc::SKELETRON_PRIME {
+			if self.ai[1] == 2.0 {
+				return 9999;
+			}
+			if self.ai[1] == 1.0 {
+				return base * 2;
+			}
+		}
+		base
 	}
 
 	/// `TargetClosest` for a single active player, including the facing update
@@ -11971,5 +13225,84 @@ mod tests {
 		world.update_npcs();
 
 		assert_eq!(world.npcs[2].local_ai[0], 0.0);
+	}
+
+	#[test]
+	fn skeletron_prime_night_phase_zero_steers_at_the_player() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut head = Npc::skeletron_prime(Vec2::new(100.0, 100.0));
+		head.target = 0;
+		head.ai[0] = 1.0;
+		head.update(&mut world);
+
+		assert_eq!(head.ai[1], 0.0);
+		assert_eq!(head.ai[2], 1.0);
+		assert!(head.velocity.x < 0.0);
+		assert!(head.velocity.y < 0.0);
+	}
+
+	#[test]
+	fn skeletron_prime_night_charge_has_speed_two() {
+		let mut world = open_world();
+		world.day_time = false;
+		let mut head = Npc::skeletron_prime(Vec2::new(100.0, 100.0));
+		head.target = 0;
+		head.ai[0] = 1.0;
+		head.ai[1] = 1.0;
+		head.update(&mut world);
+
+		assert_eq!(head.ai[1], 1.0);
+		assert!((head.velocity.x + 1.414_213_6).abs() < 1e-4);
+		assert!((head.velocity.y + 1.414_213_6).abs() < 1e-4);
+	}
+
+	#[test]
+	fn prime_cannon_fires_projectile_102_at_its_interval() {
+		let mut world = open_world();
+		let mut head = Npc::skeletron_prime(Vec2::new(100.0, 100.0));
+		head.ai = [1.0, 2.0, 0.0, 0.0];
+		world.npcs.push(head);
+		let mut cannon = Npc::prime_cannon(Vec2::new(100.0, 100.0));
+		cannon.ai[0] = -1.0;
+		cannon.local_ai[0] = 139.0;
+		cannon.update(&mut world);
+
+		assert_eq!(cannon.local_ai[0], 0.0);
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		assert_eq!(world.spawned_projectiles[0].projectile_type, 102);
+		assert_eq!(world.spawned_projectiles[0].damage, 0);
+	}
+
+	#[test]
+	fn prime_laser_fires_projectile_100_at_its_interval() {
+		let mut world = open_world();
+		let mut head = Npc::skeletron_prime(Vec2::new(100.0, 100.0));
+		head.ai = [1.0, 2.0, 0.0, 0.0];
+		world.npcs.push(head);
+		let mut laser = Npc::prime_laser(Vec2::new(100.0, 100.0));
+		laser.ai[0] = 1.0;
+		laser.local_ai[0] = 199.0;
+		laser.update(&mut world);
+
+		assert_eq!(laser.local_ai[0], 0.0);
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		assert_eq!(world.spawned_projectiles[0].projectile_type, 100);
+		assert_eq!(world.spawned_projectiles[0].damage, 25);
+	}
+
+	#[test]
+	fn prime_limb_despawns_after_the_missing_parent_grace() {
+		let mut world = open_world();
+		let mut laser = Npc::prime_laser(Vec2::new(100.0, 100.0));
+		laser.ai[1] = 50.0;
+		for _ in 0..5 {
+			laser.update(&mut world);
+			assert!(laser.active, "still inside the 50-tick grace");
+		}
+		laser.update(&mut world);
+
+		assert_eq!(laser.life, -1);
+		assert!(!laser.active);
 	}
 }
