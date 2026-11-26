@@ -1,0 +1,6 @@
+//! Behavioural port of Terraria 1.4.6.1.
+//!
+//! The port is verified against dumps from the C# oracle. Simulation code must
+//! not read the clock, the filesystem, or any other nondeterministic source.
+
+pub mod utilities;

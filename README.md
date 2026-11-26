@@ -12,7 +12,7 @@ Private, agent-driven port of Terraria **1.4.6.1** from C# to Rust, checked tick
 | 2. Determinism harness | Not started |
 | 3. Dump format | Not started |
 | 4. Recordings | Not started |
-| 5. Rust port | Not started |
+| 5. Rust port | Started: `UnifiedRandom` matches C# vectors; CI builds on Linux/Windows/macOS |
 
 The installed game is 1.4.6.1. tModLoader's setup is pinned to 1.4.4.9 and refuses it, so the oracle is produced by decompiling `Terraria.exe` directly with ILSpy. Details in [docs/ORACLE.md](docs/ORACLE.md).
 
@@ -25,9 +25,10 @@ The installed game is 1.4.6.1. tModLoader's setup is pinned to 1.4.4.9 and refus
 | Determinism harness | `░░░░░░░░░░` 0/6 |
 | Dump format frozen | `░░░░░░░░░░` 0/1 |
 | Recordings | `░░░░░░░░░░` 0/8 |
+| UnifiedRandom | `██████████` 1/1 |
 | Rust port | `░░░░░░░░░░` 0/7 |
 
-**Overall `█░░░░░░░░░░░░░░░░░░░` 4% (1/23 tasks)**
+**Overall `██░░░░░░░░░░░░░░░░░░` 8% (2/24 tasks)**
 <!-- progress:end -->
 
 Updated from [progress.tsv](progress.tsv): `scripts/progress.sh --write`, checked with `--check`.
@@ -49,7 +50,7 @@ scripts/            acquisition, fan-out, guards
 tasks/              task lists consumed by scripts/fanout.sh
 .opencode/agents/   mapper, harness, recorder, porter, triage, reviewer (V2 config)
 docs/               oracle notes, harness plan, dump format
-crates/             Rust port and harness (created as porting starts)
+crates/             Rust port and harness (CI-tested on Linux, Windows, macOS)
 ```
 
 `oracle/`, `dumps/`, `reports/`, `logs/`, and `worktrees/` are ignored and must never be committed.
