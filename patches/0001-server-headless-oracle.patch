@@ -15,28 +15,6 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +	}
 +}
 +
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/client-crashlog.txt sv/client-crashlog.txt
---- svp/client-crashlog.txt	1970-01-01 01:00:00.000000000 +0100
-+++ sv/client-crashlog.txt	2026-11-26 15:16:05.926942583 +0000
-@@ -0,0 +1,18 @@
-+11/26/2026 3:15:53 PM
-+System.DllNotFoundException: GNS_Wrapper assembly:<unknown assembly> type:<unknown type> member:(null)
-+  at (wrapper managed-to-native) GNS_API.GNS_Startup()
-+  at GNS_API.Startup () [0x00026] in <dd9a9eadee0c43e092dd226673a8c827>:0 
-+  at Terraria.Netplay.InitializeServer () [0x000db] in <dd9a9eadee0c43e092dd226673a8c827>:0 
-+  at Terraria.Netplay.StartServer () [0x00001] in <dd9a9eadee0c43e092dd226673a8c827>:0 
-+  at Terraria.OracleHarness.Run (Terraria.Main game) [0x0020c] in <dd9a9eadee0c43e092dd226673a8c827>:0 
-+  at Terraria.Program.RunGame () [0x000c5] in <dd9a9eadee0c43e092dd226673a8c827>:0 
-+
-+11/26/2026 3:16:05 PM
-+System.DllNotFoundException: GNS_Wrapper assembly:<unknown assembly> type:<unknown type> member:(null)
-+  at (wrapper managed-to-native) GNS_API.GNS_Startup()
-+  at GNS_API.Startup () [0x00026] in <dd9a9eadee0c43e092dd226673a8c827>:0 
-+  at Terraria.Netplay.InitializeServer () [0x000db] in <dd9a9eadee0c43e092dd226673a8c827>:0 
-+  at Terraria.Netplay.StartServer () [0x00001] in <dd9a9eadee0c43e092dd226673a8c827>:0 
-+  at Terraria.OracleHarness.Run (Terraria.Main game) [0x0020c] in <dd9a9eadee0c43e092dd226673a8c827>:0 
-+  at Terraria.Program.RunGame () [0x000c5] in <dd9a9eadee0c43e092dd226673a8c827>:0 
-+
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/DumpWriter.cs sv/DumpWriter.cs
 --- svp/DumpWriter.cs	1970-01-01 01:00:00.000000000 +0100
 +++ sv/DumpWriter.cs	2026-11-26 14:58:49.471535461 +0000
@@ -212,8 +190,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/OracleHarness.cs	2026-11-26 16:36:37.888284201 +0000
-@@ -0,0 +1,501 @@
++++ sv/OracleHarness.cs	2026-11-26 17:23:36.617804942 +0000
+@@ -0,0 +1,506 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -256,6 +234,11 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			Main.AutogenSeedName = seed;
 +			Main.autoGenFileLocation = path;
 +			WorldFileData data = WorldFile.CreateMetadata("Oracle", false, 0);
++			if (Program.LaunchParameters.ContainsKey("-worldgen-seed"))
++			{
++				data.SetSeed(Arg("-worldgen-seed", ""));
++			}
++			Console.WriteLine("oracle: forced Seed=" + data.Seed);
 +			data.SetAsActive();
 +			Main.ActiveWorldFileData = data;
 +			Main.autoGenFileLocation = path;
@@ -839,7 +822,7 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria/WorldGen.cs sv/Terraria/WorldGen.cs
 --- svp/Terraria/WorldGen.cs	2026-11-26 14:46:22.224041735 +0000
-+++ sv/Terraria/WorldGen.cs	2026-11-26 16:23:23.392516106 +0000
++++ sv/Terraria/WorldGen.cs	2026-11-26 16:54:48.877282156 +0000
 @@ -6842,6 +6842,10 @@
  
  		public static void saveToonWhilePlayingCallBack(object threadContext)
@@ -937,6 +920,22 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			if (tenthAnniversaryWorldGen && !remixWorldGen)
  			{
  				GenVars.rightBeachStart = Main.maxTilesX - (GenVars.beachSandRandomCenter + GenVars.beachSandRandomWidthRange);
+@@ -11627,6 +11644,7 @@
+ 						num = 1.0;
+ 					}
+ 					double num2 = (double)Main.maxTilesX / 4200.0;
++					Console.WriteLine("dbg dunes count=" + random + " num2=" + num2 + " jungle=" + GenVars.jungleOriginX + " snowL=" + GenVars.snowOriginLeft + " snowR=" + GenVars.snowOriginRight);
+ 					GenVars.PyrX = new int[random + 3];
+ 					GenVars.PyrY = new int[random + 3];
+ 					DunesBiome dunesBiome = GenVars.configuration.CreateBiome<DunesBiome>();
+@@ -11653,6 +11671,7 @@
+ 							}
+ 							flag = !(flag2 | flag3 | flag4);
+ 						}
++						Console.WriteLine("dbg dunes origin=" + origin.X + "," + origin.Y + " attempts=" + num3);
+ 						dunesBiome.Place(origin, GenVars.structures);
+ 						if (genRand.NextDouble() <= num)
+ 						{
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Audio/SoundPlayer.cs sv/Terraria.Audio/SoundPlayer.cs
 --- svp/Terraria.Audio/SoundPlayer.cs	2026-11-26 14:46:17.156948202 +0000
 +++ sv/Terraria.Audio/SoundPlayer.cs	2026-11-26 14:23:25.746262580 +0000

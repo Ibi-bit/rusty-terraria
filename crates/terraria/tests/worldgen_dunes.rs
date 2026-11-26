@@ -1,16 +1,14 @@
 //! Recorded pass-1 comparison: `Terrain` then `Dunes`.
 //!
-//! `/tmp/wg2.trtl` was recorded in its own `-worldgen-stop 2` run, so its
-//! tick-derived seed differs from `/tmp/wg1.trtl`. The seed below is
-//! `UnifiedRandom(156787590).Next()`; it matches the recorded terrain in
-//! columns Dunes cannot reach (the whole `x < 200` and `x >= width - 200`
-//! bands). Set `ORACLE_WORLDGEN=/tmp/wg2.trtl` to run.
+//! `/tmp/wg2.trtl` was recorded with `-worldgen-seed oracle-1 -worldgen-stop 2`.
+//! The seed is CRC32("oracle-1") = 1144809147. Set
+//! `ORACLE_WORLDGEN=/tmp/wg2.trtl` to run.
 
 use terraria::world::TileGrid;
 use terraria::worldgen;
 
 /// The seed that produced `/tmp/wg2.trtl`.
-const REFERENCE_SEED: i32 = 1_488_099_274;
+const REFERENCE_SEED: i32 = 1_144_809_147;
 
 #[test]
 fn dunes_pass_matches_recorded_world() {

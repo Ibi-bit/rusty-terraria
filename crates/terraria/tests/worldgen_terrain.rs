@@ -1,16 +1,15 @@
 //! Recorded pass-0 comparison.
 //!
-//! `/tmp/wg1.trtl` was recorded with `-worldgen-stop 1`. That harness path
-//! seeds the world from `Environment.TickCount` and ignores `-seed`, so the
-//! task label "seed oracle-1" does not match the fixture. The recorded tick
-//! maps to [`REFERENCE_SEED`]; `WorldGen.Reset` and the pass RNG are both
-//! driven by that value. Set `ORACLE_WORLDGEN=/tmp/wg1.trtl` to run.
+//! `/tmp/wg1.trtl` was recorded with `-worldgen-seed oracle-1 -worldgen-stop 1`.
+//! The seed is CRC32("oracle-1") = 1144809147, which drives `WorldGen.Reset`
+//! and the pass RNG. Without `-worldgen-seed` the oracle picks a random world
+//! each run. Set `ORACLE_WORLDGEN=/tmp/wg1.trtl` to run.
 
 use terraria::world::TileGrid;
 use terraria::worldgen;
 
 /// The seed that produced `/tmp/wg1.trtl`.
-const REFERENCE_SEED: i32 = 89_534_530;
+const REFERENCE_SEED: i32 = 1_144_809_147;
 
 #[test]
 fn terrain_pass_matches_recorded_world() {

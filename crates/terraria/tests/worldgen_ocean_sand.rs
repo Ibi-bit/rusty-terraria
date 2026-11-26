@@ -1,15 +1,14 @@
 //! Recorded pass-2 comparison: `Terrain`, `Dunes` then `OceanSand`.
 //!
-//! `/tmp/wg3.trtl` was recorded in its own `-worldgen-stop 3` run. The seed
-//! below is `UnifiedRandom(156789028).Next()`; the tick follows `/tmp/wg2.trtl`
-//! by 1.44 s, matching the fixture timestamps. Set
+//! `/tmp/wg3.trtl` was recorded with `-worldgen-seed oracle-1 -worldgen-stop 3`.
+//! The seed is CRC32("oracle-1") = 1144809147. Set
 //! `ORACLE_WORLDGEN=/tmp/wg3.trtl` to run.
 
 use terraria::world::TileGrid;
 use terraria::worldgen;
 
 /// The seed that produced `/tmp/wg3.trtl`.
-const REFERENCE_SEED: i32 = 2_019_820_099;
+const REFERENCE_SEED: i32 = 1_144_809_147;
 
 #[test]
 fn ocean_sand_pass_matches_recorded_world() {

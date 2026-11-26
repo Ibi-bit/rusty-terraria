@@ -50,25 +50,25 @@ Model traffic for this port, from the local OpenCode database. It includes main 
 <!-- tokens:start -->
 | Category | Tokens | Share |
 |---|---:|---:|
-| Input | 11,851,331 | 2.6% |
-| Output | 1,081,996 | 0.2% |
-| Reasoning | 1,521,725 | 0.3% |
-| Cache read | 444,816,896 | 96.9% |
+| Input | 12,742,811 | 2.6% |
+| Output | 1,123,622 | 0.2% |
+| Reasoning | 1,590,326 | 0.3% |
+| Cache read | 468,443,520 | 96.8% |
 | Cache write | 9,262 | 0.0% |
-| **Total** | **459,281,210** | **100%** |
+| **Total** | **483,909,541** | **100%** |
 
 | Metric | Value |
 |---|---:|
-| Uncached tokens | 14,455,052 (3.1%) |
-| Cache hit rate | 97.4% |
-| Active generation | 7h 57m |
-| Output rate | 37.7 tok/s |
-| Generated rate | 90.8 tok/s |
-| Sessions / subagents / steps | 57 / 6 / 4,213 |
-| DCP saved (project / all time) | 1,033,912 / 60,945,270 |
+| Uncached tokens | 15,456,759 (3.2%) |
+| Cache hit rate | 97.3% |
+| Active generation | 8h 13m |
+| Output rate | 37.9 tok/s |
+| Generated rate | 91.7 tok/s |
+| Sessions / subagents / steps | 62 / 6 / 4,472 |
+| DCP saved (project / all time) | 1,048,159 / 60,959,517 |
 | Recorded cost | $0.00 |
 
-As of 2026-11-26 17:20 UTC.
+As of 2026-11-26 17:25 UTC.
 <!-- tokens:end -->
 
 Updated from the local OpenCode DB and DCP state: `scripts/token-stats.py --write`, checked with `--check`. The pre-commit hook refreshes both blocks.

@@ -8,18 +8,23 @@ the tile grid, so a worker never needs to port all 109 passes at once.
 ```sh
 cd /tmp/sv
 TERRARIA_DIR=~/.local/share/Steam/steamapps/common/Terraria \
-  mono bin/Debug/net40/TerrariaServer.exe -oracle -nogns -seed oracle-1 \
-  -worldgen-stop 1 -tiles /tmp/wg1.trtl
+  mono bin/Debug/net40/TerrariaServer.exe -oracle -nogns \
+  -worldgen-seed oracle-1 -worldgen-stop 1 -tiles /tmp/wg1.trtl
 ```
+
+`-worldgen-seed` is required. Without it the oracle generates a random world
+even though `-seed` is fixed. `CRC32("oracle-1") = 1144809147` drives
+`WorldGen.Reset` and the per-pass RNG.
 
 `-worldgen-stop N` runs the first N passes and prints the pass name and tile
 hash. `-tiles` writes the 4200x1200 TRTL grid. Snapshots are deterministic:
 
 | Pass | Name | Tile hash |
 |---:|---|---|
-| 1 | Terrain | `f0e3bf8efdd49545` |
-| 2 | Dunes | `89772e27d01a16e2` |
-| 3 | Ocean Sand | `a8e5dd3645d9f009` |
+| 1 | Terrain | `010b21acf3031089` |
+| 2 | Dunes | `719e835f6b2fcb7f` |
+| 3 | Ocean Sand | `8a0633546aa6a86f` |
+| 4 | Sand Patches | `f2b15cb6de88d509` |
 
 A snapshot is raw tiles only: `WorldGen.Finish` has not run, so spawn point,
 chests and metadata are not meaningful. Compare tiles, not saved worlds.
