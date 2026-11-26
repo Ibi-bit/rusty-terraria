@@ -10,7 +10,8 @@
 //! `aiStyle 20`), Blazing Wheel (`NPC type 72`, `aiStyle 21`), Pixie (`NPC
 //! type 75`, `aiStyle 22`), Skeletron Hand (`NPC type 36`, `aiStyle 12`),
 //! Blue Jellyfish (`NPC type 63`, `aiStyle 18`), Cursed Hammer (`NPC type
-//! 83`, `aiStyle 23`) and Bird (`NPC type 74`, `aiStyle 24`) AIs.
+//! 83`, `aiStyle 23`), Bird (`NPC type 74`, `aiStyle 24`) and Giant Tortoise
+//! (`NPC type 153`, `aiStyle 39`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -18,7 +19,8 @@
 //! `aiStyle == 4` boss, `aiStyle == 9` homing, the inline `aiStyle == 12`
 //! orphaned hand, `aiStyle == 13` anchored plant, the inline `aiStyle == 14`
 //! flyer, the inline `aiStyle == 18` dry fall, the inline `aiStyle == 21`
-//! bouncer and the inline `aiStyle == 22` flyer: gravity, steering,
+//! bouncer, the inline `aiStyle == 22` flyer and the inline `aiStyle == 39`
+//! walker: gravity, steering,
 //! `Collision.TileCollision`, the slime jump thresholds and the small-hit path
 //! of `NPC.StrikeNPC`.
 //!
@@ -564,6 +566,12 @@ impl Npc {
 		Self::from_stats(npc::MIMIC, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.GiantTortoise` (`type 153`, `aiStyle 39`).
+	#[must_use]
+	pub fn giant_tortoise(position: Vec2) -> Self {
+		Self::from_stats(npc::GIANT_TORTOISE, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -682,6 +690,7 @@ impl Npc {
 			23 => self.ai_023_cursed_hammer(world),
 			24 => self.ai_024_bird(world),
 			25 => self.ai_025_mimic(world),
+			39 => self.ai_039_giant_tortoise(world),
 			_ => {}
 		}
 
@@ -2815,6 +2824,304 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 39` block of `NPC.AI`, restricted to Giant
+	/// Tortoise (`NPCID.GiantTortoise`, `type 153`) on dry land.
+	///
+	/// `ai[0]` is the behaviour state: 0 walks toward the player and winds up
+	/// a spin, 1 brakes, 3 lunges, 4 spins down, 5 recovers. The leading block
+	/// snaps the tortoise up one tile when the tile ahead is a step no taller
+	/// than 16.1 pixels.
+	///
+	/// shortcut: the type-154/496/497 variants, the type-154 and type-417
+	/// branches, liquid (`wet`) uplift and dust/gore are not ported. The
+	/// recorded Giant Tortoise walks on dry ground and never reaches them; the
+	/// `damage`/`defense`/`knockBackResist` writes have no dumped field.
+	fn ai_039_giant_tortoise(&mut self, world: &mut World) {
+		if self.target < 0 || world.player_dead || self.direction == 0 {
+			self.target_closest(world);
+		}
+
+		let flag45 = true;
+		let mut num598 = 0;
+		if self.velocity.x < 0.0 {
+			num598 = -1;
+		}
+		if self.velocity.x > 0.0 {
+			num598 = 1;
+		}
+		let mut vector65 = self.position;
+		vector65.x += self.velocity.x;
+		let num599 =
+			((vector65.x + (self.width / 2) as f32 + ((self.width / 2 + 1) * num598) as f32)
+				/ 16.0) as i32;
+		let num600 = ((vector65.y + self.height as f32 - 1.0) / 16.0) as i32;
+		if ((num599 * 16) as f32) < vector65.x + self.width as f32
+			&& ((num599 * 16 + 16) as f32) > vector65.x
+		{
+			let below = world.tiles.get(num599, num600);
+			let above1 = world.tiles.get(num599, num600 - 1);
+			let above2 = world.tiles.get(num599, num600 - 2);
+			let above3 = world.tiles.get(num599, num600 - 3);
+			let above3_side = world.tiles.get(num599 - num598, num600 - 3);
+			let above4 = world.tiles.get(num599, num600 - 4);
+			let half_below = world.half_bricks.contains(&(num599, num600));
+			let half_above1 = world.half_bricks.contains(&(num599, num600 - 1));
+
+			let active = |tile: Option<&Tile>| tile.is_some_and(|tile| tile.active);
+			let solid =
+				|tile: Option<&Tile>| tile.is_some_and(|tile| tile_traits::is_solid(tile.tile_type));
+			let solid_top = |tile: Option<&Tile>| {
+				tile.is_some_and(|tile| tile_traits::SOLID_TOP[tile.tile_type as usize])
+			};
+			let tile_type = |tile: Option<&Tile>| tile.map(|tile| tile.tile_type);
+
+			let below_type = tile_type(below);
+			let platform_step = flag45
+				&& solid_top(below)
+				&& (!solid(above1) || !active(above1))
+				&& !matches!(below_type, Some(16 | 18 | 134));
+			let step = ((active(below)
+				&& ((solid(below) && !solid_top(below)) || platform_step))
+				|| (half_above1 && active(above1)))
+				&& (!active(above1)
+					|| !solid(above1)
+					|| solid_top(above1)
+					|| (half_above1
+						&& (!active(above4) || !solid(above4) || solid_top(above4))))
+				&& (!active(above2) || !solid(above2) || solid_top(above2))
+				&& (!active(above3) || !solid(above3) || solid_top(above3))
+				&& (!active(above3_side) || !solid(above3_side) || solid_top(above3_side));
+
+			if step {
+				let mut num601 = (num600 * 16) as f32;
+				if half_below {
+					num601 += 8.0;
+				}
+				if half_above1 {
+					num601 -= 8.0;
+				}
+				if num601 < vector65.y + self.height as f32 {
+					let num602 = vector65.y + self.height as f32 - num601;
+					if f64::from(num602) <= 16.1 {
+						// `gfxOffY` is visual; `stepSpeed` feeds
+						// `Collision.StepUp`, which this dry path does not port.
+						self.position.y = num601 - self.height as f32;
+					}
+				}
+			}
+		}
+
+		if self.just_hit && self.npc_type != 417 {
+			self.ai[0] = 0.0;
+			self.ai[1] = 0.0;
+			self.target_closest(world);
+		}
+
+		if self.ai[0] == 0.0 {
+			if self.velocity.x < 0.0 {
+				self.direction = -1;
+			} else if self.velocity.x > 0.0 {
+				self.direction = 1;
+			}
+			// `spriteDirection` is presentation only.
+			let vector66 = Vec2::new(
+				self.position.x + (self.width / 2) as f32,
+				self.position.y + (self.height / 2) as f32,
+			);
+			let num604 =
+				world.player_position.x + (world.player_width / 2) as f32 - vector66.x;
+			let num605 = world.player_position.y - vector66.y;
+			let num606 =
+				(f64::from(num604 * num604 + num605 * num605)).sqrt() as f32;
+			let flag46 = can_hit(
+				&world.tiles,
+				self.position,
+				self.width,
+				self.height,
+				world.player_position,
+				world.player_width,
+				world.player_height,
+			);
+			if (num606 > 200.0) & flag46 {
+				self.ai[1] += 4.0;
+			}
+			if num606 > 600.0
+				&& (flag46
+					|| self.position.y + self.height as f32
+						> world.player_position.y - 200.0)
+			{
+				self.ai[1] += 10.0;
+			}
+			self.ai[1] += 1.0;
+			if self.ai[1] >= 400.0 {
+				self.ai[1] = 0.0;
+				self.ai[0] = 1.0;
+			}
+			if !self.just_hit && self.velocity.x != self.old_velocity.x {
+				self.direction *= -1;
+			}
+			if self.velocity.y == 0.0
+				&& world.player_position.y < self.position.y + self.height as f32
+			{
+				let (num607, num608);
+				if self.direction > 0 {
+					num607 =
+						((f64::from(self.position.x) + f64::from(self.width) * 0.5) / 16.0)
+							as i32;
+					num608 = num607 + 3;
+				} else {
+					num608 =
+						((f64::from(self.position.x) + f64::from(self.width) * 0.5) / 16.0)
+							as i32;
+					num607 = num608 - 3;
+				}
+				let num609 =
+					((self.position.y + self.height as f32 + 2.0) / 16.0) as i32 - 1;
+				let num610 = num609 + 4;
+				let mut flag47 = false;
+				for num611 in num607..=num608 {
+					for num612 in num609..=num610 {
+						if let Some(tile) = world.tiles.get(num611, num612) {
+							if tile.active && tile_traits::is_solid(tile.tile_type) {
+								flag47 = true;
+							}
+						}
+					}
+				}
+				if !flag47 {
+					self.direction *= -1;
+					self.velocity.x = 0.1 * self.direction as f32;
+				}
+			}
+			let num614 = 1.0f32;
+			if num606 < 400.0 {
+				if self.velocity.x < -num614 || self.velocity.x > num614 {
+					if self.velocity.y == 0.0 {
+						self.velocity.x *= 0.8;
+						self.velocity.y *= 0.8;
+					}
+				} else if self.velocity.x < num614 && self.direction == 1 {
+					self.velocity.x += 0.07;
+					if self.velocity.x > num614 {
+						self.velocity.x = num614;
+					}
+				} else if self.velocity.x > -num614 && self.direction == -1 {
+					self.velocity.x -= 0.07;
+					if self.velocity.x < -num614 {
+						self.velocity.x = -num614;
+					}
+				}
+			} else if self.velocity.x < -1.5 || self.velocity.x > 1.5 {
+				if self.velocity.y == 0.0 {
+					self.velocity.x *= 0.8;
+					self.velocity.y *= 0.8;
+				}
+			} else if self.velocity.x < 1.5 && self.direction == 1 {
+				self.velocity.x += 0.07;
+				if self.velocity.x > 1.5 {
+					self.velocity.x = 1.5;
+				}
+			} else if self.velocity.x > -1.5 && self.direction == -1 {
+				self.velocity.x -= 0.07;
+				if self.velocity.x < -1.5 {
+					self.velocity.x = -1.5;
+				}
+			}
+		} else if self.ai[0] == 1.0 {
+			self.velocity.x *= 0.5;
+			self.ai[1] += 1.0;
+			if self.ai[1] >= 30.0 {
+				self.target_closest(world);
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[0] = 3.0;
+			}
+		} else if self.ai[0] == 3.0 {
+			self.ai[1] += 1.0;
+			if self.ai[1] == 1.0 {
+				self.target_closest(world);
+				self.ai[2] += 0.3;
+				self.rotation += self.ai[2] * self.direction as f32;
+				self.ai[1] += 1.0;
+				let flag48 = can_hit(
+					&world.tiles,
+					self.position,
+					self.width,
+					self.height,
+					world.player_position,
+					world.player_width,
+					world.player_height,
+				);
+				let num617 = if flag48 { 10.0 } else { 6.0 };
+				let vector67 = self.center();
+				let mut num618 =
+					world.player_position.x + (world.player_width / 2) as f32 - vector67.x;
+				let mut num619 = num618.abs() * 0.2;
+				if self.direction_y > 0 {
+					num619 = 0.0;
+				}
+				let mut num620 = world.player_position.y - vector67.y - num619;
+				let mut num621 =
+					(f64::from(num618 * num618 + num620 * num620)).sqrt() as f32;
+				num621 = num617 / num621;
+				num618 *= num621;
+				num620 *= num621;
+				if !flag48 {
+					num620 = -10.0;
+				}
+				self.velocity.x = num618;
+				self.velocity.y = num620;
+				self.ai[3] = self.velocity.x;
+			} else {
+				if self.position.x + self.width as f32 > world.player_position.x
+					&& self.position.x
+						< world.player_position.x + world.player_width as f32
+					&& self.position.y
+						< world.player_position.y + world.player_height as f32
+				{
+					self.velocity.x *= 0.8;
+					self.ai[3] = 0.0;
+					if self.velocity.y < 0.0 {
+						self.velocity.y += 0.2;
+					}
+				}
+				if self.ai[3] != 0.0 {
+					self.velocity.x = self.ai[3];
+					self.velocity.y -= 0.22;
+				}
+				if self.ai[1] >= 90.0 {
+					self.no_gravity = false;
+					self.ai[1] = 0.0;
+					self.ai[0] = 4.0;
+				}
+			}
+			self.rotation += self.ai[2] * self.direction as f32;
+		} else if self.ai[0] == 4.0 {
+			self.velocity.x *= 0.96;
+			if self.ai[2] > 0.0 {
+				self.ai[2] -= 0.01;
+				self.rotation += self.ai[2] * self.direction as f32;
+			} else if self.velocity.y >= 0.0 {
+				self.rotation = 0.0;
+			}
+			if self.ai[2] <= 0.0 && self.velocity.y == 0.0 {
+				self.rotation = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[1] = 0.0;
+				self.ai[0] = 5.0;
+			}
+		} else if self.ai[0] == 5.0 {
+			self.rotation = 0.0;
+			self.velocity.x = 0.0;
+			self.ai[1] += 1.0;
+			if self.ai[1] >= 30.0 {
+				self.target_closest(world);
+				self.ai[1] = 0.0;
+				self.ai[0] = 0.0;
+			}
+		}
+	}
+
 	/// `NPC.Center`.
 	fn center(&self) -> Vec2 {
 		Vec2::new(
@@ -4741,5 +5048,116 @@ mod tests {
 		assert_eq!((npc.ai[0], npc.ai[1]), (2.0, 1.0));
 		assert!((npc.velocity.x - 0.99).abs() < 1e-6, "{}", npc.velocity.x);
 		assert!(!npc.just_hit);
+	}
+
+	#[test]
+	fn giant_tortoise_defaults() {
+		let npc = Npc::giant_tortoise(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::GIANT_TORTOISE);
+		assert_eq!(npc.ai_style, 39);
+		assert_eq!((npc.width, npc.height), (46, 32));
+		assert_eq!((npc.life, npc.life_max), (470, 470));
+		assert_eq!(npc.ai, [0.0; 4]);
+	}
+
+	#[test]
+	fn giant_tortoise_steps_up_a_one_tile_ledge() {
+		// Floor at row 25 and a one-tile step at (10, 24); the tortoise's
+		// leading edge is about to enter that step column.
+		let mut world = World::new(grid(200, 100, |x, y| y == 25 || (x == 10 && y == 24)));
+		world.world_surface = 337.0;
+		world.day_time = true;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(0.0, 0.0);
+		world.player_width = 20;
+		world.player_height = 42;
+
+		let mut npc = Npc::giant_tortoise(Vec2::new(114.0, 368.0));
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.direction = 1;
+		npc.target = 0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.position.y, 352.0);
+	}
+
+	#[test]
+	fn giant_tortoise_winds_up_then_lunges() {
+		let mut world = open_world();
+		let mut npc = Npc::giant_tortoise(Vec2::new(100.0, 100.0));
+		npc.ai = [1.0, 29.0, 0.0, 0.0];
+		npc.velocity = Vec2::new(2.0, 0.0);
+		npc.direction = 1;
+		npc.target = 0;
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (3.0, 0.0));
+		assert!((npc.velocity.x - 1.0).abs() < 1e-6, "{}", npc.velocity.x);
+
+		npc.ai = [3.0, 0.0, 0.0, 0.0];
+		npc.velocity = Vec2::new(0.0, 0.0);
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (3.0, 2.0));
+		assert_eq!(npc.ai[3], npc.velocity.x);
+		assert!(npc.velocity.x != 0.0, "{}", npc.velocity.x);
+
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (3.0, 3.0));
+	}
+
+	#[test]
+	fn giant_tortoise_spins_down_and_recovers() {
+		let mut world = open_world();
+		let mut npc = Npc::giant_tortoise(Vec2::new(100.0, 100.0));
+		npc.ai = [4.0, 0.0, 0.5, 0.0];
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.direction = 1;
+		npc.target = 0;
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (4.0, 0.0));
+		assert!((npc.ai[2] - 0.49).abs() < 1e-6, "{}", npc.ai[2]);
+		assert!((npc.velocity.x - 0.96).abs() < 1e-6, "{}", npc.velocity.x);
+
+		npc.ai[2] = 0.0;
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (5.0, 0.0));
+
+		npc.ai = [5.0, 29.0, 0.0, 0.0];
+		npc.velocity = Vec2::new(2.0, 0.0);
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (0.0, 0.0));
+		assert_eq!(npc.velocity.x, 0.0);
+	}
+
+	#[test]
+	fn giant_tortoise_charges_after_400_walk_ticks() {
+		let mut world = open_world();
+		let mut npc = Npc::giant_tortoise(Vec2::new(100.0, 100.0));
+		npc.ai = [0.0, 399.0, 0.0, 0.0];
+		npc.direction = 1;
+		npc.target = 0;
+		npc.update(&mut world);
+
+		assert_eq!((npc.ai[0], npc.ai[1]), (1.0, 0.0));
+	}
+
+	#[test]
+	fn giant_tortoise_reverses_after_a_collision_changes_its_speed() {
+		let mut world = open_world();
+		let mut npc = Npc::giant_tortoise(Vec2::new(100.0, 100.0));
+		npc.direction = 1;
+		npc.velocity = Vec2::new(0.0, 5.0);
+		npc.old_velocity = Vec2::new(1.0, 0.0);
+		npc.target = 0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.direction, -1);
+		assert!((npc.velocity.x + 0.07).abs() < 1e-6, "{}", npc.velocity.x);
 	}
 }
