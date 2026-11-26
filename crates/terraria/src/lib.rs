@@ -6,6 +6,7 @@
 pub mod data;
 pub mod ids;
 pub mod math;
+pub mod mining;
 pub mod npc;
 pub mod player;
 pub mod projectile;
