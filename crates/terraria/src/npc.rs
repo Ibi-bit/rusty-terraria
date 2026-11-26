@@ -13,7 +13,8 @@
 //! 83`, `aiStyle 23`), Bird (`NPC type 74`, `aiStyle 24`), the dry idle branch
 //! of the town-NPC AI shared by the Merchant (`NPC type 17`, `aiStyle 7`),
 //! Unicorn (`NPC type 86`, `aiStyle 26`) and King Slime (`NPC type 50`,
-//! `aiStyle 15`) and Giant Tortoise (`NPC type 153`, `aiStyle 39`) AIs.
+//! `aiStyle 15`) and Giant Tortoise (`NPC type 153`, `aiStyle 39`) and
+//! Martian Probe (`NPC type 399`, `aiStyle 80`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -21,8 +22,9 @@
 //! `aiStyle == 4` boss, `aiStyle == 9` homing, the inline `aiStyle == 12`
 //! orphaned hand, `aiStyle == 13` anchored plant, the inline `aiStyle == 14`
 //! flyer, the inline `aiStyle == 18` dry fall, the inline `aiStyle == 21`
-//! bouncer, the inline `aiStyle == 22` flyer, `AI_026_Unicorns` and the inline
-//! `aiStyle == 39` walker: gravity,
+//! bouncer, the inline `aiStyle == 22` flyer, `AI_026_Unicorns`, the inline
+//! `aiStyle == 39` walker and the inline `aiStyle == 80` Martian Probe:
+//! gravity,
 //! steering, `Collision.TileCollision`, the slime jump thresholds and the
 //! small-hit path of `NPC.StrikeNPC`.
 //!
@@ -616,6 +618,13 @@ impl Npc {
 		Self::from_stats(npc::GIANT_TORTOISE, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.MartianProbe` (`type 399`, `aiStyle 80`).
+	/// `noTileCollide` is only set once the probe flees (`ai[0] == 2`).
+	#[must_use]
+	pub fn martian_probe(position: Vec2) -> Self {
+		Self::from_stats(npc::MARTIAN_PROBE, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -740,6 +749,7 @@ impl Npc {
 			24 => self.ai_024_bird(world),
 			25 => self.ai_025_mimic(world),
 			26 => self.ai_026_unicorn(world),
+			80 => self.ai_080_martian_probe(world),
 			_ => {}
 		}
 
@@ -3806,6 +3816,92 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 80` Martian Probe AI. Phase 0 scans for ground,
+	/// phase 1 idles for 60 ticks and phase 2 flees upward, triggering the
+	/// Martian invasion when off-screen; `Lighting.AddLight` is not ported.
+	fn ai_080_martian_probe(&mut self, world: &mut World) {
+		if self.ai[0] == 0.0 {
+			if self.direction == 0 {
+				self.target_closest(world);
+			}
+			if self.collide_x {
+				self.direction = -self.direction;
+			}
+			self.velocity.x = 3.0 * self.direction as f32;
+
+			let center = self.center();
+			let tile_x = (center.x / 16.0) as i32;
+			let tile_y = (center.y / 16.0) as i32;
+			// `WorldGen.SolidTile` treats an out-of-bounds tile as solid.
+			let mut num1208 = 30;
+			if world.tiles.in_world(tile_x, tile_y, 30) {
+				for num1209 in 0..30 {
+					let tile_y = tile_y + num1209;
+					let solid = match world.tiles.get(tile_x, tile_y) {
+						None => true,
+						Some(tile) => {
+							tile.active
+								&& tile_traits::is_solid(tile.tile_type)
+								&& !tile_traits::SOLID_TOP[tile.tile_type as usize]
+								&& !world.half_bricks.contains(&(tile_x, tile_y))
+								&& world.tiles.slope(tile_x, tile_y) == 0
+						}
+					};
+					if solid {
+						num1208 = num1209;
+						break;
+					}
+				}
+			}
+			if num1208 < 15 {
+				self.velocity.y = (self.velocity.y - 0.05).max(-3.5);
+			} else if num1208 < 20 {
+				self.velocity.y *= 0.95;
+			} else {
+				self.velocity.y = (self.velocity.y + 0.05).min(1.5);
+			}
+
+			let distance_to_player = distance(player_center(world), self.center());
+			// `FindClosestPlayer` returns -1 only when no player is active;
+			// the port tracks a single always-active player.
+			if world.player_dead {
+				return;
+			}
+			let center = self.center();
+			if distance_to_player < 352.0 && player_center(world).y > center.y {
+				self.ai[0] = 1.0;
+				self.ai[1] = 0.0;
+			}
+		} else if self.ai[0] == 1.0 {
+			self.ai[1] += 1.0;
+			self.velocity.x *= 0.95;
+			self.velocity.y *= 0.95;
+			if self.ai[1] >= 60.0 {
+				self.ai[1] = 0.0;
+				self.ai[0] = 2.0;
+				// A dead player counts as no player, like `FindClosestPlayer`.
+				self.ai[3] = if world.player_dead
+					|| player_center(world).x <= self.center().x
+				{
+					1.0
+				} else {
+					-1.0
+				};
+			}
+		} else if self.ai[0] == 2.0 {
+			self.no_tile_collide = true;
+			self.ai[1] += 1.0;
+			self.velocity.y = (self.velocity.y - 0.1).max(-10.0);
+			self.velocity.x = (self.velocity.x + self.ai[3] * 0.05).min(4.0);
+			if (self.position.y < -(self.height as f32) || self.ai[1] >= 180.0)
+				&& world.net_mode != 1
+			{
+				// `Main.StartInvasion(4)` has no modelled state.
+				self.active = false;
+			}
+		}
+	}
+
 	/// `NPC.Center`.
 	fn center(&self) -> Vec2 {
 		Vec2::new(
@@ -6417,5 +6513,148 @@ mod tests {
 
 		assert_eq!(npc.direction, -1);
 		assert!((npc.velocity.x + 0.07).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	/// An open world whose only solid tile row sits at tile y `solid_y`.
+	fn probe_world(solid_y: i32) -> World {
+		let mut world = World::new(grid(200, 100, |_, y| y == solid_y));
+		world.world_surface = 337.0;
+		world.day_time = true;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(0.0, 0.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		world
+	}
+
+	#[test]
+	fn martian_probe_defaults() {
+		let npc = Npc::martian_probe(Vec2::ZERO);
+		assert_eq!(npc.npc_type, npc::MARTIAN_PROBE);
+		assert_eq!(npc.ai_style, 80);
+		assert_eq!((npc.width, npc.height), (42, 72));
+		assert_eq!((npc.life, npc.life_max), (500, 500));
+		assert!(npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	// The probe centre is at tile (101, 52) in these worlds, so the scan
+	// covers tile rows 52..=81.
+
+	#[test]
+	fn martian_probe_rises_when_ground_is_close_below() {
+		let mut world = probe_world(54);
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.update(&mut world);
+		assert_eq!(npc.velocity.y, -0.05);
+	}
+
+	#[test]
+	fn martian_probe_holds_height_in_the_dead_band() {
+		let mut world = probe_world(68);
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.velocity.y = 2.0;
+		npc.update(&mut world);
+		assert!((npc.velocity.y - 1.9).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn martian_probe_sinks_when_ground_is_far_or_missing() {
+		let mut world = probe_world(82);
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.velocity.y = 2.0;
+		npc.update(&mut world);
+		assert_eq!(npc.velocity.y, 1.5);
+
+		let mut world = open_world();
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.update(&mut world);
+		assert_eq!(npc.velocity.y, 0.05);
+	}
+
+	#[test]
+	fn martian_probe_starts_fleeing_when_the_player_is_below() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(1600.0, 1100.0);
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.update(&mut world);
+		assert_eq!((npc.ai[0], npc.ai[1]), (1.0, 0.0));
+	}
+
+	#[test]
+	fn martian_probe_ignores_a_dead_player() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(1600.0, 1100.0);
+		world.player_dead = true;
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.update(&mut world);
+		assert_eq!(npc.ai[0], 0.0);
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.velocity.x, -3.0);
+	}
+
+	#[test]
+	fn martian_probe_flips_direction_after_a_collision() {
+		let mut world = open_world();
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.collide_x = true;
+		npc.update(&mut world);
+		assert_eq!(npc.direction, 1);
+		assert_eq!(npc.velocity.x, 3.0);
+	}
+
+	#[test]
+	fn martian_probe_flees_after_sixty_idle_ticks() {
+		let mut world = open_world();
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.ai = [1.0, 59.0, 0.0, 0.0];
+		npc.velocity = Vec2::new(-2.0, -1.0);
+		npc.update(&mut world);
+		assert_eq!(npc.ai[0], 2.0);
+		assert_eq!(npc.ai[1], 0.0);
+		assert_eq!(npc.ai[3], 1.0);
+		assert!((npc.velocity.x + 1.9).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y + 0.95).abs() < 1e-6, "{}", npc.velocity.y);
+
+		let mut world = open_world();
+		world.player_position = Vec2::new(1700.0, 0.0);
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.ai = [1.0, 59.0, 0.0, 0.0];
+		npc.update(&mut world);
+		assert_eq!(npc.ai[3], -1.0);
+	}
+
+	#[test]
+	fn martian_probe_flee_climbs_without_tiles_and_despawns() {
+		let mut world = open_world();
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.ai = [2.0, 0.0, 0.0, 1.0];
+		npc.velocity = Vec2::new(5.0, 0.0);
+		npc.update(&mut world);
+		assert!(npc.no_tile_collide);
+		assert_eq!(npc.velocity.x, 4.0);
+		assert!((npc.velocity.y + 0.1).abs() < 1e-6, "{}", npc.velocity.y);
+		assert_eq!(npc.ai[1], 1.0);
+		assert!(npc.active);
+
+		let mut world = open_world();
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.ai = [2.0, 179.0, 0.0, 1.0];
+		npc.update(&mut world);
+		assert!(!npc.active);
+
+		let mut world = open_world();
+		world.net_mode = 1;
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, 800.0));
+		npc.ai = [2.0, 179.0, 0.0, 1.0];
+		npc.update(&mut world);
+		assert!(npc.active);
+		assert_eq!(npc.ai[1], 180.0);
+
+		let mut world = open_world();
+		let mut npc = Npc::martian_probe(Vec2::new(1600.0, -73.0));
+		npc.ai = [2.0, 0.0, 0.0, 1.0];
+		npc.update(&mut world);
+		assert!(!npc.active);
 	}
 }
