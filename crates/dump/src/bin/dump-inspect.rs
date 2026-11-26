@@ -37,6 +37,15 @@ fn main() -> ExitCode {
                     player.life, player.dead
                 );
             }
+            if let Some(projectile) = dump.projectiles.first() {
+                println!(
+                    "projectile0 type={} pos=({}, {}) vel=({}, {}) life={} active={}",
+                    projectile.projectile_type,
+                    projectile.position[0], projectile.position[1],
+                    projectile.velocity[0], projectile.velocity[1],
+                    projectile.life, projectile.active
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {
