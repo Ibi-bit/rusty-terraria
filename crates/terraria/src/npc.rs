@@ -18,9 +18,9 @@
 //! type 222`, `aiStyle 43`), Giant Tortoise
 //! (`NPC type 153`, `aiStyle 39`), Dungeon Spirit (`NPC type 288`, `aiStyle 56`),
 //! Martian Probe (`NPC type 399`, `aiStyle 80`), Lost Girl (`NPC type 195`,
-//! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Granite Flyer
-//! (`NPC type 483`, `aiStyle 91`) and Herpling (`NPC type 174`, `aiStyle 41`)
-//! AIs.
+//! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Angry Nimbus
+//! (`NPC type 250`, `aiStyle 49`), Granite Flyer (`NPC type 483`, `aiStyle
+//! 91`) and Herpling (`NPC type 174`, `aiStyle 41`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -756,6 +756,15 @@ impl Npc {
 		Self::from_stats(npc::GRANITE_FLYER, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.AngryNimbus` (`type 250`, `aiStyle 49`).
+	#[must_use]
+	pub fn angry_nimbus(position: Vec2) -> Self {
+		let mut npc = Self::from_stats(npc::ANGRY_NIMBUS, position);
+		// `SetDefaults` sets `value = 300f`; no ported AI reads it.
+		npc.value = 300.0;
+		npc
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -970,6 +979,7 @@ impl Npc {
 			26 => self.ai_026_unicorn(world),
 			38 => self.ai_038_snowman_gangsta(world),
 			44 => self.ai_044_flying_fish(world),
+			49 => self.ai_049_angry_nimbus(world),
 			56 => self.ai_056_dungeon_spirit(world),
 			80 => self.ai_080_martian_probe(world),
 			91 => self.ai_091_granite_flyer(world),
@@ -5193,6 +5203,99 @@ impl Npc {
 		}
 		if self.velocity.y > num713 {
 			self.velocity.y = num713;
+		}
+	}
+
+	/// The inline `aiStyle == 49` block of `NPC.AI` for the Angry Nimbus
+	/// (`NPCID.AngryNimbus`, `type 250`).
+	///
+	/// It always disables gravity, then steers toward a point 200 pixels above
+	/// the target player with speed 4 and acceleration 0.25. When the cloud is
+	/// horizontally over the player and above it with a clear `CanHit` line,
+	/// it counts `ai[0]` up and spits a Rain Nimbus projectile every ninth hit.
+	fn ai_049_angry_nimbus(&mut self, world: &mut World) {
+		self.no_gravity = true;
+		self.target_closest(world);
+
+		let num780 = 4.0f32;
+		let num781 = 0.25f32;
+		let vector89 = self.center();
+		let mut num782 = world.player_position.x
+			+ (world.player_width / 2) as f32
+			- vector89.x;
+		let mut num783 = world.player_position.y
+			+ (world.player_height / 2) as f32
+			- vector89.y
+			- 200.0;
+		let mut num784 = (num782 * num782 + num783 * num783).sqrt();
+		if num784 < 20.0 {
+			num782 = self.velocity.x;
+			num783 = self.velocity.y;
+		} else {
+			num784 = num780 / num784;
+			num782 *= num784;
+			num783 *= num784;
+		}
+		if self.velocity.x < num782 {
+			self.velocity.x += num781;
+			if self.velocity.x < 0.0 && num782 > 0.0 {
+				self.velocity.x += num781 * 2.0;
+			}
+		} else if self.velocity.x > num782 {
+			self.velocity.x -= num781;
+			if self.velocity.x > 0.0 && num782 < 0.0 {
+				self.velocity.x -= num781 * 2.0;
+			}
+		}
+		if self.velocity.y < num783 {
+			self.velocity.y += num781;
+			if self.velocity.y < 0.0 && num783 > 0.0 {
+				self.velocity.y += num781 * 2.0;
+			}
+		} else if self.velocity.y > num783 {
+			self.velocity.y -= num781;
+			if self.velocity.y > 0.0 && num783 < 0.0 {
+				self.velocity.y -= num781 * 2.0;
+			}
+		}
+		if self.position.x + self.width as f32 > world.player_position.x
+			&& self.position.x < world.player_position.x + world.player_width as f32
+			&& self.position.y + (self.height as f32) < world.player_position.y
+			&& can_hit(
+				&world.tiles,
+				self.position,
+				self.width,
+				self.height,
+				world.player_position,
+				world.player_width,
+				world.player_height,
+			)
+			&& world.net_mode != 1
+		{
+			self.ai[0] += 1.0;
+			if self.ai[0] > 8.0 {
+				self.ai[0] = 0.0;
+				let num785 = (self.position.x
+					+ 10.0
+					+ world.rng.next_below(self.width - 20) as f32)
+					as i32;
+				let num786 =
+					(self.position.y + self.height as f32 + 4.0) as i32;
+				// `Projectile.NewProjectile` subtracts half the projectile
+				// size from the integer spawn point.
+				let stats = crate::data::projectile(264)
+					.expect("Rain Nimbus projectile stats exist");
+				world.spawned_projectiles.push(SpawnedProjectile {
+					position: Vec2::new(
+						num785 as f32 - stats.width as f32 * 0.5,
+						num786 as f32 - stats.height as f32 * 0.5,
+					),
+					velocity: Vec2::new(0.0, 5.0),
+					projectile_type: 264,
+					damage: 20,
+					knock_back: 0.0,
+				});
+			}
 		}
 	}
 
