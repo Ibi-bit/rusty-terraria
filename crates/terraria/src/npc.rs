@@ -1064,6 +1064,12 @@ impl Npc {
 		Self::from_stats(npc::MOTHRON, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.CultistBoss` (`type 439`, `aiStyle 84`).
+	#[must_use]
+	pub fn cultist_boss(position: Vec2) -> Self {
+		Self::from_stats(npc::CULTIST_BOSS, position)
+	}
+
 	/// `NPC.StrikeNPC`'s damage and knockback for one incoming hit.
 	///
 	/// `damage` is the pre-defense hit damage (the projectile's `damage`) and
@@ -1394,6 +1400,7 @@ impl Npc {
 			78 => self.ai_078_moon_lord_hands(world),
 			79 => self.ai_079_moon_lord_head(world),
 			80 => self.ai_080_martian_probe(world),
+			84 => self.ai_084_lunatic_cultist(world),
 			85 => self.ai_085_stardust_cell(world),
 			87 => self.ai_087_big_mimic(world),
 			88 => self.ai_088_mothron(world),
@@ -8613,6 +8620,67 @@ impl Npc {
 			{
 				// `Main.StartInvasion(4)` has no modelled state.
 				self.active = false;
+			}
+		}
+	}
+
+	/// The inline `aiStyle == 84` block of `NPC.AI` for the Lunatic Cultist
+	/// (`NPCID.CultistBoss`, `type 439`), `AI_084_LunaticCultist`.
+	///
+	/// shortcut: only the startup `ai[0] == -1` fade-in is ported. The recorded
+	/// boss never leaves it during the first 100 ticks; the attack phases
+	/// (`ai[0]` 0..8), cultist clones (type 440), devotee/dragon spawns and
+	/// projectiles 464-468/490 are not ported.
+	fn ai_084_lunatic_cultist(&mut self, world: &mut World) {
+		// `Main.rand.Next(1000)` is still drawn while the boss is not in the
+		// intro phase, even though the sound it guards is not modelled.
+		if self.ai[0] != -1.0 && world.rng.next_below(1000) == 0 {
+			// `SoundEngine.PlaySound(29, ...)`.
+		}
+
+		let center = self.center();
+		if self.target < 0
+			|| self.target == 255
+			|| world.player_dead
+			|| distance(player_center(world), center) > 5600.0
+		{
+			self.target_closest_without_facing(world);
+		}
+		if world.player_dead || distance(player_center(world), center) > 5600.0 {
+			self.life = 0;
+			self.active = false;
+			return;
+		}
+
+		if self.local_ai[0] == 0.0 {
+			// `SoundEngine.PlaySound(29, ..., 89)`.
+			self.local_ai[0] = 1.0;
+			self.alpha = 255.0;
+			self.rotation = 0.0;
+			if world.net_mode != 1 {
+				self.ai[0] = -1.0;
+			}
+		}
+
+		if self.ai[0] == -1.0 {
+			self.alpha -= 5.0;
+			if self.alpha < 0.0 {
+				self.alpha = 0.0;
+			}
+			self.ai[1] += 1.0;
+			if self.ai[1] >= 420.0 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+			} else if self.ai[1] > 360.0 {
+				self.velocity = multiply(self.velocity, 0.95);
+				self.local_ai[2] = 13.0;
+			} else if self.ai[1] > 300.0 {
+				self.velocity = Vec2::new(0.0, -1.0);
+				self.local_ai[2] = 10.0;
+			} else if self.ai[1] > 120.0 {
+				self.local_ai[2] = 1.0;
+			} else {
+				self.local_ai[2] = 0.0;
 			}
 		}
 	}
