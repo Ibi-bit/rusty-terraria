@@ -1,12 +1,16 @@
 //! NPC record plus the Blue Slime (`NPC type 1`, `aiStyle 1`), Demon Eye
-//! (`NPC type 2`, `aiStyle 2`), Zombie (`NPC type 3`, `aiStyle 3`), Cursed
-//! Skull (`NPC type 34`, `aiStyle 10`) and Cave Bat (`NPC type 49`,
-//! `aiStyle 14`) AIs.
+//! (`NPC type 2`, `aiStyle 2`), Zombie (`NPC type 3`, `aiStyle 3`), Eater of
+//! Souls (`NPC type 6`, `aiStyle 5`), Cursed Skull (`NPC type 34`,
+//! `aiStyle 10`) and Cave Bat (`NPC type 49`, `aiStyle 14`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
-//! `AI_003_Fighters` and the inline `aiStyle == 14` flyer: gravity, steering,
-//! `Collision.TileCollision` and the slime jump thresholds.
+//! `AI_003_Fighters`, `AI_005_EaterOfSouls` and the inline `aiStyle == 14`
+//! flyer: gravity, steering, `Collision.TileCollision` and the slime jump
+//! thresholds.
+//!
+//! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
+//! `NPCID.EaterOfSouls`; the Devourer head is type 7.
 //!
 //! shortcut: body-item selection, paint tint, water/lava, slopes, half bricks,
 //! platforms, doors and variant types are not ported. Add them with their own
@@ -38,6 +42,8 @@ pub struct World {
 	pub slime_rain: bool,
 	/// `Main.player[target].ZoneGraveyard`; the single tracked player.
 	pub player_zone_graveyard: bool,
+	/// `Main.expertMode`; scales the type-6 steering step.
+	pub expert_mode: bool,
 }
 
 impl World {
@@ -53,6 +59,7 @@ impl World {
 			net_mode: 0,
 			slime_rain: false,
 			player_zone_graveyard: false,
+			expert_mode: false,
 		}
 	}
 }
@@ -176,6 +183,45 @@ impl Npc {
 		}
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.EaterOfSouls` (`type 6`, `aiStyle 5`).
+	///
+	/// The oracle recording script's `--npc=6` scenario is labelled
+	/// "Devourer", but 1.4.6.1 type 6 is Eater of Souls.
+	#[must_use]
+	pub fn eater_of_souls(position: Vec2) -> Self {
+		let stats = crate::data::npc(npc::EATEROF_SOULS as u16).expect("Eater of Souls stats exist");
+		Self {
+			npc_type: npc::EATEROF_SOULS,
+			ai_style: stats.ai_style as i16,
+			position,
+			velocity: Vec2::new(0.0, 0.0),
+			direction: 0,
+			direction_y: 0,
+			width: stats.width,
+			height: stats.height,
+			life: stats.life_max,
+			life_max: stats.life_max,
+			ai: [0.0; 4],
+			target: 255,
+			active: true,
+			// `NPCID.EaterOfSouls` has `value = 90f`; no ported AI reads it.
+			value: 90.0,
+			old_velocity: Vec2::new(0.0, 0.0),
+			old_position: Vec2::new(0.0, 0.0),
+			scale: stats.scale,
+			collide_x: false,
+			collide_y: false,
+			no_gravity: stats.no_gravity,
+			no_tile_collide: stats.no_tile_collide,
+		}
+	}
+
+	/// The recording script's name for [`Npc::eater_of_souls`].
+	#[must_use]
+	pub fn devourer(position: Vec2) -> Self {
+		Self::eater_of_souls(position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.CursedSkull`.
 	#[must_use]
 	pub fn cursed_skull(position: Vec2) -> Self {
@@ -254,6 +300,7 @@ impl Npc {
 			1 => self.ai_001_slimes(world),
 			2 => self.ai_002_floating_eye(world),
 			3 => self.ai_003_fighters(world),
+			5 => self.ai_005_eater_of_souls(world),
 			10 => self.ai_010_cursed_skull(world),
 			14 => self.ai_014_bat(world),
 			_ => {}
@@ -636,6 +683,98 @@ impl Npc {
 		}
 	}
 
+	/// `AI_005_EaterOfSouls`, restricted to `NPCID.EaterOfSouls` (`type 6`)
+	/// on the dry path.
+	///
+	/// shortcut: the other `aiStyle == 5` types, the remix steering
+	/// constants, the good-world spawn and the water/despawn branches are not
+	/// ported; the recorded Eater of Souls never reaches them.
+	fn ai_005_eater_of_souls(&mut self, world: &World) {
+		// `target <= 255` is always true for a byte target, so the port always
+		// re-targets the single tracked player.
+		self.target_closest(world);
+
+		let num = 4.0f32;
+		let mut num2 = 0.02f32;
+		if self.npc_type == npc::EATEROF_SOULS && world.expert_mode {
+			num2 = 0.035;
+		}
+
+		let center_x = self.position.x + self.width as f32 * 0.5;
+		let center_y = self.position.y + self.height as f32 * 0.5;
+		let target_x = world.player_position.x + (world.player_width / 2) as f32;
+		let target_y = world.player_position.y + (world.player_height / 2) as f32;
+
+		let mut num4 = snap_to_eight(target_x) - snap_to_eight(center_x);
+		let mut num5 = snap_to_eight(target_y) - snap_to_eight(center_y);
+		// C#: `(float)Math.Sqrt(float_expr)` widens the float sum to double.
+		let mut num6 = f64::from(num4 * num4 + num5 * num5).sqrt() as f32;
+		let num7 = num6;
+
+		if num6 == 0.0 {
+			num4 = self.velocity.x;
+			num5 = self.velocity.y;
+		} else {
+			num6 = num / num6;
+			num4 *= num6;
+			num5 *= num6;
+		}
+
+		// `type == 6` sets `num8` and clears `flag4`.
+		if num7 > 100.0 {
+			self.ai[0] += 1.0;
+			if self.ai[0] > 0.0 {
+				self.velocity.y += 0.023;
+			} else {
+				self.velocity.y -= 0.023;
+			}
+			if self.ai[0] < -100.0 || self.ai[0] > 100.0 {
+				self.velocity.x += 0.023;
+			} else {
+				self.velocity.x -= 0.023;
+			}
+			if self.ai[0] > 200.0 {
+				self.ai[0] = -200.0;
+			}
+		}
+		if num7 < 150.0 {
+			self.velocity.x += num4 * 0.007;
+			self.velocity.y += num5 * 0.007;
+		}
+
+		// `flag5` is false for type 6, so the steering does not double-step.
+		if self.velocity.x < num4 {
+			self.velocity.x += num2;
+		} else if self.velocity.x > num4 {
+			self.velocity.x -= num2;
+		}
+		if self.velocity.y < num5 {
+			self.velocity.y += num2;
+		} else if self.velocity.y > num5 {
+			self.velocity.y -= num2;
+		}
+
+		// Type 6 uses `num15 = 0.4f` for the collision bounce.
+		if self.collide_x {
+			self.velocity.x = self.old_velocity.x * -0.4;
+			if self.direction == -1 && self.velocity.x > 0.0 && self.velocity.x < 2.0 {
+				self.velocity.x = 2.0;
+			}
+			if self.direction == 1 && self.velocity.x < 0.0 && self.velocity.x > -2.0 {
+				self.velocity.x = -2.0;
+			}
+		}
+		if self.collide_y {
+			self.velocity.y = self.old_velocity.y * -0.4;
+			if self.velocity.y > 0.0 && self.velocity.y < 1.5 {
+				self.velocity.y = 2.0;
+			}
+			if self.velocity.y < 0.0 && self.velocity.y > -1.5 {
+				self.velocity.y = -2.0;
+			}
+		}
+	}
+
 	/// The inline `aiStyle == 10` block of `NPC.AI`, restricted to plain
 	/// Cursed Skull (`type 34`).
 	///
@@ -823,6 +962,11 @@ impl Npc {
 			self.direction_y = -1;
 		}
 	}
+}
+
+/// `(int)(value / 8f) * 8`, truncating toward zero.
+fn snap_to_eight(value: f32) -> f32 {
+	((value / 8.0) as i32 * 8) as f32
 }
 
 /// `Rectangle.Intersects` for the player and NPC hitboxes.
@@ -1371,6 +1515,82 @@ mod tests {
 		// resolved -3.99 into the 0.01 floor nudge before the position move.
 		assert!((npc.position.y - 100.01).abs() < 1e-6);
 		assert_eq!(npc.velocity.y, 0.01);
+	}
+
+	#[test]
+	fn eater_of_souls_defaults() {
+		let npc = Npc::eater_of_souls(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::EATEROF_SOULS);
+		assert_eq!(npc.ai_style, 5);
+		assert_eq!((npc.width, npc.height), (30, 30));
+		assert_eq!((npc.life, npc.life_max), (40, 40));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert_eq!(npc.value, 90.0);
+		assert!(npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
+	fn eater_of_souls_far_target_wobbles_and_steers() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::eater_of_souls(Vec2::new(400.0, 400.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 1.0);
+		assert!((npc.velocity.x - -0.043).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - 0.003).abs() < 1e-6, "{}", npc.velocity.y);
+		assert!((npc.position.x - 399.957).abs() < 1e-5, "{}", npc.position.x);
+		assert!((npc.position.y - 400.003).abs() < 1e-5, "{}", npc.position.y);
+	}
+
+	#[test]
+	fn eater_of_souls_expert_mode_steps_further() {
+		let mut world = open_world();
+		world.expert_mode = true;
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::eater_of_souls(Vec2::new(400.0, 400.0));
+		npc.update(&mut world);
+
+		assert!((npc.velocity.x - -0.058).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - -0.012).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn eater_of_souls_ai0_wraps_past_two_hundred() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::eater_of_souls(Vec2::new(400.0, 400.0));
+		npc.ai[0] = 200.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], -200.0);
+	}
+
+	#[test]
+	fn eater_of_souls_bounces_horizontal_collision_off_old_velocity() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(1000.0, 100.0);
+		let mut npc = Npc::eater_of_souls(Vec2::new(0.0, 0.0));
+		npc.collide_x = true;
+		npc.old_velocity = Vec2::new(4.0, 0.0);
+		npc.update(&mut world);
+
+		// 4 * -0.4 = -1.6, then the facing-right floor lifts it to -2.
+		assert_eq!(npc.velocity.x, -2.0);
+	}
+
+	#[test]
+	fn eater_of_souls_bounces_vertical_collision_off_old_velocity() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 1000.0);
+		let mut npc = Npc::eater_of_souls(Vec2::new(0.0, 0.0));
+		npc.collide_y = true;
+		npc.old_velocity = Vec2::new(0.0, 4.0);
+		npc.update(&mut world);
+
+		// 4 * -0.4 = -1.6, outside the 1.5 floor band.
+		assert!((npc.velocity.y - -1.6).abs() < 1e-6, "{}", npc.velocity.y);
 	}
 
 	#[test]
