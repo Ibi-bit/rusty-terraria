@@ -26,6 +26,14 @@ pub struct ResetValues {
 	pub snow_origin_right: i32,
 	/// `GenVars.CurrentDungeonGenVars.dungeonSide == DungeonSide.Right`.
 	pub dungeon_side_right: bool,
+	/// `GenVars.copper`/`iron`/`silver`/`gold`, the tier that `OresAndShinies`
+	/// places.
+	pub copper: u16,
+	pub iron: u16,
+	pub silver: u16,
+	pub gold: u16,
+	/// `WorldGen.crimson`, choosing crimstone (`204`) or ebonstone (`22`).
+	pub crimson: bool,
 }
 
 /// Returns `(leftBeachEnd, rightBeachStart)` after resetting `Main.rand`.
@@ -48,11 +56,13 @@ pub fn reset_values(seed: i32, width: i32) -> ResetValues {
 	}
 	rng.next_range(172_800, 259_200); // slimeRainTime
 	rng.next_range(8640, 86_400); // cloudBGActive
-	rng.next_below(2); // copper
-	rng.next_below(2); // iron
-	rng.next_below(2); // silver
-	rng.next_below(2); // gold
-	rng.next_below(2); // crimson
+	// `dontStarveWorldGen` is false, so iron and gold draw their tier too.
+	let copper = if rng.next_below(2) == 0 { 166 } else { 7 };
+	let iron = if rng.next_below(2) == 0 { 167 } else { 6 };
+	let silver = if rng.next_below(2) == 0 { 168 } else { 9 };
+	let gold = if rng.next_below(2) == 0 { 169 } else { 8 };
+	// `WorldGenParam_Evil` is -1, so the random draw decides `crimson`.
+	let crimson = rng.next_below(2) == 0;
 	rng.next_below(i32::MAX); // WorldId
 
 	randomize_tree_style(&mut rng, width);
@@ -120,6 +130,11 @@ pub fn reset_values(seed: i32, width: i32) -> ResetValues {
 		snow_origin_left,
 		snow_origin_right,
 		dungeon_side_right: !side_left,
+		copper,
+		iron,
+		silver,
+		gold,
+		crimson,
 	}
 }
 
