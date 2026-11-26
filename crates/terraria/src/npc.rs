@@ -56,6 +56,8 @@ pub struct World {
 	/// `Main.worldSurface` in tiles. The oracle world stores this in its `.wld`
 	/// header, not in the dump, so callers supply it.
 	pub world_surface: f64,
+	/// `Main.UnderworldLayer` in tiles, from the same `.wld` header.
+	pub underworld_layer: f64,
 	/// `Main.netMode`.
 	pub net_mode: u8,
 	/// `Main.slimeRain`.
@@ -94,6 +96,7 @@ impl World {
 			player_height: 0,
 			day_time: true,
 			world_surface: 0.0,
+			underworld_layer: 0.0,
 			net_mode: 0,
 			slime_rain: false,
 			player_zone_graveyard: false,
@@ -555,6 +558,12 @@ impl Npc {
 		Self::from_stats(npc::BIRD, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Mimic` (`type 85`, `aiStyle 25`).
+	#[must_use]
+	pub fn mimic(position: Vec2) -> Self {
+		Self::from_stats(npc::MIMIC, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -672,6 +681,7 @@ impl Npc {
 			22 => self.ai_022_pixie(world),
 			23 => self.ai_023_cursed_hammer(world),
 			24 => self.ai_024_bird(world),
+			25 => self.ai_025_mimic(world),
 			_ => {}
 		}
 
@@ -2720,6 +2730,88 @@ impl Npc {
 			if self.velocity.y < -4.0 {
 				self.velocity.y = -4.0;
 			}
+		}
+	}
+
+	/// The inline `aiStyle == 25` block of `NPC.AI`, the Mimic's hopper:
+	/// initial horizontal nudge and depth tag in `ai[3]`, then either the
+	/// `ai[0] == 0` activation test or the grounded crouch/jump cycle.
+	fn ai_025_mimic(&mut self, world: &mut World) {
+		// `flag40` is `type == 341 && !Main.snowMoon`; type 85 is neither.
+		let flag40 = false;
+
+		if self.ai[3] == 0.0 {
+			self.position.x += 8.0;
+			if self.position.y / 16.0 > world.underworld_layer as f32 {
+				self.ai[3] = 3.0;
+			} else if f64::from(self.position.y / 16.0) > world.world_surface {
+				self.target_closest(world);
+				self.ai[3] = 2.0;
+			} else {
+				self.ai[3] = 1.0;
+			}
+		}
+		if self.npc_type == npc::PRESENT_MIMIC || self.npc_type == npc::ICE_MIMIC {
+			self.ai[3] = 1.0;
+		}
+
+		if self.ai[0] == 0.0 {
+			if !flag40 {
+				self.target_closest(world);
+			}
+			if world.net_mode == 1 {
+				return;
+			}
+			if self.velocity.x != 0.0
+				|| self.velocity.y < 0.0
+				|| f64::from(self.velocity.y) > 0.3
+			{
+				self.ai[0] = 1.0;
+				return;
+			}
+			let npc_x = self.position.x as i32 - 100;
+			let npc_y = self.position.y as i32 - 100;
+			let overlaps = player_overlaps(
+				world.player_position,
+				world.player_width,
+				world.player_height,
+				Vec2::new(npc_x as f32, npc_y as f32),
+				self.width + 200,
+				self.height + 200,
+			);
+			if overlaps || self.life < self.life_max {
+				self.ai[0] = 1.0;
+			}
+		} else if self.velocity.y == 0.0 {
+			self.ai[2] += 1.0;
+			let mut num361 = 20;
+			if self.ai[1] == 0.0 {
+				num361 = 12;
+			}
+			if self.ai[2] < num361 as f32 {
+				self.velocity.x *= 0.9;
+				return;
+			}
+			self.ai[2] = 0.0;
+			if !flag40 {
+				self.target_closest(world);
+			}
+			if self.direction == 0 {
+				self.direction = -1;
+			}
+			self.ai[1] += 1.0;
+			if self.ai[1] == 2.0 {
+				self.velocity.x = self.direction as f32 * 2.5;
+				self.velocity.y = -8.0;
+				self.ai[1] = 0.0;
+			} else {
+				self.velocity.x = self.direction as f32 * 3.5;
+				self.velocity.y = -4.0;
+			}
+		} else if self.direction == 1 && self.velocity.x < 1.0 {
+			self.velocity.x += 0.1;
+		} else if self.direction == -1 && self.velocity.x > -1.0 {
+			self.velocity.x -= 0.1;
 		}
 	}
 
