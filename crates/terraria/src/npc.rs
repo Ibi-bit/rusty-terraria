@@ -9,8 +9,8 @@
 //! 17`), Antlion (`NPC type 69`, `aiStyle 19`), Spike Ball (`NPC type 70`,
 //! `aiStyle 20`), Blazing Wheel (`NPC type 72`, `aiStyle 21`), Pixie (`NPC
 //! type 75`, `aiStyle 22`), Skeletron Hand (`NPC type 36`, `aiStyle 12`),
-//! Blue Jellyfish (`NPC type 63`, `aiStyle 18`) and Cursed Hammer (`NPC type
-//! 83`, `aiStyle 23`) AIs.
+//! Blue Jellyfish (`NPC type 63`, `aiStyle 18`), Cursed Hammer (`NPC type
+//! 83`, `aiStyle 23`) and Bird (`NPC type 74`, `aiStyle 24`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -549,6 +549,12 @@ impl Npc {
 		Self::from_stats(npc::CURSED_HAMMER, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Bird` (`type 74`, `aiStyle 24`).
+	#[must_use]
+	pub fn bird(position: Vec2) -> Self {
+		Self::from_stats(npc::BIRD, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -665,6 +671,7 @@ impl Npc {
 			21 => self.ai_021_blazing_wheel(world),
 			22 => self.ai_022_pixie(world),
 			23 => self.ai_023_cursed_hammer(world),
+			24 => self.ai_024_bird(world),
 			_ => {}
 		}
 
@@ -2577,6 +2584,141 @@ impl Npc {
 			if self.ai[1] >= 120.0 {
 				self.ai[0] = 0.0;
 				self.ai[1] = 0.0;
+			}
+		}
+	}
+
+	/// The inline `aiStyle == 24` block of `NPC.AI`, restricted to Bird
+	/// (`NPCID.Bird`, `type 74`).
+	///
+	/// `ai[0] == 0` is the grounded state: it targets the player and takes off
+	/// once it has any vertical velocity or the player enters its expanded
+	/// box. `ai[0] == 1` is the flying state, steering horizontally toward the
+	/// facing and probing up to 15 tiles below for ground or liquid.
+	///
+	/// shortcut: the type-74 poop projectile (`localAI[3]`, projectile 1080),
+	/// the 611/689 variants, `ai[0] == 2` and the `wet` uplift are not ported;
+	/// the recorded Bird never reaches their conditions (the player stays
+	/// above it and it never touches liquid).
+	fn ai_024_bird(&mut self, world: &World) {
+		self.no_gravity = true;
+
+		if self.ai[0] == 0.0 {
+			self.no_gravity = false;
+			self.target_closest(world);
+			if world.net_mode != 1 {
+				// `(double)velocity.Y > 0.3` widens the float before the
+				// comparison, so an exact 0.3f does not take this branch.
+				if self.velocity.x != 0.0
+					|| self.velocity.y < 0.0
+					|| f64::from(self.velocity.y) > 0.3
+				{
+					self.ai[0] = 1.0;
+					self.direction = -self.direction;
+				} else {
+					let player_left = world.player_position.x as i32;
+					let player_top = world.player_position.y as i32;
+					let npc_left = self.position.x as i32 - 100;
+					let npc_top = self.position.y as i32 - 100;
+					let intersects = npc_left < player_left + world.player_width
+						&& npc_left + self.width + 200 > player_left
+						&& npc_top < player_top + world.player_height
+						&& npc_top + self.height + 200 > player_top;
+					if intersects || self.life < self.life_max {
+						self.ai[0] = 1.0;
+						self.velocity.y -= 6.0;
+						self.direction = -self.direction;
+					}
+				}
+			}
+		} else if self.ai[0] == 2.0 {
+			self.velocity.x *= 0.98;
+			if self.velocity.y == 0.0 {
+				self.ai[0] = 0.0;
+				self.velocity.x = 0.0;
+			}
+			self.velocity.y += 0.05;
+			if self.velocity.y > 2.0 {
+				self.velocity.y = 2.0;
+			}
+		} else if !world.player_dead {
+			let num356 = 3.0f32;
+
+			if self.collide_x {
+				self.direction *= -1;
+				self.velocity.x = self.old_velocity.x * -0.5;
+				if self.direction == -1 && self.velocity.x > 0.0 && self.velocity.x < num356 - 1.0
+				{
+					self.velocity.x = num356 - 1.0;
+				}
+				if self.direction == 1 && self.velocity.x < 0.0 && self.velocity.x > 0.0 - num356 + 1.0
+				{
+					self.velocity.x = 0.0 - num356 + 1.0;
+				}
+			}
+			if self.collide_y {
+				self.velocity.y = self.old_velocity.y * -0.5;
+				if self.velocity.y > 0.0 && self.velocity.y < 1.0 {
+					self.velocity.y = 1.0;
+				}
+				if self.velocity.y < 0.0 && self.velocity.y > -1.0 {
+					self.velocity.y = -1.0;
+				}
+			}
+
+			if self.direction == -1 && self.velocity.x > 0.0 - num356 {
+				self.velocity.x -= 0.1;
+				if self.velocity.x > num356 {
+					self.velocity.x -= 0.1;
+				} else if self.velocity.x > 0.0 {
+					self.velocity.x -= 0.05;
+				}
+				if self.velocity.x < 0.0 - num356 {
+					self.velocity.x = 0.0 - num356;
+				}
+			} else if self.direction == 1 && self.velocity.x < num356 {
+				self.velocity.x += 0.1;
+				if self.velocity.x < 0.0 - num356 {
+					self.velocity.x += 0.1;
+				} else if self.velocity.x < 0.0 {
+					self.velocity.x += 0.05;
+				}
+				if self.velocity.x > num356 {
+					self.velocity.x = num356;
+				}
+			}
+
+			let num357 =
+				((self.position.x + (self.width / 2) as f32) / 16.0) as i32 + self.direction;
+			let num358 = ((self.position.y + self.height as f32) / 16.0) as i32;
+			let mut flag38 = true;
+			let num359 = 15;
+			let mut flag39 = false;
+			for num360 in num358..num358 + num359 {
+				let Some(tile) = world.tiles.get(num357, num360) else {
+					continue;
+				};
+				if (tile.active && tile_traits::is_solid(tile.tile_type)) || tile.liquid > 0 {
+					if num360 < num358 + 5 {
+						flag39 = true;
+					}
+					flag38 = false;
+					break;
+				}
+			}
+			if flag38 {
+				self.velocity.y += 0.05;
+			} else {
+				self.velocity.y -= 0.1;
+			}
+			if flag39 {
+				self.velocity.y -= 0.2;
+			}
+			if self.velocity.y > 2.0 {
+				self.velocity.y = 2.0;
+			}
+			if self.velocity.y < -4.0 {
+				self.velocity.y = -4.0;
 			}
 		}
 	}
