@@ -1,8 +1,8 @@
-//! World generation state and the first nineteen passes (`Terrain`, `Dunes`,
+//! World generation state and the first twenty passes (`Terrain`, `Dunes`,
 //! `OceanSand`, `SandPatches`, `Tunnels`, `MountainCaves`,
 //! `DirtWallBackgrounds`, `RocksInDirt`, `DirtInRocks`, `Clay`,
 //! `SmallHoles`, `DirtLayerCaves`, `RockLayerCaves`, `SurfaceCaves`,
-//! `WavyCaves`, `IceBiome`, `Grass`, `Jungle`, `MudCavesToJungleGrass`).
+//! `WavyCaves`, `IceBiome`, `Grass`, `Jungle`, `MudCavesToJungleGrass`, `DesertBiome`).
 //!
 //! The oracle starts every pass with `Main.rand = new UnifiedRandom(seed)`, so
 //! each pass owns a fresh RNG stream. `Reset` runs before the pass list and
@@ -10,6 +10,7 @@
 //! prefix is ported here.
 
 pub mod clay;
+pub mod desert;
 pub mod dirt_in_rocks;
 pub mod dirt_layer_caves;
 pub mod dirt_walls;
@@ -64,6 +65,23 @@ pub struct GenVars {
 	pub num_m_caves: i32,
 	pub m_cave_x: [i32; 30],
 	pub m_cave_y: [i32; 30],
+	/// `GenVars.UndergroundDesertLocation` (already inflated by 10).
+	pub underground_desert_x: i32,
+	pub underground_desert_y: i32,
+	pub underground_desert_width: i32,
+	pub underground_desert_height: i32,
+	/// `GenVars.UndergroundDesertHiveLocation`.
+	pub underground_desert_hive_x: i32,
+	pub underground_desert_hive_y: i32,
+	pub underground_desert_hive_width: i32,
+	pub underground_desert_hive_height: i32,
+	/// `GenVars.desertHiveHigh/Low/Left/Right`.
+	pub desert_hive_high: i32,
+	pub desert_hive_low: i32,
+	pub desert_hive_left: i32,
+	pub desert_hive_right: i32,
+	/// `GenVars.skipDesertTileCheck`.
+	pub skip_desert_tile_check: bool,
 }
 
 /// Worldgen state for the implemented passes.
@@ -78,9 +96,22 @@ pub struct World {
 	/// `Main.rockLayer`, set by `TerrainPass` (not `GenVars.rockLayer`).
 	pub main_rock_layer: f64,
 	pub seed: i32,
+	/// `Main.tileSolid[484]`, which the Desert pass clears before placing the
+	/// rolling cactus.
+	pub solid_484: bool,
 }
 
 impl World {
+	/// `Main.tileSolid[type]` with the in-generation overrides applied.
+	#[must_use]
+	pub fn is_solid(&self, tile_type: u16) -> bool {
+		if tile_type == 484 {
+			self.solid_484
+		} else {
+			crate::world::tile_traits::is_solid(tile_type)
+		}
+	}
+
 	/// Creates a cleared world (`clearWorld`: every tile is the `Tile`
 	/// default) and applies the Reset RNG prefix that `TerrainPass` reads.
 	#[must_use]
@@ -97,11 +128,16 @@ impl World {
 				snow_min_x: vec![0; height as usize],
 				snow_max_x: vec![0; height as usize],
 				dungeon_side_right: reset.dungeon_side_right,
+				desert_hive_high: height,
+				desert_hive_low: 0,
+				desert_hive_left: width,
+				desert_hive_right: 0,
 				..GenVars::default()
 			},
 			main_world_surface: 0.0,
 			main_rock_layer: 0.0,
 			seed,
+			solid_484: true,
 		}
 	}
 }
@@ -397,6 +433,22 @@ pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dir
 	);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	mud_caves_to_jungle_grass::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-19 (`Terrain` through `DesertBiome`), each on its own
+/// `Main.rand` stream.
+#[must_use]
+pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_jungle_mud_caves_to_jungle_grass_and_desert(
+	seed: i32,
+	width: i32,
+	height: i32,
+) -> World {
+	let mut world = generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_jungle_and_mud_caves_to_jungle_grass(
+		seed, width, height,
+	);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	desert::apply_pass(&mut world, &mut rng);
 	world
 }
 
