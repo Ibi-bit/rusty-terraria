@@ -562,6 +562,12 @@ impl Npc {
 		Self::from_stats(npc::SAND_SHARK, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Orca` (`type 692`, `aiStyle 16`).
+	#[must_use]
+	pub fn orca(position: Vec2) -> Self {
+		Self::from_stats(npc::ORCA, position)
+	}
+
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
 	fn from_stats(npc_type: i16, position: Vec2) -> Self {
 		let stats = crate::data::npc(npc_type as u16).expect("ported NPC stats exist");
@@ -1290,6 +1296,7 @@ impl Npc {
 			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
 			15 => self.ai_015_king_slime(world),
+			16 => self.ai_016_swimmer(world),
 			54 => self.ai_054_brain_of_cthulhu(world),
 			55 => self.ai_055_creeper(world),
 			39 => self.ai_039_giant_tortoise(world),
@@ -3762,6 +3769,49 @@ impl Npc {
 			if self.velocity.y > 1.5 {
 				self.velocity.y = 1.5;
 			}
+		}
+	}
+
+	/// The inline `aiStyle == 16` block of `NPC.AI`, the swimmer AI,
+	/// restricted to the Orca (`type 692`).
+	///
+	/// `no_gravity` is set, so the dry branch's own `velocity.Y += 0.3` cap-10
+	/// pull is the only gravity the Orca feels; beached it bleeds its
+	/// horizontal speed off with the `* 0.94` decay.
+	///
+	/// shortcut: the `type == 688` / `type == 615` water blocks ahead of the
+	/// shared split and the whole `wet` half of it (slope riding, wall turns,
+	/// the `flag25` in-water chase and the `ai[0] == 0` look-at-target
+	/// rotation) are not ported; the recorded Orca spawns over dry land and
+	/// never touches liquid, so `wet` is always false and the dry branch
+	/// always leaves `ai[0] == 1`.
+	fn ai_016_swimmer(&mut self, world: &World) {
+		if self.direction == 0 {
+			self.target_closest(world);
+		}
+
+		// `if (wet) { ... } else`: the dry branch. Types 65 and 692 beach
+		// instead of the other swimmers' grounded `Main.rand` flop.
+		if self.velocity.y == 0.0 {
+			self.velocity.x *= 0.94;
+			if self.velocity.x > -0.2 && self.velocity.x < 0.2 {
+				self.velocity.x = 0.0;
+			}
+		}
+		self.velocity.y += 0.3;
+		if self.velocity.y > 10.0 {
+			self.velocity.y = 10.0;
+		}
+		self.ai[0] = 1.0;
+
+		// The `type == 692 && ai[0] == 0` look-at branch needs the wet chase;
+		// the dry slice always takes this tail.
+		self.rotation = self.velocity.y * self.direction as f32 * 0.1;
+		if self.rotation < -0.2 {
+			self.rotation = -0.2;
+		}
+		if self.rotation > 0.2 {
+			self.rotation = 0.2;
 		}
 	}
 
