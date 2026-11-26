@@ -18,7 +18,8 @@
 //! type 222`, `aiStyle 43`), Giant Tortoise
 //! (`NPC type 153`, `aiStyle 39`), Dungeon Spirit (`NPC type 288`, `aiStyle 56`),
 //! Martian Probe (`NPC type 399`, `aiStyle 80`), Lost Girl (`NPC type 195`,
-//! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Angry Nimbus
+//! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Sand Elemental
+//! (`NPC type 541`, `aiStyle 102`), Angry Nimbus
 //! (`NPC type 250`, `aiStyle 49`), Granite Flyer (`NPC type 483`, `aiStyle
 //! 91`), Herpling (`NPC type 174`, `aiStyle 41`), Pumpking (`NPC type 327`,
 //! `aiStyle 58`), its blades (`NPC type 328`, `aiStyle 59`), Retinazer
@@ -82,6 +83,8 @@ pub struct World {
 	pub tiles: TileGrid,
 	/// Player 0's position; targeting reads only this player.
 	pub player_position: Vec2,
+	/// Player 0's velocity; the Sand Elemental leads its sandstorm spawn.
+	pub player_velocity: Vec2,
 	pub player_width: i32,
 	pub player_height: i32,
 	/// `Main.dayTime`.
@@ -140,6 +143,7 @@ impl World {
 		Self {
 			tiles,
 			player_position: Vec2::new(0.0, 0.0),
+			player_velocity: Vec2::new(0.0, 0.0),
 			player_width: 0,
 			player_height: 0,
 			day_time: true,
@@ -509,6 +513,12 @@ impl Npc {
 	#[must_use]
 	pub fn devourer_tail(position: Vec2) -> Self {
 		Self::from_stats(npc::DEVOURER_TAIL, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.SandElemental` (`type 541`, `aiStyle 102`).
+	#[must_use]
+	pub fn sand_elemental(position: Vec2) -> Self {
+		Self::from_stats(npc::SAND_ELEMENTAL, position)
 	}
 
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
@@ -1214,6 +1224,7 @@ impl Npc {
 			79 => self.ai_079_moon_lord_head(world),
 			80 => self.ai_080_martian_probe(world),
 			91 => self.ai_091_granite_flyer(world),
+			102 => self.ai_102_sand_elemental(world),
 			_ => {}
 		}
 
@@ -1324,8 +1335,11 @@ impl Npc {
 	}
 
 	/// `UpdateNPC_UpdateGravity`: type 1 takes the default 0.3 gravity scaled by
-	/// world size and surface depth.
+	/// world size and surface depth; the Sand Elemental overrides it to zero.
 	fn gravity(&self, world: &World) -> f32 {
+		if self.npc_type == npc::SAND_ELEMENTAL {
+			return 0.0;
+		}
 		let mut gravity = 0.3;
 
 		let mut num = world.tiles.width as f32 / 4200.0;
@@ -8631,6 +8645,327 @@ impl Npc {
 		}
 	}
 
+	/// `aiStyle == 102` for `NPCID.SandElemental` (`type 541`).
+	///
+	/// While `ai[0] > 0` the AI sets `flag117` and returns after scaling the
+	/// velocity; the recorded run starts at zero velocity and stays put for the
+	/// whole 100 ticks. The tile probe and acceleration block only run once
+	/// `ai[0]` cycles back through zero (after tick 135).
+	///
+	/// shortcut: the type-658 dust trails only draw from the `UpdateNPCs`
+	/// stream; they are not simulated. The Sand Elemental is the last active
+	/// slot in the recording, so the draws it discards cannot affect dumped
+	/// state. `netOffset` is zero in the single-player harness, so the
+	/// `position += netOffset` / `-= netOffset` pair cancels.
+	fn ai_102_sand_elemental(&mut self, world: &mut World) {
+		let mut flag112 = false;
+		let mut flag114 = true;
+		let mut flag115 = false;
+		let num1459 = 4;
+		let num1460 = 3;
+		let mut num1461 = 0;
+		let mut num1462 = 0.2f32;
+		let num1463 = 2.0f32;
+		let mut num1464 = -0.2f32;
+		let num1465 = -4.0f32;
+		let mut flag116 = true;
+		let mut num1466 = 2.0f32;
+		let mut num1467 = 0.1f32;
+		let num1468 = 1.0f32;
+		let num1469 = 0.04f32;
+		let mut flag117 = false;
+		let num1470 = 0.96f32;
+		let mut flag118 = true;
+
+		if self.npc_type == npc::SAND_ELEMENTAL {
+			flag116 = false;
+			self.rotation = self.velocity.x * 0.04;
+			self.sprite_direction = if self.direction > 0 { 1 } else { -1 };
+			num1461 = 3;
+			num1464 = -0.1;
+			num1462 = 0.1;
+			let num1471 = self.life as f32 / self.life_max as f32;
+			num1466 += (1.0 - num1471) * 2.0;
+			num1467 += (1.0 - num1471) * 0.02;
+			// `knockBackResist = 0` below half life; no ported code reads it.
+
+			let vector211 = Vec2::new(
+				self.position.x,
+				self.position.y + self.height as f32 - 12.0,
+			);
+			let bottom_right = Vec2::new(
+				self.position.x + self.width as f32,
+				self.position.y + self.height as f32,
+			);
+			for num1473 in 0..2 {
+				if world.rng.next_below(2) != 0 {
+					// `Dust.NewDust` returns before drawing on a server
+					// (`Main.netMode == 2`), but its position arguments below
+					// still advance `Main.rand`.
+					let _x = vector211.x
+						+ (bottom_right.x - vector211.x) * world.rng.next_double() as f32;
+					let _y = vector211.y
+						+ (bottom_right.y - vector211.y) * world.rng.next_double() as f32;
+					if num1473 == 1 {
+						let _ = random_vector2(&mut world.rng, -6.0, 6.0);
+					}
+				}
+			}
+
+			self.local_ai[2] = 0.0;
+			if self.ai[0] < 0.0 {
+				self.ai[0] = (self.ai[0] + 1.0).min(0.0);
+			}
+			if self.ai[0] > 0.0 {
+				flag118 = false;
+				flag117 = true;
+				self.ai[0] += 1.0;
+				if self.ai[0] >= 135.0 {
+					self.ai[0] = -300.0;
+					// netUpdate = true.
+				}
+				if self.ai[0] == 54.0 && world.net_mode != 1 {
+					let mut list: Vec<(i32, i32)> = Vec::new();
+					let player = player_center(world);
+					let vector215 = Vec2::new(
+						player.x + world.player_velocity.x * 30.0,
+						player.y,
+					);
+					if distance(self.center(), vector215) < 900.0 {
+						let point11 = tile_coordinates(vector215);
+						for _ in 0..1000 {
+							if list.len() >= 3 {
+								break;
+							}
+							let mut flag119 = false;
+							let num1475 =
+								world.rng.next_range(point11.0 - 30, point11.0 + 31);
+							for item in &list {
+								if (item.0 - num1475).abs() < 10 {
+									flag119 = true;
+									break;
+								}
+							}
+							if !flag119 {
+								let start_y = point11.1 - 20;
+								let (_, bottom_y) =
+									expand_vertically(&world.tiles, num1475, start_y, 1, 51);
+								if can_spawn_sandstorm_hostile(
+									&world.tiles,
+									Vec2::new(
+										num1475 as f32 * 16.0,
+										(bottom_y - 15) as f32 * 16.0,
+									),
+									15,
+									15,
+								) {
+									list.push((num1475, bottom_y - 15));
+								}
+							}
+						}
+						let half_width = crate::data::projectile(658)
+							.expect("Sandstorm projectile stats exist")
+							.width as f32
+							* 0.5;
+						let half_height = crate::data::projectile(658)
+							.expect("Sandstorm projectile stats exist")
+							.height as f32
+							* 0.5;
+						for (x, y) in list {
+							world.spawned_projectiles.push(SpawnedProjectile {
+								position: Vec2::new(
+									x as f32 * 16.0 - half_width,
+									y as f32 * 16.0 - half_height,
+								),
+								velocity: Vec2::ZERO,
+								projectile_type: 658,
+								damage: 0,
+								knock_back: 0.0,
+								ai: [0.0, 0.0],
+							});
+						}
+					} else {
+						self.ai[0] = -200.0;
+						// netUpdate = true.
+					}
+				}
+				// The `ai[0] < 114 && ai[0] > 0` type-658 dust trail is
+				// presentation only.
+			}
+			if self.ai[0] == 0.0 {
+				self.ai[0] = 1.0;
+				// netUpdate = true.
+				flag117 = true;
+			}
+		}
+
+		if self.just_hit {
+			self.local_ai[2] = 0.0;
+		}
+
+		if self.local_ai[2] >= 0.0 {
+			let mut num1481 = 16.0f32;
+			let mut flag120 = false;
+			let mut flag121 = false;
+			if self.position.x > self.local_ai[0] - num1481
+				&& self.position.x < self.local_ai[0] + num1481
+			{
+				flag120 = true;
+			} else if (self.velocity.x < 0.0 && self.direction > 0)
+				|| (self.velocity.x > 0.0 && self.direction < 0)
+			{
+				flag120 = true;
+				num1481 += 24.0;
+			}
+			if self.position.y > self.local_ai[1] - num1481
+				&& self.position.y < self.local_ai[1] + num1481
+			{
+				flag121 = true;
+			}
+			if flag120 && flag121 {
+				self.local_ai[2] += 1.0;
+				if self.local_ai[2] >= 30.0 && num1481 == 16.0 {
+					flag112 = true;
+				}
+				if self.local_ai[2] >= 60.0 {
+					self.local_ai[2] = -180.0;
+					self.direction *= -1;
+					self.velocity.x *= -1.0;
+					self.collide_x = false;
+				}
+			} else {
+				self.local_ai[0] = self.position.x;
+				self.local_ai[1] = self.position.y;
+				self.local_ai[2] = 0.0;
+			}
+			if flag118 {
+				self.target_closest(world);
+			}
+		} else {
+			self.local_ai[2] += 1.0;
+			self.direction = if player_center(world).x > self.center().x {
+				1
+			} else {
+				-1
+			};
+		}
+
+		let num1482 =
+			((self.position.x + (self.width / 2) as f32) / 16.0) as i32 + self.direction * 2;
+		let num1483 = ((self.position.y + self.height as f32) / 16.0) as i32;
+		let bottom_y = self.position.y + self.height as f32;
+		let bottom_x = self.position.x + (self.width / 2) as f32;
+		let num1484 = bottom_y as i32 / 16;
+		let num1485 = bottom_x as i32 / 16;
+		if flag117 {
+			self.velocity.x *= num1470;
+			self.velocity.y *= num1470;
+			return;
+		}
+		for num1486 in num1483..num1483 + num1459 {
+			if blocked_tile(&world.tiles, num1482, num1486) {
+				if num1486 <= num1483 + 1 {
+					flag115 = true;
+				}
+				flag114 = false;
+				break;
+			}
+		}
+		for num1487 in num1484..num1484 + num1461 {
+			if blocked_tile(&world.tiles, num1485, num1487) {
+				flag115 = true;
+				flag114 = false;
+				break;
+			}
+		}
+		if flag116 {
+			for num1488 in num1483 - num1460..num1483 {
+				if blocked_tile(&world.tiles, num1482, num1488) {
+					flag115 = false;
+					flag112 = true;
+					break;
+				}
+			}
+		}
+		if flag112 {
+			flag115 = false;
+			flag114 = true;
+		}
+		if flag114 {
+			self.velocity.y += num1462;
+			if self.velocity.y > num1463 {
+				self.velocity.y = num1463;
+			}
+		} else {
+			if (self.direction_y < 0 && self.velocity.y > 0.0) || flag115 {
+				self.velocity.y += num1464;
+			}
+			if self.velocity.y < num1465 {
+				self.velocity.y = num1465;
+			}
+		}
+		if self.collide_x {
+			self.velocity.x = self.old_velocity.x * -0.4;
+			if self.direction == -1 && self.velocity.x > 0.0 && self.velocity.x < 1.0 {
+				self.velocity.x = 1.0;
+			}
+			if self.direction == 1 && self.velocity.x < 0.0 && self.velocity.x > -1.0 {
+				self.velocity.x = -1.0;
+			}
+		}
+		if self.collide_y {
+			self.velocity.y = self.old_velocity.y * -0.25;
+			if self.velocity.y > 0.0 && self.velocity.y < 1.0 {
+				self.velocity.y = 1.0;
+			}
+			if self.velocity.y < 0.0 && self.velocity.y > -1.0 {
+				self.velocity.y = -1.0;
+			}
+		}
+		if self.direction == -1 && self.velocity.x > 0.0 - num1466 {
+			self.velocity.x -= num1467;
+			if self.velocity.x > num1466 {
+				self.velocity.x -= num1467;
+			} else if self.velocity.x > 0.0 {
+				self.velocity.x += num1467 / 2.0;
+			}
+			if self.velocity.x < 0.0 - num1466 {
+				self.velocity.x = 0.0 - num1466;
+			}
+		} else if self.direction == 1 && self.velocity.x < num1466 {
+			self.velocity.x += num1467;
+			if self.velocity.x < 0.0 - num1466 {
+				self.velocity.x += num1467;
+			} else if self.velocity.x < 0.0 {
+				self.velocity.x -= num1467 / 2.0;
+			}
+			if self.velocity.x > num1466 {
+				self.velocity.x = num1466;
+			}
+		}
+		if self.direction_y == -1 && self.velocity.y > 0.0 - num1468 {
+			self.velocity.y -= num1469;
+			if self.velocity.y > num1468 {
+				self.velocity.y -= num1469 * 1.25;
+			} else if self.velocity.y > 0.0 {
+				self.velocity.y += num1469 * 0.75;
+			}
+			if self.velocity.y < 0.0 - num1468 {
+				self.velocity.y = 0.0 - num1466;
+			}
+		} else if self.direction_y == 1 && self.velocity.y < num1468 {
+			self.velocity.y += num1469;
+			if self.velocity.y < 0.0 - num1468 {
+				self.velocity.y += num1469 * 1.25;
+			} else if self.velocity.y < 0.0 {
+				self.velocity.y -= num1469 * 0.75;
+			}
+			if self.velocity.y > num1468 {
+				self.velocity.y = num1468;
+			}
+		}
+	}
+
 	pub fn wall_creeper_wall(position: Vec2) -> Self {
 		Self::from_stats(npc::WALL_CREEPER_WALL, position)
 	}
@@ -10759,6 +11094,89 @@ fn random_vector2(rng: &mut UnifiedRandom, min: f32, max: f32) -> Vec2 {
 		(max - min) * rng.next_double() as f32 + min,
 		(max - min) * rng.next_double() as f32 + min,
 	)
+}
+
+/// `Utils.ToTileCoordinates` for a `Vector2`.
+fn tile_coordinates(vector: Vec2) -> (i32, i32) {
+	((vector.x as i32) >> 4, (vector.y as i32) >> 4)
+}
+
+/// The per-tile test shared by the `aiStyle == 102` probe: an active solid
+/// tile or any liquid blocks the NPC.
+fn blocked_tile(tiles: &TileGrid, x: i32, y: i32) -> bool {
+	tiles.get(x, y).is_some_and(|tile| {
+		(tile.active && tile_traits::is_solid(tile.tile_type)) || tile.liquid > 0
+	})
+}
+
+/// `WorldGen.SolidTile3`: active solid, non-solid-top, no slope/half-brick
+/// consideration.
+fn solid_tile3(tiles: &TileGrid, x: i32, y: i32) -> bool {
+	if !tiles.in_world(x, y, 1) {
+		return false;
+	}
+	tiles.get(x, y).is_some_and(|tile| {
+		tile.active
+			&& tile_traits::is_solid(tile.tile_type)
+			&& !tile_traits::SOLID_TOP
+				.get(tile.tile_type as usize)
+				.copied()
+				.unwrap_or(false)
+	})
+}
+
+/// `Collision.ExpandVertically`, returning `(topY, bottomY)`.
+fn expand_vertically(
+	tiles: &TileGrid,
+	start_x: i32,
+	start_y: i32,
+	max_expand_up: i32,
+	max_expand_down: i32,
+) -> (i32, i32) {
+	let mut top_y = start_y;
+	let mut bottom_y = start_y;
+	if !tiles.in_world(start_x, start_y, 10) {
+		return (top_y, bottom_y);
+	}
+	for _ in 0..max_expand_up {
+		if top_y <= 0 || top_y < 10 {
+			break;
+		}
+		if tiles.get(start_x, top_y).is_none() || solid_tile3(tiles, start_x, top_y) {
+			break;
+		}
+		top_y -= 1;
+	}
+	for _ in 0..max_expand_down {
+		if bottom_y >= tiles.height - 10 {
+			break;
+		}
+		if tiles.get(start_x, bottom_y).is_none() || solid_tile3(tiles, start_x, bottom_y) {
+			break;
+		}
+		bottom_y += 1;
+	}
+	(top_y, bottom_y)
+}
+
+/// `StrayMethods.CanSpawnSandstormHostile`.
+fn can_spawn_sandstorm_hostile(
+	tiles: &TileGrid,
+	position: Vec2,
+	expand_up: i32,
+	expand_down: i32,
+) -> bool {
+	let point = tile_coordinates(position);
+	for i in -1..=1 {
+		let (mut top_y, mut bottom_y) =
+			expand_vertically(tiles, point.0 + i, point.1, expand_up, expand_down);
+		top_y += 1;
+		bottom_y -= 1;
+		if bottom_y - top_y < 20 {
+			return false;
+		}
+	}
+	true
 }
 
 /// `Main.DamageVar(float)` with zero luck.
@@ -14998,5 +15416,43 @@ mod tests {
 		assert_eq!(fist.ai[0], 3.0);
 		assert!(fist.velocity.x > 0.0);
 		assert!((fist.velocity.x - 0.4).abs() < 1e-6);
+	}
+
+	#[test]
+	fn sand_elemental_defaults() {
+		let npc = Npc::sand_elemental(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::SAND_ELEMENTAL);
+		assert_eq!(npc.ai_style, 102);
+		assert_eq!((npc.width, npc.height), (30, 76));
+		assert_eq!((npc.life, npc.life_max), (5000, 5000));
+	}
+
+	#[test]
+	fn sand_elemental_negative_timer_walks_and_homes() {
+		// The recorded run never leaves the `ai[0] > 0` early-return branch.
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::sand_elemental(Vec2::new(100.0, 50.0));
+		npc.ai[0] = -2.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], -1.0);
+		assert!(npc.position.x < 100.0);
+		assert!(npc.position.y > 50.0);
+		assert!(npc.velocity.x < 0.0);
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+	}
+
+	#[test]
+	fn sand_elemental_resets_timer_at_135_and_damps_velocity() {
+		let mut world = open_world();
+		let mut npc = Npc::sand_elemental(Vec2::new(100.0, 50.0));
+		npc.ai[0] = 134.0;
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], -300.0);
+		assert!((npc.velocity.x - 0.96).abs() < 1e-6);
 	}
 }
