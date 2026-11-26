@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+pub mod diff;
+
 pub const MAGIC: [u8; 4] = *b"TRDM";
 pub const VERSION: u16 = 1;
 /// Total header length, including the magic and this length field.
