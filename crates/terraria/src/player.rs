@@ -76,13 +76,9 @@ impl PlayerBody {
     }
 }
 
-/// `Main.tileSolid` for the tile types this fall recording touches.
-///
-/// shortcut: only the decorative non-solid types in this recording's column
-/// are known (plants and item piles); upgrade to the full `Main.tileSolid`
-/// table once other recordings need it.
+/// `Main.tileSolid` for active tiles.
 fn is_solid(tile: &crate::world::Tile) -> bool {
-    tile.active && !matches!(tile.tile_type, 3 | 185 | 186 | 187)
+    tile.active && crate::world::tile_traits::is_solid(tile.tile_type)
 }
 
 /// Vertical part of `Collision.TileCollision` for full solid tiles.
