@@ -607,6 +607,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Crystal Leaf Shot (type 227, aiStyle
+    /// 43). `SetDefaults` sets `extraUpdates = 180`, so a tick runs 181
+    /// sub-updates; `hide` and `netImportant` are not modelled.
+    #[must_use]
+    pub fn crystal_leaf_shot(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(227).expect("projectile 227 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 180,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
@@ -690,6 +719,38 @@ impl ProjectileBody {
                     return;
                 }
                 self.step_ai_041();
+            }
+            return;
+        }
+
+        // aiStyle 43 (Crystal Leaf Shot) runs `extraUpdates + 1` sub-updates
+        // with a world-bounds despawn per sub-update. `timeLeft` is only 180,
+        // so the body is killed mid-loop while the remaining sub-updates keep
+        // moving it: after `Kill`, the next sub-update skips `AI()` (gated on
+        // `active`) but still runs the movement and the lifetime tail.
+        if self.ai_style == 43 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                if self.active {
+                    self.step_ai_043();
+                }
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.time_left -= 1;
+                if self.time_left <= 0 && self.active {
+                    self.time_left = 0;
+                    self.active = false;
+                }
             }
             return;
         }
@@ -1768,6 +1829,19 @@ impl ProjectileBody {
         self.position.y += self.velocity.y;
 
         self.finish_lifetime();
+    }
+
+    /// `aiStyle == 43` for type 227 (Crystal Leaf Shot): the C# body only
+    /// sets the facing rotation, plays the spawn sound on the first sub-update
+    /// and spawns dust. `owner == Main.myPlayer` holds in the oracle (both
+    /// 255), so the only recorded-state effect is the travel accumulator in
+    /// `localAI[0]`, which gates particles and never feeds back into motion.
+    fn step_ai_043(&mut self) {
+        // FNA `Vector2.Length`: f32 squares and sum, then `(float)Math.Sqrt`.
+        let speed =
+            f64::from(self.velocity.x * self.velocity.x + self.velocity.y * self.velocity.y)
+                .sqrt() as f32;
+        self.local_ai[0] += speed;
     }
 
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
