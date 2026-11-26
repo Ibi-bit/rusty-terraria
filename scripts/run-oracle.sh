@@ -24,8 +24,12 @@ rm -f "$dumps"/tick-*.bin
 	args=(-nogns -oracle -ticks "$ticks")
 	if [ "$input" = "--npc" ]; then
 		args+=(-npc)
+	elif [[ "$input" == --npc=* ]]; then
+		args+=(-npc -npc-type "${input#--npc=}")
 	elif [ "$input" = "--projectile" ]; then
 		args+=(-projectile)
+	elif [[ "$input" == --projectile=* ]]; then
+		args+=(-projectile -projectile-type "${input#--projectile=}")
 	elif [ "$input" = "--projground" ]; then
 		args+=(-projground)
 	elif [ -n "$input" ]; then

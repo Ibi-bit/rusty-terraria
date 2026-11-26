@@ -9,6 +9,8 @@ outside the repository and are never committed; only the scripts are.
 | Fall and land | `scripts/run-oracle.sh /tmp/dumps/fall recordings/fall.csv` |
 | Walk, turn, jump | `scripts/run-oracle.sh /tmp/dumps/walk recordings/walk-left.csv` |
 | Blue Slime AI | `scripts/run-oracle.sh /tmp/dumps/npc --npc` |
+| Demon Eye AI | `scripts/run-oracle.sh /tmp/dumps/npc2 --npc=2` |
+| Zombie AI | `scripts/run-oracle.sh /tmp/dumps/npc3 --npc=3` |
 | Wooden arrow | `scripts/run-oracle.sh /tmp/dumps/projectile --projectile` |
 | Arrow hitting ground | `scripts/run-oracle.sh /tmp/dumps/projground --projground` |
 

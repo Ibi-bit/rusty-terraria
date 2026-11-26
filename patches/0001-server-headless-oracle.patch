@@ -212,8 +212,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/OracleHarness.cs	2026-11-26 15:18:33.638665070 +0000
-@@ -0,0 +1,375 @@
++++ sv/OracleHarness.cs	2026-11-26 15:25:51.646142051 +0000
+@@ -0,0 +1,377 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -242,6 +242,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +
 +			string seed = Arg("-seed", "oracle-1");
 +			int ticks = int.Parse(Arg("-ticks", "100"), CultureInfo.InvariantCulture);
++			int npcType = int.Parse(Arg("-npc-type", "1"), CultureInfo.InvariantCulture);
++			int projectileType = int.Parse(Arg("-projectile-type", "1"), CultureInfo.InvariantCulture);
 +			string path = "/tmp/oracle-" + seed + ".wld";
 +			if (File.Exists(path))
 +			{
@@ -289,17 +291,17 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +
 +			if (Program.LaunchParameters.ContainsKey("-projectile"))
 +			{
-+				RunProjectile(game, dumpDir, ticks);
++				RunProjectile(game, dumpDir, ticks, projectileType);
 +				Environment.Exit(0);
 +			}
 +			if (Program.LaunchParameters.ContainsKey("-projground"))
 +			{
-+				RunProjectileGround(game, dumpDir, ticks);
++				RunProjectileGround(game, dumpDir, ticks, projectileType);
 +				Environment.Exit(0);
 +			}
 +			if (Program.LaunchParameters.ContainsKey("-npc"))
 +			{
-+				RunNpc(game, dumpDir, ticks);
++				RunNpc(game, dumpDir, ticks, npcType);
 +				Environment.Exit(0);
 +			}
 +			if (Program.LaunchParameters.ContainsKey("-player"))
@@ -338,10 +340,10 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			Main.ActivePlayerFileData.Player = player;
 +		}
 +
-+		private static void RunProjectile(Main game, string dumpDir, int ticks)
++		private static void RunProjectile(Main game, string dumpDir, int ticks, int type)
 +		{
 +			SetupPlayer();
-+			int index = Projectile.NewProjectile(null, Main.spawnTileX * 16, (Main.spawnTileY - 10) * 16, 4f, -2f, 1, 20, 0f, 255);
++			int index = Projectile.NewProjectile(null, Main.spawnTileX * 16, (Main.spawnTileY - 10) * 16, 4f, -2f, type, 20, 0f, 255);
 +			Console.WriteLine("oracle: projectile=" + index + " type=" + Main.projectile[index].type);
 +			Dump(0, dumpDir, 1);
 +			for (int tick = 1; tick <= ticks; tick++)
@@ -353,10 +355,10 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			Console.WriteLine("oracle: projectile end x=" + projectile.position.X + " y=" + projectile.position.Y + " active=" + projectile.active);
 +		}
 +
-+		private static void RunProjectileGround(Main game, string dumpDir, int ticks)
++		private static void RunProjectileGround(Main game, string dumpDir, int ticks, int type)
 +		{
 +			SetupPlayer();
-+			int index = Projectile.NewProjectile(null, Main.spawnTileX * 16, (Main.spawnTileY - 3) * 16, 2f, 0f, 1, 20, 0f, 255);
++			int index = Projectile.NewProjectile(null, Main.spawnTileX * 16, (Main.spawnTileY - 3) * 16, 2f, 0f, type, 20, 0f, 255);
 +			Console.WriteLine("oracle: projectile=" + index + " type=" + Main.projectile[index].type);
 +			Dump(0, dumpDir, 1);
 +			for (int tick = 1; tick <= ticks; tick++)
@@ -368,10 +370,10 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			Console.WriteLine("oracle: projectile end x=" + projectile.position.X + " y=" + projectile.position.Y + " active=" + projectile.active);
 +		}
 +
-+		private static void RunNpc(Main game, string dumpDir, int ticks)
++		private static void RunNpc(Main game, string dumpDir, int ticks, int type)
 +		{
 +			SetupPlayer();
-+			int npcIndex = NPC.NewNPC(null, (Main.spawnTileX + 20) * 16, (Main.spawnTileY - 10) * 16, 1, Target: 0);
++			int npcIndex = NPC.NewNPC(null, (Main.spawnTileX + 20) * 16, (Main.spawnTileY - 10) * 16, type, Target: 0);
 +			Console.WriteLine("oracle: npc=" + npcIndex + " type=" + Main.npc[npcIndex].type);
 +			Dump(0, dumpDir, 1);
 +			for (int tick = 1; tick <= ticks; tick++)
