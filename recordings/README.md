@@ -13,9 +13,12 @@ outside the repository and are never committed; only the scripts are.
 | Zombie AI | `scripts/run-oracle.sh /tmp/dumps/npc3 --npc=3` |
 | Cursed Skull AI | `scripts/run-oracle.sh /tmp/dumps/npc34 --npc=34` |
 | Cave Bat AI | `scripts/run-oracle.sh /tmp/dumps/npc49 --npc=49` |
+| Eye of Cthulhu | `scripts/run-oracle.sh /tmp/dumps/npc4 --npc=4` |
+| Devourer | `scripts/run-oracle.sh /tmp/dumps/npc6 --npc=6` |
 | Wooden arrow | `scripts/run-oracle.sh /tmp/dumps/projectile --projectile` |
 | Throwing knife | `scripts/run-oracle.sh /tmp/dumps/proj3 --projectile=3` |
 | Arrow hitting ground | `scripts/run-oracle.sh /tmp/dumps/projground --projground` |
+| Pickaxe mining | `scripts/run-oracle.sh /tmp/dumps/mine --mine` |
 
 `scripts/verify-recordings.sh` runs every scenario twice and diffs the dumps.
 
