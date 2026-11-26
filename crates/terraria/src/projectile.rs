@@ -1,10 +1,12 @@
-//! Projectile physics, ported from `Projectile.Update` and `AI_001`.
+//! Projectile physics, ported from `Projectile.Update`, `AI_001` and the
+//! generic `aiStyle == 2` body.
 //!
-//! Only the wooden arrow (type 1, aiStyle 1) is ported: generic arrow gravity
-//! after 15 ticks, terminal fall speed, world-bounds despawn, lifetime and
-//! `Collision.TileCollision` against full solid tiles. Rotation is not dumped,
-//! so it is not modelled.
+//! The wooden arrow (type 1, aiStyle 1) and throwing knife (type 3, aiStyle 2)
+//! are ported: world-bounds despawn, per-style gravity, terminal fall speed,
+//! lifetime and `Collision.TileCollision` against full solid tiles. Rotation is
+//! not dumped, so it is not modelled.
 
+use crate::data;
 use crate::world::{tile_traits, TileGrid};
 
 /// `Main.tile` edge in pixels.
@@ -33,8 +35,10 @@ pub struct ProjectileBody {
     pub height: i32,
     pub time_left: i32,
     pub active: bool,
-    /// `Projectile.ai[0]`, incremented every tick by the generic arrow branch.
+    /// `Projectile.ai[0]`, incremented every tick by both ported AI styles.
     ai0: f32,
+    /// `Projectile.aiStyle`, selecting which AI body `step` runs.
+    ai_style: i32,
 }
 
 impl ProjectileBody {
@@ -49,6 +53,23 @@ impl ProjectileBody {
             time_left: 1200,
             active: true,
             ai0: 0.0,
+            ai_style: 1,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the throwing knife (type 3, aiStyle 2).
+    #[must_use]
+    pub fn throwing_knife(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(3).expect("projectile 3 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai_style: stats.ai_style,
         }
     }
 
@@ -67,6 +88,11 @@ impl ProjectileBody {
             || self.position.y + self.height as f32 >= bottom
         {
             self.active = false;
+            return;
+        }
+
+        if self.ai_style == 2 {
+            self.step_ai_002(world);
             return;
         }
 
@@ -103,6 +129,49 @@ impl ProjectileBody {
         }
 
         // UpdatePosition.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        self.time_left -= 1;
+        if self.time_left <= 0 {
+            self.active = false;
+        }
+    }
+
+    /// `aiStyle == 2` for the throwing knife: the generic branch after the
+    /// type-specific cases in `Projectile.AI`.
+    fn step_ai_002(&mut self, world: &TileGrid) {
+        self.ai0 += 1.0;
+        if self.ai0 >= 20.0 {
+            self.velocity.y += 0.4;
+            self.velocity.x *= 0.97;
+        }
+        if self.velocity.y > 32.0 {
+            self.velocity.y = 32.0;
+        }
+
+        // HandleMovement's direct `Collision.TileCollision` path. `aiStyle == 2`
+        // reaches the same final else as the arrow: move, kill, then let
+        // `UpdatePosition` add the resolved velocity once more.
+        //
+        // shortcut: `GetCollisionParams` returns a 6x6 box for type 3 and the
+        // TRTL fixture has no half-brick bit. Using `width`/`height` at
+        // `position` matches the recorded landing because the half-brick top
+        // (tile_y + 8) coincides with a full tile one row lower here.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let collided = self.velocity != last_velocity;
+
+        if collided {
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.active = false;
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            return;
+        }
+
         self.position.x += self.velocity.x;
         self.position.y += self.velocity.y;
 
@@ -315,6 +384,49 @@ mod tests {
             10,
         );
         assert_eq!(result, Vec2::new(10.0, 0.0));
+    }
+
+    #[test]
+    fn throwing_knife_uses_oracle_defaults() {
+        let body = ProjectileBody::throwing_knife(Vec2::new(0.0, 0.0), Vec2::new(0.0, 0.0));
+        assert_eq!(body.width, 22);
+        assert_eq!(body.height, 22);
+        assert_eq!(body.time_left, 3600);
+        assert_eq!(body.ai_style, 2);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn throwing_knife_gravity_starts_at_20_ticks() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::throwing_knife(Vec2::new(100.0, 100.0), Vec2::new(1.0, 0.0));
+        for _ in 0..19 {
+            body.step(&world);
+        }
+        assert_eq!(body.velocity, Vec2::new(1.0, 0.0));
+        body.step(&world);
+        assert!((body.velocity.x - 0.97).abs() < 1e-6);
+        assert!((body.velocity.y - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn throwing_knife_clamps_terminal_fall_speed() {
+        let world = grid(100, 100, &[]);
+        let mut body =
+            ProjectileBody::throwing_knife(Vec2::new(100.0, 100.0), Vec2::new(0.0, 40.0));
+        body.ai0 = 100.0;
+        body.step(&world);
+        assert_eq!(body.velocity.y, 32.0);
+    }
+
+    #[test]
+    fn throwing_knife_despawns_when_lifetime_ends() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::throwing_knife(Vec2::new(100.0, 100.0), Vec2::new(0.0, 0.0));
+        body.time_left = 1;
+        body.step(&world);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.active);
     }
 
     fn assert_close(tick: u64, field: &str, expected: f32, actual: f32, mismatches: &mut u32) {
