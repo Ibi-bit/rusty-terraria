@@ -1,6 +1,6 @@
 # Oracle source
 
-The oracle is the vanilla Terraria **1.4.6.1** C# program, decompiled locally from the user's Steam install. It never enters this repository.
+The oracle is the vanilla Terraria **1.4.6.1** dedicated server, decompiled locally from the user's Steam install. It never enters this repository.
 
 ## Why not tModLoader
 
@@ -15,30 +15,36 @@ The tModLoader clone is kept at `~/terraria-oracle/tModLoader` (commit `86edf91`
 
 ## What we do instead
 
-Decompile `Terraria.exe` directly with ILSpy 11.2.0.10050, pinned in `versions.lock`:
+Decompile `TerrariaServer.exe` directly with ILSpy 11.2.0.10050, pinned in `versions.lock`:
 
 ```bash
 ./scripts/acquire-oracle.sh
 ```
 
-Output: `~/terraria-oracle/src/Terraria1461`.
+Output: `~/terraria-oracle/src/TerrariaServer1461`.
 
-- 1560 `.cs` files, 311k lines across `Main`, `WorldGen`, `Player`, `NPC`.
+- 1559 `.cs` files, including `Main`, `WorldGen`, `Player`, `NPC`, `Projectile`.
 - `Properties/AssemblyInfo.cs` says `AssemblyVersion("1.4.6.1")`, matching the install.
-- The client and dedicated server assemblies produce byte-identical `UnifiedRandom` source, so RNG work can start from either.
+- The dedicated server is already a console build and sets `Main.dedServ = true`; it avoids the client's window and FNA initialization.
 - Embedded libraries (`ReLogic`, `Newtonsoft.Json`, `Steamworks.NET`, ...) are extracted next to the source.
 
-The decompiled output is raw. It has not been through tModLoader's patch stages, so it will not compile as-is; no patches exist yet. That is Stage 2 work.
+The decompiled output is raw and does not compile as-is. `patches/0001-server-headless-oracle.patch` fixes the decompiler artifacts and adds the headless oracle entry point. Build it with:
+
+```bash
+./scripts/build-oracle.sh
+```
+
+## Why the server
+
+`TerrariaServer.exe` is a separate 1.4.6.1 assembly containing the shared simulation: worldgen, tiles, NPCs, projectiles, items, liquids, lighting data, and the world update loop. It does not contain the client rendering/input layer, so it starts without FNA, SDL, or a window.
+
+Player physics is client-side for movement; recorded player input will be applied to the server harness as a separate patch. Worldgen, NPC AI, projectiles, and tile simulation can be verified first.
 
 ## Rebuild risk
 
-`Terraria.csproj` targets `net40` WinExe with WinForms and FNA references. To turn the decompiled source into a runnable oracle we must:
+The build targets `net40` and runs under Mono. `scripts/build-oracle.sh` passes the install location as `TerrariaDir`; no host path is stored in the project.
 
-1. Build on Linux with reference assemblies (`Microsoft.NETFramework.ReferenceAssemblies.net40`) under .NET SDK or Mono `msbuild`.
-2. Link the install's `FNA.dll` and native `lib64` dependencies.
-3. Run under Mono with `Content/` from the install.
-
-This has not been verified. If net40 cannot be made to build cleanly, fall back to porting the decompiled source onto `net8.0`/MonoGame-compatible references and keep the behaviour identical. Do not change simulation code to make it compile without recording the change as a harness patch.
+If a future game update changes native dependencies, the fallback is to retarget the harness to `net8.0` and replace the remaining FNA type references with stubs. Do not change simulation code to make it compile without recording the change as a harness patch.
 
 ## Privacy
 
