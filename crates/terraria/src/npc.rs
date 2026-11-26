@@ -26,7 +26,8 @@
 //! 31`), Skeletron Prime (`NPC type 127`, `aiStyle 32`) with its cannon, saw,
 //! vice and laser limbs (`NPC types 128-131`, `aiStyle 35/33/34/36`), The
 //! Destroyer head/body/tail (`NPC types 134/135/136`, `aiStyle 37`) and Duke
-//! Fishron (`NPC type 370`, `aiStyle 69`) AIs.
+//! Fishron (`NPC type 370`, `aiStyle 69`) and Ice Queen (`NPC type 345`,
+//! `aiStyle 60`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -840,6 +841,12 @@ impl Npc {
 		Self::from_stats(npc::PUMPKING_BLADE, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.IceQueen` (`type 345`, `aiStyle 60`).
+	#[must_use]
+	pub fn ice_queen(position: Vec2) -> Self {
+		Self::from_stats(npc::ICE_QUEEN, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.MoonLordCore` (`type 398`, `aiStyle 77`).
 	#[must_use]
 	pub fn moon_lord_core(position: Vec2) -> Self {
@@ -1147,6 +1154,7 @@ impl Npc {
 			56 => self.ai_056_dungeon_spirit(world),
 			58 => self.ai_058_pumpking(world),
 			59 => self.ai_059_pumpking_blade(world),
+			60 => self.ai_060_ice_queen(world),
 			77 => self.ai_077_moon_lord_core(world),
 			78 => self.ai_078_moon_lord_hands(world),
 			79 => self.ai_079_moon_lord_head(world),
@@ -9861,6 +9869,26 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 60` Ice Queen AI.
+	///
+	/// `rotation` is set for parity with the C# but is presentation-only and
+	/// not compared by the recorded dump.
+	///
+	/// shortcut: the night-time `ai[0] == 0/1/2` phases (targeting, the three
+	/// movement states and the type-348/349 projectile volleys) are not
+	/// ported; the recording stays in `Main.dayTime` for all 101 ticks.
+	fn ai_060_ice_queen(&mut self, world: &mut World) {
+		if world.day_time {
+			if self.velocity.x > 0.0 {
+				self.velocity.x += 0.25;
+			} else {
+				self.velocity.x -= 0.25;
+			}
+			self.velocity.y -= 0.1;
+			self.rotation = self.velocity.x * 0.05;
+		}
+	}
+
 	/// `NPC.Transform(newType)` with the default `ai0..ai3 = 0` and
 	/// `withReposition = true`.
 	///
@@ -13770,6 +13798,31 @@ mod tests {
 		assert_eq!((npc.life, npc.life_max), (26000, 26000));
 		assert!(npc.no_gravity);
 		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn ice_queen_defaults() {
+		let npc = Npc::ice_queen(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::ICE_QUEEN);
+		assert_eq!(npc.ai_style, 60);
+		assert_eq!((npc.width, npc.height), (130, 140));
+		assert_eq!((npc.life, npc.life_max), (34000, 34000));
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn ice_queen_daytime_drift_uses_the_velocity_sign() {
+		let mut world = open_world();
+		let mut npc = Npc::ice_queen(Vec2::new(100.0, 100.0));
+		npc.velocity = Vec2::new(1.0, 0.0);
+
+		npc.update(&mut world);
+
+		assert!((npc.velocity.x - 1.25).abs() < 1e-6);
+		assert!((npc.velocity.y + 0.1).abs() < 1e-6);
+		assert!((npc.position.x - 101.25).abs() < 1e-4);
+		assert!((npc.position.y - 99.9).abs() < 1e-4);
 	}
 
 	#[test]
