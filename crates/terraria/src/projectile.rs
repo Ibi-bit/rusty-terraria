@@ -2,7 +2,8 @@
 //! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang`, the
 //! `aiStyle == 4` body for type 7, the `aiStyle == 5` body for type 12, the
 //! `aiStyle == 8` body for type 15 and the `aiStyle == 14` body for type 50,
-//! plus the `aiStyle == 17` body for type 43.
+//! plus the `aiStyle == 17` body for type 43 and `AI_040_LeafBlower` for
+//! type 206.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
 //! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4),
@@ -10,10 +11,12 @@
 //! Glowstick (type 50, aiStyle 14) and Tombstone (type 43, aiStyle 17) are
 //! ported: world-bounds despawn, per-style gravity, terminal fall speed,
 //! lifetime, `Collision.TileCollision` against full solid tiles, and the
-//! hatchet's `extraUpdates` sub-steps. Rotation is not dumped, so it is not
-//! modelled.
+//! hatchet's `extraUpdates` sub-steps. The Leaf Blower (type 206, aiStyle 40)
+//! adds its steering acceleration each tick, re-rolls it once, then rotates
+//! and damps the velocity. Rotation is not dumped, so it is not modelled.
 
 use crate::data;
+use crate::utilities::UnifiedRandom;
 use crate::world::{tile_traits, TileGrid};
 
 /// `Main.tile` edge in pixels.
@@ -35,6 +38,9 @@ pub struct ProjectileBody {
     /// `Projectile.ai[1]`; the hatchet counts sub-updates here and `AI_004`
     /// numbers the spawned chain.
     ai1: f32,
+    /// `Projectile.localAI[0..3]`; `AI_040` uses them for its launch timer,
+    /// rotation start and turn direction.
+    local_ai: [f32; 3],
     /// `Projectile.alpha`; `AI_004` fades it out and then back in.
     alpha: i32,
     /// `Projectile.aiStyle`, selecting which AI body `step` runs.
@@ -49,6 +55,13 @@ pub struct ProjectileBody {
     /// `Projectile.owner`; `AI_017` only places its tombstone for the local
     /// player (index 0 in the oracle).
     owner: i32,
+    /// The projectile RNG stream (`Main.rand` inside `UpdateProjectiles`),
+    /// only carried by style 40. The oracle dumps record the shared stream
+    /// state, not the projectile sub-stream, so tests supply the stream.
+    ///
+    /// shortcut: one copy per body instead of a shared `World` RNG; upgrade
+    /// when multiple RNG-driven projectiles are simulated together.
+    rng: Option<UnifiedRandom>,
 }
 
 impl ProjectileBody {
@@ -70,6 +83,8 @@ impl ProjectileBody {
             tile_collide: true,
             owner_center: Vec2::ZERO,
             owner: 255,
+            local_ai: [0.0; 3],
+            rng: None,
         }
     }
 
@@ -92,6 +107,8 @@ impl ProjectileBody {
             tile_collide: true,
             owner_center: Vec2::ZERO,
             owner: 255,
+            local_ai: [0.0; 3],
+            rng: None,
         }
     }
 
@@ -115,6 +132,8 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
             owner: 255,
+            local_ai: [0.0; 3],
+            rng: None,
         }
     }
 
@@ -138,6 +157,8 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
             owner: 255,
+            local_ai: [0.0; 3],
+            rng: None,
         }
     }
 
@@ -160,6 +181,8 @@ impl ProjectileBody {
             tile_collide: true,
             owner_center: Vec2::ZERO,
             owner: 255,
+            local_ai: [0.0; 3],
+            rng: None,
         }
     }
 
@@ -185,6 +208,42 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
             owner,
+            local_ai: [0.0; 3],
+            rng: None,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the Leaf Blower (type 206, aiStyle 40).
+    ///
+    /// `NewProjectile` seeds `ai[0]`/`ai[1]` from `Main.rand`; they are passed
+    /// in because the oracle dumps do not record `ai`. `SetDefaults` sets
+    /// `alpha = 255`, which is not part of the projectile table.
+    #[must_use]
+    pub fn leaf_blower(
+        position: Vec2,
+        velocity: Vec2,
+        ai0: f32,
+        ai1: f32,
+        rng: UnifiedRandom,
+    ) -> Self {
+        let stats = data::projectile(206).expect("projectile 206 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0,
+            ai1,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            tile_collide: stats.tile_collide,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            local_ai: [0.0; 3],
+            rng: Some(rng),
         }
     }
 
@@ -211,6 +270,8 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
             owner: 255,
+            local_ai: [0.0; 3],
+            rng: None,
         }
     }
 
@@ -232,6 +293,8 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
             owner: 255,
+            local_ai: [0.0; 3],
+            rng: None,
         }
     }
 
@@ -292,6 +355,33 @@ impl ProjectileBody {
 
         if self.ai_style == 14 {
             self.step_ai_014(world);
+            return;
+        }
+
+        if self.ai_style == 40 {
+            self.step_ai_040();
+            // HandleMovement still runs after `AI()` even when the AI killed
+            // the projectile; only the lifetime tail is skipped.
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            if self.velocity != last_velocity {
+                // aiStyle 40 has no bounce case, so HandleMovement's final
+                // else moves by the resolved step and kills. UpdatePosition
+                // then adds the resolved velocity once more.
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.active = false;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
             return;
         }
 
@@ -700,6 +790,76 @@ impl ProjectileBody {
         self.position.y += self.velocity.y;
 
         self.finish_lifetime();
+    }
+
+    /// `AI_040_LeafBlower` for type 206: fade in, add the steering
+    /// acceleration every tick, re-roll it once, then rotate and damp.
+    fn step_ai_040(&mut self) {
+        self.local_ai[0] += 1.0;
+        if self.local_ai[0] > 50.0 {
+            self.alpha += 2;
+            if self.alpha >= 255 {
+                // `Kill(); return;` still leaves the post-AI movement to
+                // `HandleMovement`.
+                self.active = false;
+                return;
+            }
+        } else if self.local_ai[0] > 3.0 {
+            self.alpha -= 50;
+            if self.alpha < 0 {
+                self.alpha = 0;
+            }
+        }
+
+        // `frameCounter`/`frame` only drive the sprite sheet.
+        self.velocity.x += self.ai0;
+        self.velocity.y += self.ai1;
+
+        if self.local_ai[1] == 0.0 {
+            self.local_ai[2] = if self.velocity.x > 0.0 { -1.0 } else { 1.0 };
+        }
+
+        self.local_ai[1] += 1.0;
+        if self.local_ai[1] == 1.0 {
+            let rng = self.rng.as_mut().expect("style 40 carries its RNG");
+            let ai0 = rng.next_range(-100, 101) as f32 * 6e-05;
+            let ai1 = rng.next_range(-100, 101) as f32 * 6e-05;
+            self.ai0 = ai0;
+            self.ai1 = ai1;
+            if rng.next_below(3) != 0 {
+                // shortcut: dust is presentation only. The oracle's
+                // `Dust.NewDust` returns early for this off-screen projectile,
+                // so only `RotatedByRandom`'s two draws are consumed.
+                let _ = rng.next_double();
+                let _ = rng.next_double();
+            }
+        }
+
+        // The `localAI[1] < 60` dust draw never feeds back into simulation.
+        if self.local_ai[1] < 60.0
+            && self.rng.as_mut().expect("style 40 carries its RNG").next_below(60) == 0
+        {
+            // Dust only.
+        }
+
+        if self.local_ai[1] > 10.0 {
+            let radians = f64::from(self.local_ai[2] * self.ai0.abs() * self.local_ai[1] * 0.35);
+            let cos = radians.cos() as f32;
+            let sin = radians.sin() as f32;
+            let x = self.velocity.x * cos - self.velocity.y * sin;
+            let y = self.velocity.x * sin + self.velocity.y * cos;
+            self.velocity.x = x * 0.97;
+            self.velocity.y = y * 0.97;
+        }
+
+        if self.velocity.x.abs() + self.velocity.y.abs() > 16.0 {
+            self.velocity.x *= 0.95;
+            self.velocity.y *= 0.95;
+        }
+        if self.velocity.x.abs() + self.velocity.y.abs() < 12.0 {
+            self.velocity.x *= 1.05;
+            self.velocity.y *= 1.05;
+        }
     }
 
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
@@ -1523,6 +1683,240 @@ mod tests {
     fn glowstick_despawns_when_lifetime_ends() {
         let world = grid(100, 100, &[]);
         let mut body = ProjectileBody::glowstick(Vec2::new(100.0, 100.0), Vec2::ZERO);
+        body.time_left = 1;
+        body.step(&world);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.active);
+    }
+
+    /// The oracle's projectile RNG stream is `UnifiedRandom(1234567 ^
+    /// "UpdateProjectiles".GetHashCode())`; Mono 6.12 hashes the key to
+    /// 560515642, so the stream starts at this seed.
+    const LEAF_BLOWER_ORACLE_SEED: i32 = 561_650_877;
+
+    #[test]
+    fn leaf_blower_uses_oracle_defaults() {
+        let rng = UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED);
+        let body = ProjectileBody::leaf_blower(Vec2::ZERO, Vec2::ZERO, 0.0, 0.0, rng);
+        assert_eq!(body.width, 14);
+        assert_eq!(body.height, 14);
+        assert_eq!(body.time_left, 360);
+        assert_eq!(body.ai_style, 40);
+        assert_eq!(body.alpha, 255);
+        assert!(body.tile_collide);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn leaf_blower_oracle_stream_starts_with_22_and_43() {
+        let mut rng = UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED);
+        assert_eq!(rng.next_range(-100, 101), 22);
+        assert_eq!(rng.next_range(-100, 101), 43);
+    }
+
+    #[test]
+    fn leaf_blower_adds_spawn_acceleration_then_rerolls() {
+        let world = grid(1000, 1000, &[]);
+        let spawn_ai0 = 34.0 * 0.0005;
+        let spawn_ai1 = -96.0 * 0.0005;
+        let mut body = ProjectileBody::leaf_blower(
+            Vec2::new(100.0, 100.0),
+            Vec2::new(4.0, -2.0),
+            spawn_ai0,
+            spawn_ai1,
+            UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED),
+        );
+        body.step(&world);
+
+        assert!((body.velocity.x - (4.0 + spawn_ai0) * 1.05).abs() < 1e-6);
+        assert!((body.velocity.y - (-2.0 + spawn_ai1) * 1.05).abs() < 1e-6);
+        assert!((body.ai0 - 22.0 * 6e-05).abs() < 1e-9);
+        assert!((body.ai1 - 43.0 * 6e-05).abs() < 1e-9);
+        assert_eq!(body.local_ai[1], 1.0);
+        // The spawn velocity was rightwards, so the turn direction is -1.
+        assert_eq!(body.local_ai[2], -1.0);
+        assert_eq!(body.time_left, 359);
+        assert_eq!(
+            body.position,
+            Vec2::new(100.0 + body.velocity.x, 100.0 + body.velocity.y)
+        );
+    }
+
+    #[test]
+    fn leaf_blower_fades_in_and_clamps_alpha_at_zero() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::leaf_blower(
+            Vec2::new(100.0, 100.0),
+            Vec2::ZERO,
+            0.0,
+            0.0,
+            UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED),
+        );
+        body.local_ai[0] = 3.0;
+        body.alpha = 50;
+        body.step(&world);
+        assert_eq!(body.alpha, 0);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn leaf_blower_kills_when_fade_out_reaches_255() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::leaf_blower(
+            Vec2::new(100.0, 100.0),
+            Vec2::ZERO,
+            0.0,
+            0.0,
+            UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED),
+        );
+        body.local_ai[0] = 51.0;
+        body.alpha = 254;
+        body.step(&world);
+        assert!(!body.active);
+        // `Kill()` in the AI skips `timeLeft--` but still runs movement.
+        assert_eq!(body.time_left, 360);
+    }
+
+    #[test]
+    fn leaf_blower_turn_direction_follows_velocity_x() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::leaf_blower(
+            Vec2::new(500.0, 500.0),
+            Vec2::new(-4.0, 0.0),
+            0.0,
+            0.0,
+            UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED),
+        );
+        body.step(&world);
+        assert_eq!(body.local_ai[2], 1.0);
+    }
+
+    #[test]
+    fn leaf_blower_scales_slow_velocity_up() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::leaf_blower(
+            Vec2::new(500.0, 500.0),
+            Vec2::new(10.0, 0.0),
+            0.0,
+            0.0,
+            UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED),
+        );
+        // Skip the one-shot re-roll so the launched acceleration stays zero.
+        body.local_ai[1] = 9.0;
+        body.step(&world);
+        assert!((body.velocity.x - 10.5).abs() < 1e-6);
+        assert_eq!(body.velocity.y, 0.0);
+    }
+
+    #[test]
+    fn leaf_blower_scales_fast_velocity_down() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::leaf_blower(
+            Vec2::new(500.0, 500.0),
+            Vec2::new(20.0, 0.0),
+            0.0,
+            0.0,
+            UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED),
+        );
+        body.local_ai[1] = 60.0;
+        body.step(&world);
+        // localAI[1] > 10 also applies the 0.97 damping before the 0.95 scale.
+        let expected = 20.0f32 * 0.97 * 0.95;
+        assert!(
+            (body.velocity.x - expected).abs() < 1e-5,
+            "velocity {}",
+            body.velocity.x
+        );
+    }
+
+    #[test]
+    fn leaf_blower_rotates_and_damps_after_ten_ticks() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::leaf_blower(
+            Vec2::new(500.0, 500.0),
+            Vec2::new(10.0, 0.0),
+            0.1,
+            0.0,
+            UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED),
+        );
+        body.local_ai[1] = 10.0;
+        body.local_ai[2] = -1.0;
+        body.step(&world);
+        // The AI first adds ai[0], then localAI[1] becomes 11 and the velocity
+        // turns by -1 * 0.1 * 11 * 0.35, damps by 0.97 and speeds up by 1.05.
+        let radians = f64::from(-0.1f32 * 11.0f32 * 0.35f32);
+        // The turned speed sum is above 12, so only the 0.97 damping applies.
+        let expected_x = (10.1 * radians.cos() as f32) * 0.97;
+        let expected_y = (10.1 * radians.sin() as f32) * 0.97;
+        assert!(
+            (body.velocity.x - expected_x).abs() < 1e-5,
+            "velocity ({}, {}) expected ({}, {})",
+            body.velocity.x,
+            body.velocity.y,
+            expected_x,
+            expected_y
+        );
+        assert!((body.velocity.y - expected_y).abs() < 1e-5);
+        assert!(body.velocity.y < 0.0);
+    }
+
+    #[test]
+    fn leaf_blower_double_moves_and_dies_on_tile_hit() {
+        let world = grid(4, 100, &[(0, 20), (1, 20), (2, 20), (3, 20)]);
+        let mut body = ProjectileBody::leaf_blower(
+            Vec2::new(10.0, 300.0),
+            Vec2::new(2.0, 10.0),
+            0.0,
+            0.0,
+            UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED),
+        );
+        // localAI[1] becomes 10, so the turn/damp block is skipped.
+        body.local_ai[1] = 9.0;
+        body.step(&world);
+        // The velocity sum is exactly 12, so neither scale branch runs;
+        // collision resolves Y to 6.0 and the generic fallback moves, kills,
+        // then UpdatePosition moves again.
+        assert!(!body.active);
+        assert_eq!(body.time_left, 360);
+        assert!(
+            (body.position.x - (10.0 + 2.0 * 2.0)).abs() < 1e-5,
+            "position ({}, {})",
+            body.position.x,
+            body.position.y
+        );
+        assert!(
+            (body.position.y - (300.0 + 6.0 * 2.0)).abs() < 1e-5,
+            "position ({}, {})",
+            body.position.x,
+            body.position.y
+        );
+    }
+
+    #[test]
+    fn leaf_blower_despawns_at_world_edge() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::leaf_blower(
+            Vec2::new(0.0, 100.0),
+            Vec2::ZERO,
+            0.0,
+            0.0,
+            UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED),
+        );
+        body.step(&world);
+        assert!(!body.active);
+        assert_eq!(body.time_left, 360);
+    }
+
+    #[test]
+    fn leaf_blower_despawns_when_lifetime_ends() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::leaf_blower(
+            Vec2::new(100.0, 100.0),
+            Vec2::ZERO,
+            0.0,
+            0.0,
+            UnifiedRandom::new(LEAF_BLOWER_ORACLE_SEED),
+        );
         body.time_left = 1;
         body.step(&world);
         assert_eq!(body.time_left, 0);
