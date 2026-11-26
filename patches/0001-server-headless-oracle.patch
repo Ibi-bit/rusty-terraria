@@ -190,8 +190,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/OracleHarness.cs	2026-11-26 15:10:16.880715327 +0000
-@@ -0,0 +1,265 @@
++++ sv/OracleHarness.cs	2026-11-26 15:11:11.385446627 +0000
+@@ -0,0 +1,288 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -245,6 +245,12 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			{
 +				ExportTiles(tilePath);
 +				Console.WriteLine("oracle: tiles written to " + tilePath);
++			}
++			string tablePath = Arg("-tables", "");
++			if (tablePath != "")
++			{
++				ExportTables(tablePath);
++				Console.WriteLine("oracle: tables written to " + tablePath);
 +			}
 +			Main.gameMenu = false;
 +			Netplay.StartServer();
@@ -404,6 +410,23 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			player.releaseLeft = !player.controlLeft;
 +			player.releaseRight = !player.controlRight;
 +			player.releaseJump = !player.controlJump;
++		}
++
++		private static void ExportTables(string path)
++		{
++			using (FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write))
++			using (BinaryWriter writer = new BinaryWriter(stream))
++			{
++				writer.Write(new byte[4] { 84, 82, 84, 66 });
++				writer.Write((ushort)1);
++				writer.Write((ushort)Main.tileSolid.Length);
++				for (int i = 0; i < Main.tileSolid.Length; i++)
++				{
++					writer.Write(Main.tileSolid[i] ? (byte)1 : (byte)0);
++					writer.Write(Main.tileSolidTop[i] ? (byte)1 : (byte)0);
++					writer.Write(Main.tileBlockLight[i] ? (byte)1 : (byte)0);
++				}
++			}
 +		}
 +
 +		private static void ExportTiles(string path)
