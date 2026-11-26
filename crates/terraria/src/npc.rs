@@ -10,7 +10,8 @@
 //! `aiStyle 20`), Blazing Wheel (`NPC type 72`, `aiStyle 21`), Pixie (`NPC
 //! type 75`, `aiStyle 22`), Skeletron Hand (`NPC type 36`, `aiStyle 12`),
 //! Blue Jellyfish (`NPC type 63`, `aiStyle 18`), Cursed Hammer (`NPC type
-//! 83`, `aiStyle 23`) and Bird (`NPC type 74`, `aiStyle 24`) AIs.
+//! 83`, `aiStyle 23`), Bird (`NPC type 74`, `aiStyle 24`) and Unicorn (`NPC
+//! type 86`, `aiStyle 26`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -18,17 +19,17 @@
 //! `aiStyle == 4` boss, `aiStyle == 9` homing, the inline `aiStyle == 12`
 //! orphaned hand, `aiStyle == 13` anchored plant, the inline `aiStyle == 14`
 //! flyer, the inline `aiStyle == 18` dry fall, the inline `aiStyle == 21`
-//! bouncer and the inline `aiStyle == 22` flyer: gravity, steering,
-//! `Collision.TileCollision`, the slime jump thresholds and the small-hit path
-//! of `NPC.StrikeNPC`.
+//! bouncer, the inline `aiStyle == 22` flyer and `AI_026_Unicorns`: gravity,
+//! steering, `Collision.TileCollision`, the slime jump thresholds and the
+//! small-hit path of `NPC.StrikeNPC`.
 //!
 //! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
 //! `NPCID.EaterOfSouls`; the Devourer head is type 7.
 //!
-//! shortcut: body-item selection, paint tint, water/lava, slopes, half bricks,
-//! platforms, doors, the other `aiStyle == 6` types and the deep worm despawn
-//! are not ported. Add them with their own subsystems; the recorded NPCs never
-//! reach those branches.
+//! shortcut: body-item selection, paint tint, water/lava, actuation, doors,
+//! platforms, the other `aiStyle == 6` types and the deep worm despawn are not
+//! ported. Slope and half-brick collision covers only the shapes the recorded
+//! NPCs meet; add the rest with their own subsystem.
 
 use std::collections::HashSet;
 
@@ -172,6 +173,9 @@ pub struct Npc {
 	pub velocity: Vec2,
 	pub direction: i32,
 	pub direction_y: i32,
+	/// `NPC.spriteDirection`; defaults to -1 and is only read by the Unicorn's
+	/// gap-jump probe and its idle turn.
+	sprite_direction: i32,
 	/// `NPC.rotation`; the Antlion aims its arrow this way.
 	rotation: f32,
 	pub width: i32,
@@ -213,6 +217,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			sprite_direction: -1,
 			rotation: 0.0,
 			width: 24,
 			height: 18,
@@ -243,6 +248,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			sprite_direction: -1,
 			rotation: 0.0,
 			width: 30,
 			height: 32,
@@ -273,6 +279,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			sprite_direction: -1,
 			rotation: 0.0,
 			width: 18,
 			height: 40,
@@ -307,6 +314,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			sprite_direction: -1,
 			rotation: 0.0,
 			width: stats.width,
 			height: stats.height,
@@ -368,6 +376,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			sprite_direction: -1,
 			rotation: 0.0,
 			width: stats.width,
 			height: stats.height,
@@ -406,6 +415,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			sprite_direction: -1,
 			rotation: 0.0,
 			width: 0,
 			height: 0,
@@ -438,6 +448,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			sprite_direction: -1,
 			rotation: 0.0,
 			width: 26,
 			height: 28,
@@ -490,6 +501,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			sprite_direction: -1,
 			rotation: 0.0,
 			width: stats.width,
 			height: stats.height,
@@ -564,6 +576,12 @@ impl Npc {
 		Self::from_stats(npc::MIMIC, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Unicorn` (`type 86`, `aiStyle 26`).
+	#[must_use]
+	pub fn unicorn(position: Vec2) -> Self {
+		Self::from_stats(npc::UNICORN, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -622,6 +640,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			sprite_direction: -1,
 			rotation: 0.0,
 			width: stats.width,
 			height: stats.height,
@@ -682,6 +701,7 @@ impl Npc {
 			23 => self.ai_023_cursed_hammer(world),
 			24 => self.ai_024_bird(world),
 			25 => self.ai_025_mimic(world),
+			26 => self.ai_026_unicorn(world),
 			_ => {}
 		}
 
@@ -743,6 +763,20 @@ impl Npc {
 			self.old_position = self.position;
 			self.position.x += self.velocity.x;
 			self.position.y += self.velocity.y;
+
+			// `Collision_MoveSlopesAndStairFall`; type 72 takes its own path.
+			if self.npc_type != npc::BLAZING_WHEEL {
+				let (position, velocity) = slope_collision(
+					&world.tiles,
+					&world.half_bricks,
+					self.position,
+					self.velocity,
+					self.width,
+					self.height,
+				);
+				self.position = position;
+				self.velocity = velocity;
+			}
 		}
 		// `UpdateNPC` clears `justHit` after `CheckActive`.
 		self.just_hit = false;
@@ -2815,6 +2849,254 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 26` block of `NPC.AI`, restricted to
+	/// `NPCID.Unicorn` (`type 86`).
+	///
+	/// The stuck counter in `ai[3]` drives the walk: below 30 the Unicorn
+	/// targets the player, and at 30 and above it stops and turns. The
+	/// type-specific projectile, dust and charger variants (315, 410, 423,
+	/// 546, 155, 329) are not ported; the recorded Unicorn never becomes one
+	/// of them.
+	fn ai_026_unicorn(&mut self, world: &World) {
+		let num = 30i32;
+		let num2 = 10i32;
+		let mut flag2 = false;
+
+		if self.velocity.y == 0.0
+			&& ((self.velocity.x > 0.0 && self.direction < 0)
+				|| (self.velocity.x < 0.0 && self.direction > 0))
+		{
+			flag2 = true;
+			self.ai[3] += 1.0;
+		}
+
+		// The 315/410/423/546/155/329 type blocks are not ported.
+
+		let mut flag3 = false;
+		if self.position.x == self.old_position.x || self.ai[3] >= num as f32 || flag2 {
+			self.ai[3] += 1.0;
+			flag3 = true;
+		} else if self.ai[3] > 0.0 {
+			self.ai[3] -= 1.0;
+		}
+		if self.ai[3] > (num * num2) as f32 {
+			self.ai[3] = 0.0;
+		}
+		if self.just_hit {
+			self.ai[3] = 0.0;
+		}
+
+		let center_x = self.position.x + (self.width / 2) as f32;
+		let center_y = self.position.y + (self.height / 2) as f32;
+		let num7 = world.player_position.x + (world.player_width / 2) as f32 - center_x;
+		let num8 = world.player_position.y - center_y;
+		// C# widens the float sum before `Math.Sqrt`, then narrows back.
+		let num9 = f64::from(num7 * num7 + num8 * num8).sqrt() as f32;
+		if num9 < 200.0 && !flag3 {
+			self.ai[3] = 0.0;
+		}
+
+		if self.ai[3] < num as f32 {
+			self.target_closest(world);
+		} else {
+			if self.velocity.x == 0.0 {
+				if self.velocity.y == 0.0 {
+					self.ai[0] += 1.0;
+					if self.ai[0] >= 2.0 {
+						self.direction *= -1;
+						self.sprite_direction = self.direction;
+						self.ai[0] = 0.0;
+					}
+				}
+			} else {
+				self.ai[0] = 0.0;
+			}
+			self.direction_y = -1;
+			if self.direction == 0 {
+				self.direction = 1;
+			}
+		}
+
+		let num11 = 6.0f32;
+		let num12 = 0.07f32;
+		if self.velocity.y == 0.0
+			|| (self.velocity.x <= 0.0 && self.direction < 0)
+			|| (self.velocity.x >= 0.0 && self.direction > 0)
+		{
+			if self.velocity.x < -num11 || self.velocity.x > num11 {
+				if self.velocity.y == 0.0 {
+					self.velocity.x *= 0.8;
+					self.velocity.y *= 0.8;
+				}
+			} else if self.velocity.x < num11 && self.direction == 1 {
+				self.velocity.x += num12;
+				if self.velocity.x > num11 {
+					self.velocity.x = num11;
+				}
+			} else if self.velocity.x > -num11 && self.direction == -1 {
+				self.velocity.x -= num12;
+				if self.velocity.x < -num11 {
+					self.velocity.x = -num11;
+				}
+			}
+		}
+
+		if self.velocity.y >= 0.0 {
+			self.ai_026_step_up(world);
+		}
+
+		if self.velocity.y == 0.0 {
+			self.ai_026_gap_jump(world);
+		}
+	}
+
+	/// The `velocity.Y >= 0f` step-up probe in `AI_026_Unicorns`: if the
+	/// column ahead has a one- or two-tile lip, snap `position.Y` up onto it.
+	fn ai_026_step_up(&mut self, world: &World) {
+		let nactive =
+			|x: i32, y: i32| world.tiles.get(x, y).is_some_and(|tile| tile.active);
+		let solid = |x: i32, y: i32| {
+			world
+				.tiles
+				.get(x, y)
+				.is_some_and(|tile| tile.active && tile_traits::is_solid(tile.tile_type))
+		};
+		let solid_top = |x: i32, y: i32| {
+			world.tiles.get(x, y).is_some_and(|tile| {
+				tile.active && tile_traits::SOLID_TOP[tile.tile_type as usize]
+			})
+		};
+		let half = |x: i32, y: i32| world.half_bricks.contains(&(x, y));
+		let top_slope =
+			|x: i32, y: i32| matches!(world.tiles.slope(x, y), 1 | 2);
+
+		let mut num14 = 0;
+		if self.velocity.x < 0.0 {
+			num14 = -1;
+		}
+		if self.velocity.x > 0.0 {
+			num14 = 1;
+		}
+		let vector8_x = self.position.x + self.velocity.x;
+		let num15 = ((vector8_x
+			+ (self.width / 2) as f32
+			+ ((self.width / 2 + 1) * num14) as f32)
+			/ 16.0) as i32;
+		let num16 = ((self.position.y + self.height as f32 - 1.0) / 16.0) as i32;
+
+		let cond = (nactive(num15, num16)
+			&& !top_slope(num15, num16)
+			&& !top_slope(num15, num16 - 1)
+			&& solid(num15, num16)
+			&& !solid_top(num15, num16)
+			|| half(num15, num16 - 1) && nactive(num15, num16 - 1))
+			&& (!nactive(num15, num16 - 1)
+				|| !solid(num15, num16 - 1)
+				|| solid_top(num15, num16 - 1)
+				|| (half(num15, num16 - 1)
+					&& (!nactive(num15, num16 - 4)
+						|| !solid(num15, num16 - 4)
+						|| solid_top(num15, num16 - 4))))
+			&& (!nactive(num15, num16 - 2)
+				|| !solid(num15, num16 - 2)
+				|| solid_top(num15, num16 - 2))
+			&& (!nactive(num15, num16 - 3)
+				|| !solid(num15, num16 - 3)
+				|| solid_top(num15, num16 - 3))
+			&& (!nactive(num15 - num14, num16 - 3) || !solid(num15 - num14, num16 - 3));
+		let in_column = ((num15 * 16) as f32) < vector8_x + self.width as f32
+			&& (((num15 * 16 + 16) as f32) > vector8_x);
+		if !(in_column && cond) {
+			return;
+		}
+
+		let mut num17 = (num16 * 16) as f32;
+		if half(num15, num16) {
+			num17 += 8.0;
+		}
+		if half(num15, num16 - 1) {
+			num17 -= 8.0;
+		}
+		if num17 < self.position.y + self.height as f32 {
+			let num18 = self.position.y + self.height as f32 - num17;
+			if f64::from(num18) <= 16.1 {
+				// `gfxOffY`/`stepSpeed` are render-only.
+				self.position.y = num17 - self.height as f32;
+			}
+		}
+	}
+
+	/// The `velocity.Y == 0f` jump probe in `AI_026_Unicorns`: with no floor
+	/// ahead, pick a jump height from the tiles in front of the Unicorn.
+	fn ai_026_gap_jump(&mut self, world: &World) {
+		let nactive =
+			|x: i32, y: i32| world.tiles.get(x, y).is_some_and(|tile| tile.active);
+		let solid = |x: i32, y: i32| {
+			world
+				.tiles
+				.get(x, y)
+				.is_some_and(|tile| tile.active && tile_traits::is_solid(tile.tile_type))
+		};
+		let top_slope =
+			|x: i32, y: i32| matches!(world.tiles.slope(x, y), 1 | 2);
+
+		let mut flag6 = true;
+		let num19 = (self.position.y - 7.0) as i32 / 16;
+		let num20 = (self.position.x - 7.0) as i32 / 16;
+		let num21 = (self.position.x + self.width as f32 + 7.0) as i32 / 16;
+		for m in num20..=num21 {
+			if nactive(m, num19) && solid(m, num19) {
+				flag6 = false;
+				break;
+			}
+		}
+		if !flag6 {
+			return;
+		}
+
+		let num22 = ((self.position.x
+			+ (self.width / 2) as f32
+			+ ((self.width / 2 + 2) * self.direction) as f32
+			+ self.velocity.x * 5.0)
+			/ 16.0) as i32;
+		let num23 = ((self.position.y + self.height as f32 - 15.0) / 16.0) as i32;
+		let num24 = self.sprite_direction;
+		if !((self.velocity.x < 0.0 && num24 == -1)
+			|| (self.velocity.x > 0.0 && num24 == 1))
+		{
+			return;
+		}
+		let flag7 = false;
+		let num25 = 3.0f32;
+		if nactive(num22, num23 - 2) && solid(num22, num23 - 2) {
+			if nactive(num22, num23 - 3) && solid(num22, num23 - 3) {
+				self.velocity.y = -8.5;
+			} else {
+				self.velocity.y = -7.5;
+			}
+		} else if nactive(num22, num23 - 1)
+			&& !top_slope(num22, num23 - 1)
+			&& solid(num22, num23 - 1)
+		{
+			self.velocity.y = -7.0;
+		} else if self.position.y + self.height as f32 - (num23 * 16) as f32 > 20.0
+			&& nactive(num22, num23)
+			&& !top_slope(num22, num23)
+			&& solid(num22, num23)
+		{
+			self.velocity.y = -6.0;
+		} else if (self.direction_y < 0 || self.velocity.x.abs() > num25)
+			&& (!flag7
+				|| !nactive(num22, num23 + 1)
+				|| !solid(num22, num23 + 1))
+			&& (!nactive(num22, num23 + 2) || !solid(num22, num23 + 2))
+			&& (!nactive(num22 + self.direction, num23 + 3)
+				|| !solid(num22 + self.direction, num23 + 3))
+		{
+			self.velocity.y = -8.0;
+		}
+	}
+
 	/// `NPC.Center`.
 	fn center(&self) -> Vec2 {
 		Vec2::new(
@@ -2864,8 +3146,8 @@ fn player_overlaps(
 		&& player_position.y < npc_position.y + npc_height as f32
 }
 
-/// `Collision.TileCollision` for full solid tiles. Slopes, half bricks,
-/// platforms and actuation need fields the tile record does not carry yet.
+/// `Collision.TileCollision` for full solid tiles. Slopes and half bricks are
+/// supplied by the caller-side tables; actuation and doors are absent.
 fn tile_collision(
 	world: &TileGrid,
 	half_bricks: &HashSet<(i32, i32)>,
@@ -2931,6 +3213,30 @@ fn tile_collision(
 				continue;
 			}
 
+			// `TileCollision` skips a slope face the NPC is about to ride so
+			// `SlopeCollision` can lift it instead.
+			let slope = world.slope(i, j);
+			let skip = if slope > 2 {
+				(slope == 3 && vector3.y + velocity.x.abs() >= vector4_y && vector3.x >= vector4_x)
+					|| (slope == 4
+						&& vector3.y + velocity.x.abs() >= vector4_y
+						&& vector3.x + width as f32 <= vector4_x + 16.0)
+			} else if slope > 0 {
+				(slope == 1
+					&& vector3.y + height as f32 - velocity.x.abs()
+						<= vector4_y + num7 as f32
+					&& vector3.x >= vector4_x)
+					|| (slope == 2
+						&& vector3.y + height as f32 - velocity.x.abs()
+							<= vector4_y + num7 as f32
+						&& vector3.x + width as f32 <= vector4_x + 16.0)
+			} else {
+				false
+			};
+			if skip {
+				continue;
+			}
+
 			if vector3.y + height as f32 <= vector4_y {
 				if num6 > vector4_y {
 					num3 = i;
@@ -2944,22 +3250,31 @@ fn tile_collision(
 					}
 				}
 			} else if vector3.x + width as f32 <= vector4_x && !solid_top {
-				num = i;
-				num2 = j;
-				if num2 != num4 {
-					result.x = vector4_x - (vector3.x + width as f32);
-				}
-				if num3 == num {
-					result.y = vector.y;
+				// `hoik`: a slope 2/4 on the left neighbour lets the NPC ride
+				// up instead of hitting this face.
+				let left_slope = world.slope(i - 1, j);
+				if left_slope != 2 && left_slope != 4 {
+					num = i;
+					num2 = j;
+					if num2 != num4 {
+						result.x = vector4_x - (vector3.x + width as f32);
+					}
+					if num3 == num {
+						result.y = vector.y;
+					}
 				}
 			} else if vector3.x >= vector4_x + 16.0 && !solid_top {
-				num = i;
-				num2 = j;
-				if num2 != num4 {
-					result.x = vector4_x + 16.0 - vector3.x;
-				}
-				if num3 == num {
-					result.y = vector.y;
+				// `hoik`: a slope 1/3 on the right neighbour lets it ride up.
+				let right_slope = world.slope(i + 1, j);
+				if right_slope != 1 && right_slope != 3 {
+					num = i;
+					num2 = j;
+					if num2 != num4 {
+						result.x = vector4_x + 16.0 - vector3.x;
+					}
+					if num3 == num {
+						result.y = vector.y;
+					}
 				}
 			} else if vector3.y >= vector4_y + num7 as f32 && !solid_top {
 				up = true;
@@ -2977,6 +3292,160 @@ fn tile_collision(
 		velocity: result,
 		up,
 	}
+}
+
+/// `Collision.SlopeCollision` for full solid tiles, returning the adjusted
+/// position and velocity. Half-brick tops and platforms are handled only
+/// through the trailing `TileCollision` pass.
+fn slope_collision(
+	world: &TileGrid,
+	half_bricks: &HashSet<(i32, i32)>,
+	position: Vec2,
+	velocity: Vec2,
+	width: i32,
+	height: i32,
+) -> (Vec2, Vec2) {
+	let mut y = position.y;
+	let mut y2 = position.y;
+	let mut adjusted = position;
+	let mut result = velocity;
+	let mut bits = [false; 5];
+
+	let start_x = ((position.x / 16.0) as i32 - 1).clamp(0, world.width - 1);
+	let end_x = (((position.x + width as f32) / 16.0) as i32 + 2).clamp(0, world.width - 1);
+	let start_y = ((position.y / 16.0) as i32 - 1).clamp(0, world.height - 40);
+	let end_y =
+		(((position.y + height as f32) / 16.0) as i32 + 2).clamp(0, world.height - 40);
+
+	for x in start_x..end_x {
+		for tile_y_index in start_y..end_y {
+			let Some(tile) = world.get(x, tile_y_index) else {
+				continue;
+			};
+			if !tile.active || !collision_flag(tile, true) {
+				continue;
+			}
+			let slope = world.slope(x, tile_y_index);
+			let tile_x = (x * 16) as f32;
+			let tile_y = (tile_y_index * 16) as f32;
+			let overlap_y = if half_bricks.contains(&(x, tile_y_index)) {
+				tile_y + 8.0
+			} else {
+				tile_y
+			};
+			let overlap_height = if half_bricks.contains(&(x, tile_y_index)) {
+				8
+			} else {
+				16
+			};
+
+			if !(position.x + width as f32 > tile_x
+				&& position.x < tile_x + 16.0
+				&& position.y + height as f32 > overlap_y
+				&& position.y < overlap_y + overlap_height as f32)
+			{
+				continue;
+			}
+
+			let mut penetration = 0.0;
+			if slope == 3 || slope == 4 {
+				if slope == 3 {
+					penetration = position.x - tile_x;
+				}
+				if slope == 4 {
+					penetration = tile_x + 16.0 - (position.x + width as f32);
+				}
+				if penetration >= 0.0 {
+					if position.y <= tile_y + 16.0 - penetration {
+						let lift = tile_y + 16.0 - position.y - penetration;
+						if position.y + lift > y2 {
+							adjusted.y = position.y + lift;
+							y2 = adjusted.y;
+							if result.y < 0.0101 {
+								result.y = 0.0101;
+							}
+							bits[slope as usize] = true;
+						}
+					}
+				} else if position.y > tile_y {
+					let floor = tile_y + 16.0;
+					if adjusted.y < floor {
+						adjusted.y = floor;
+						if result.y < 0.0101 {
+							result.y = 0.0101;
+						}
+					}
+				}
+			}
+
+			if slope != 1 && slope != 2 {
+				continue;
+			}
+			if slope == 1 {
+				penetration = position.x - tile_x;
+			}
+			if slope == 2 {
+				penetration = tile_x + 16.0 - (position.x + width as f32);
+			}
+			if penetration >= 0.0 {
+				if !(position.y + height as f32 >= tile_y + penetration) {
+					continue;
+				}
+				let step = tile_y - (position.y + height as f32) + penetration;
+				if !(position.y + step < y) {
+					continue;
+				}
+				adjusted.y = position.y + step;
+				y = adjusted.y;
+				if result.y > 0.0 {
+					result.y = 0.0;
+				}
+				bits[slope as usize] = true;
+				continue;
+			}
+
+			// `num4 < 0`: snap onto the flat top of the slope tile.
+			let top = tile_y - height as f32;
+			if !(adjusted.y > top) {
+				continue;
+			}
+			adjusted.y = top;
+			if result.y > 0.0 {
+				result.y = 0.0;
+			}
+		}
+	}
+
+	// `SlopeCollision` finishes with a zero-target `TileCollision` check to
+	// reconcile the slope-adjusted move against full blocks.
+	let delta = Vec2::new(adjusted.x - position.x, adjusted.y - position.y);
+	let resolved =
+		tile_collision(world, half_bricks, position, delta, width, height, true).velocity;
+	if resolved.y > delta.y {
+		let shift = delta.y - resolved.y;
+		adjusted.y = position.y + resolved.y;
+		if bits[1] {
+			adjusted.x = position.x - shift;
+		}
+		if bits[2] {
+			adjusted.x = position.x + shift;
+		}
+		result.x = 0.0;
+		result.y = 0.0;
+	} else if resolved.y < delta.y {
+		let shift = resolved.y - delta.y;
+		adjusted.y = position.y + resolved.y;
+		if bits[3] {
+			adjusted.x = position.x - shift;
+		}
+		if bits[4] {
+			adjusted.x = position.x + shift;
+		}
+		result.x = 0.0;
+		result.y = 0.0;
+	}
+
+	(adjusted, result)
 }
 
 /// `Collision.SolidCollision` for full, non-top solid tiles.
@@ -4741,5 +5210,110 @@ mod tests {
 		assert_eq!((npc.ai[0], npc.ai[1]), (2.0, 1.0));
 		assert!((npc.velocity.x - 0.99).abs() < 1e-6, "{}", npc.velocity.x);
 		assert!(!npc.just_hit);
+	}
+
+	#[test]
+	fn unicorn_gap_jump_picks_each_height() {
+		let cases: &[(&[(i32, i32)], f32)] = &[
+			(&[(10, 17), (10, 18)], -8.5),
+			(&[(10, 18)], -7.5),
+			(&[(10, 19)], -7.0),
+			(&[(10, 20)], -6.0),
+			(&[], -8.0),
+		];
+		for &(tiles, expected) in cases {
+			let world = World::new(grid(40, 40, |x, y| tiles.contains(&(x, y))));
+			let mut npc = Npc::unicorn(Vec2::new(100.0, 300.0));
+			npc.velocity = Vec2::new(5.0, 0.0);
+			npc.direction = 1;
+			npc.direction_y = -1;
+			npc.sprite_direction = 1;
+
+			npc.ai_026_gap_jump(&world);
+
+			assert!(
+				(npc.velocity.y - expected).abs() < 1e-6,
+				"{tiles:?}: expected {expected}, got {}",
+				npc.velocity.y
+			);
+		}
+	}
+
+	#[test]
+	fn unicorn_gap_jump_needs_a_matching_sprite_direction() {
+		let world = World::new(grid(40, 40, |_, _| false));
+		let mut npc = Npc::unicorn(Vec2::new(100.0, 300.0));
+		npc.velocity = Vec2::new(5.0, 0.0);
+		npc.direction = 1;
+		npc.direction_y = -1;
+		npc.sprite_direction = -1;
+
+		npc.ai_026_gap_jump(&world);
+
+		assert_eq!(npc.velocity.y, 0.0);
+	}
+
+	#[test]
+	fn slope_collision_lifts_on_rising_face() {
+		let mut world = grid(20, 100, |x, y| (x, y) == (10, 20));
+		world.set_slope(10, 20, 2);
+		let (position, velocity) = slope_collision(
+			&world,
+			&HashSet::new(),
+			Vec2::new(130.0, 310.0),
+			Vec2::new(4.0, 1.0),
+			31,
+			31,
+		);
+		assert_eq!(position, Vec2::new(130.0, 304.0));
+		assert_eq!(velocity, Vec2::new(4.0, 0.0));
+	}
+
+	#[test]
+	fn slope_collision_snaps_after_the_face() {
+		let mut world = grid(20, 100, |x, y| (x, y) == (10, 20));
+		world.set_slope(10, 20, 2);
+		let (position, velocity) = slope_collision(
+			&world,
+			&HashSet::new(),
+			Vec2::new(150.0, 310.0),
+			Vec2::new(4.0, 1.0),
+			31,
+			31,
+		);
+		assert_eq!(position, Vec2::new(150.0, 289.0));
+		assert_eq!(velocity, Vec2::new(4.0, 0.0));
+	}
+
+	#[test]
+	fn slope_collision_handles_left_facing_faces() {
+		let mut world = grid(20, 100, |x, y| (x, y) == (10, 20));
+		world.set_slope(10, 20, 4);
+		let (position, velocity) = slope_collision(
+			&world,
+			&HashSet::new(),
+			Vec2::new(130.0, 310.0),
+			Vec2::new(4.0, 0.0),
+			31,
+			31,
+		);
+		assert_eq!(position, Vec2::new(130.0, 321.0));
+		assert!((velocity.y - 0.0101).abs() < 1e-6);
+	}
+
+	#[test]
+	fn slope_collision_handles_right_facing_faces() {
+		let mut world = grid(20, 100, |x, y| (x, y) == (10, 20));
+		world.set_slope(10, 20, 3);
+		let (position, velocity) = slope_collision(
+			&world,
+			&HashSet::new(),
+			Vec2::new(164.0, 330.0),
+			Vec2::new(4.0, 0.0),
+			31,
+			31,
+		);
+		assert_eq!(position, Vec2::new(164.0, 332.0));
+		assert!((velocity.y - 0.0101).abs() < 1e-6);
 	}
 }
