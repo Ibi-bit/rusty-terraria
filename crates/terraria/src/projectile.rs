@@ -1,16 +1,18 @@
 //! Projectile physics, ported from `Projectile.Update`, `AI_001`, the generic
 //! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang`, the
 //! `aiStyle == 4` body for type 7, the `aiStyle == 5` body for type 12, the
-//! `aiStyle == 8` body for type 15, the `aiStyle == 14` body for type 50,
-//! the `aiStyle == 17` body for type 43, the `aiStyle == 21` body for type 76,
-//! the `aiStyle == 25` body for type 99, the `aiStyle == 36` body for type 181
-//! and `AI_040_LeafBlower` for type 206.
+//! `aiStyle == 8` body for type 15, the type-23 branch of the `aiStyle == 13`
+//! body, the `aiStyle == 14` body for type 50, the `aiStyle == 17` body for
+//! type 43, the `aiStyle == 21` body for type 76, the `aiStyle == 25` body for
+//! type 99, the `aiStyle == 36` body for type 181 and `AI_040_LeafBlower` for
+//! type 206.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
 //! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4),
 //! Ball O' Fire (type 15, aiStyle 8), Falling Star (type 12, aiStyle 5),
-//! Glowstick (type 50, aiStyle 14), Tombstone (type 43, aiStyle 17) and
-//! Boulder (type 99, aiStyle 25), Bee (type 181, aiStyle 36) and Leaf Blower
+//! Harpoon (type 23, aiStyle 13), Glowstick (type 50, aiStyle 14), Tombstone
+//! (type 43, aiStyle 17), Magic Dagger (type 76, aiStyle 21), Boulder (type 99,
+//! aiStyle 25), Bee (type 181, aiStyle 36) and Leaf Blower
 //! (type 206, aiStyle 40) are
 //! ported: world-bounds despawn, per-style gravity, terminal fall speed,
 //! lifetime, `Collision.TileCollision` against full solid tiles, slope lifts
@@ -62,6 +64,9 @@ pub struct ProjectileBody {
     /// `Projectile.owner`; `AI_017` only places its tombstone for the local
     /// player (index 0 in the oracle).
     owner: i32,
+    /// `Main.player[owner].controlUseItem`; aiStyle 13 starts returning once
+    /// the harpoon has flown for more than ten ticks and the item is released.
+    control_use_item: bool,
     /// The projectile RNG stream (`Main.rand` inside `UpdateProjectiles`),
     /// only carried by style 40. The oracle dumps record the shared stream
     /// state, not the projectile sub-stream, so tests supply the stream.
@@ -93,6 +98,7 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
         }
     }
@@ -119,6 +125,7 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
         }
     }
@@ -146,6 +153,7 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
         }
     }
@@ -173,6 +181,7 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
         }
     }
@@ -199,6 +208,7 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
         }
     }
@@ -228,6 +238,7 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner,
         }
     }
@@ -258,6 +269,7 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
         }
     }
@@ -284,6 +296,7 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
         }
     }
@@ -314,6 +327,7 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
         }
     }
@@ -343,6 +357,7 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
         }
     }
@@ -377,6 +392,7 @@ impl ProjectileBody {
             penetrate: stats.penetrate,
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
             local_ai: [0.0; 3],
             rng: Some(rng),
@@ -404,7 +420,39 @@ impl ProjectileBody {
             local_ai: [0.0; 3],
             rng: None,
             owner_center: Vec2::ZERO,
+            control_use_item: false,
             owner: 255,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the type 23 Harpoon (aiStyle 13).
+    ///
+    /// `SetDefaults` sets `alpha = 255` and `penetrate = 3`; the oracle table
+    /// carries the 3600-tick lifetime.
+    #[must_use]
+    pub fn harpoon(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(23).expect("projectile 23 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
         }
     }
 
@@ -463,6 +511,11 @@ impl ProjectileBody {
 
         if self.ai_style == 17 {
             self.step_ai_017(world);
+            return;
+        }
+
+        if self.ai_style == 13 {
+            self.step_ai_013(world);
             return;
         }
 
@@ -573,6 +626,97 @@ impl ProjectileBody {
         if self.time_left <= 0 {
             self.active = false;
         }
+    }
+
+    /// `aiStyle == 13` for the type 23 Harpoon: fly out while the owner holds
+    /// the item, then retract once released, after a wall hit, or after
+    /// 1000 px. The ownerless oracle harpoon is more than 2000 px from its
+    /// dummy player, so it is killed on the first tick; `HandleMovement` still
+    /// runs afterwards and moves it once.
+    fn step_ai_013(&mut self, world: &TileGrid) {
+        // C# reads `Main.player[owner]`; this body only has its centre.
+        //
+        // shortcut: `player.dead` is not modelled. The recorded ownerless
+        // harpoon (owner 255) is not dead and is far outside 2000 px, so the
+        // distance test already kills it.
+        let center = Vec2::new(
+            self.position.x + self.width as f32 * 0.5,
+            self.position.y + self.height as f32 * 0.5,
+        );
+        let dx = self.owner_center.x - center.x;
+        let dy = self.owner_center.y - center.y;
+        let distance = f64::from(dx * dx + dy * dy).sqrt() as f32;
+
+        if distance > 2000.0 {
+            // `Kill(); return;` only leaves the AI; `Update` still runs
+            // `HandleMovement` and `UpdatePosition` below.
+            self.active = false;
+            self.time_left = 0;
+        } else {
+            // `type == 481` changes `extraUpdates`; type 23 does not.
+            if self.ai1 > 10.0 && !self.control_use_item {
+                self.ai0 = 1.0;
+            }
+
+            if self.ai0 == 0.0 {
+                if distance > 1000.0 {
+                    self.ai0 = 1.0;
+                }
+                // `rotation = atan2(velocity) + 1.57` is presentation only.
+                self.ai1 += 1.0;
+                if self.ai1 > 5.0 {
+                    self.alpha = 0;
+                }
+                if self.ai1 >= 17.0 {
+                    self.ai1 = 17.0;
+                    self.velocity.y += 0.6;
+                    self.velocity.x *= 0.995;
+                }
+            } else if self.ai0 == 1.0 {
+                self.tile_collide = false;
+                if distance < 50.0 {
+                    // `Kill(); return;`; `HandleMovement` then moves the
+                    // projectile with its current velocity.
+                    self.active = false;
+                    self.time_left = 0;
+                } else {
+                    // `num117 = 20f; num115 = num117 / num115;` then the two
+                    // offset components are scaled and assigned.
+                    let scale = 20.0 / distance;
+                    self.velocity.x = dx * scale;
+                    self.velocity.y = dy * scale;
+                }
+            }
+        }
+
+        // `HandleMovement`: `GetCollisionParams` keeps the 4x4 box at
+        // `position`, and the dry high-speed substep path is equivalent to one
+        // `Collision.TileCollision` here because the recorded harpoon starts
+        // inside solid tiles.
+        //
+        // shortcut: the 4 px substep loop and `SlopeCollision` are not ported;
+        // add them when a recorded hit needs the exact stop point.
+        if self.tile_collide {
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            if self.velocity != last_velocity {
+                // Type 23's branch of the style 13 collision response zeroes
+                // the velocity and starts the return; style 13 did not reverse
+                // it, so the outer fallback's Kill is skipped.
+                self.velocity = Vec2::ZERO;
+                self.ai0 = 1.0;
+            }
+        }
+
+        // UpdatePosition.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        if !self.active {
+            return;
+        }
+        self.finish_lifetime();
     }
 
     /// `aiStyle == 2` for the throwing knife: the generic branch after the
@@ -2717,6 +2861,156 @@ mod tests {
         body.step(&world);
         assert_eq!(body.time_left, 0);
         assert!(!body.active);
+    }
+
+    #[test]
+    fn harpoon_uses_oracle_defaults() {
+        let body = ProjectileBody::harpoon(Vec2::ZERO, Vec2::ZERO);
+        assert_eq!(body.width, 4);
+        assert_eq!(body.height, 4);
+        assert_eq!(body.time_left, 3600);
+        assert_eq!(body.ai_style, 13);
+        assert_eq!(body.alpha, 255);
+        assert_eq!(body.penetrate, 3);
+        assert!(body.tile_collide);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn harpoon_kills_when_owner_is_out_of_range_and_still_moves() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::harpoon(Vec2::new(4000.0, 4000.0), Vec2::new(4.0, -2.0));
+        body.step(&world);
+        // `Kill()` zeroes the lifetime, but `HandleMovement` still moves once.
+        assert!(!body.active);
+        assert_eq!(body.time_left, 0);
+        assert_eq!(body.position, Vec2::new(4004.0, 3998.0));
+        assert_eq!(body.velocity, Vec2::new(4.0, -2.0));
+    }
+
+    #[test]
+    fn harpoon_fades_after_five_ticks() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::harpoon(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.owner_center = Vec2::new(120.0, 120.0);
+        body.ai1 = 5.0;
+        body.step(&world);
+        assert_eq!(body.ai1, 6.0);
+        assert_eq!(body.alpha, 0);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn harpoon_accelerates_after_seventeen_ticks() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::harpoon(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.owner_center = Vec2::new(120.0, 120.0);
+        body.ai1 = 16.0;
+        // Holding the item keeps it outbound.
+        body.control_use_item = true;
+        body.step(&world);
+        assert_eq!(body.ai1, 17.0);
+        assert!((body.velocity.x - 3.98).abs() < 1e-6);
+        assert!((body.velocity.y + 1.4).abs() < 1e-6);
+        assert_eq!(body.ai0, 0.0);
+        assert!((body.position.x - 103.98).abs() < 1e-5);
+        assert!((body.position.y - 98.6).abs() < 1e-5);
+    }
+
+    #[test]
+    fn harpoon_returns_after_1000_pixels() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::harpoon(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.owner_center = Vec2::new(100.0, 1300.0);
+        body.step(&world);
+        // The outbound block keeps running after `ai[0]` flips this tick.
+        assert_eq!(body.ai0, 1.0);
+        assert_eq!(body.ai1, 1.0);
+        assert!(body.tile_collide);
+        assert_eq!(body.position, Vec2::new(104.0, 98.0));
+    }
+
+    #[test]
+    fn harpoon_returns_when_item_released_after_ten_ticks() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::harpoon(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.owner_center = Vec2::new(200.0, 100.0);
+        body.ai1 = 11.0;
+        body.control_use_item = false;
+        body.step(&world);
+        assert_eq!(body.ai0, 1.0);
+        assert!(!body.tile_collide);
+        assert!(body.active);
+        let distance = ((98.0f32 * 98.0 + 2.0 * 2.0) as f64).sqrt() as f32;
+        let scale = 20.0 / distance;
+        assert!((body.velocity.x - 98.0 * scale).abs() < 1e-5);
+        assert!((body.velocity.y + 2.0 * scale).abs() < 1e-5);
+        let speed = (body.velocity.x * body.velocity.x + body.velocity.y * body.velocity.y).sqrt();
+        assert!((speed - 20.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn harpoon_return_kills_inside_fifty_pixels() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::harpoon(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.owner_center = Vec2::new(110.0, 100.0);
+        body.ai0 = 1.0;
+        body.step(&world);
+        assert!(!body.active);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.tile_collide);
+        // `Kill(); return;` in the AI, then `UpdatePosition` moves once.
+        assert_eq!(body.position, Vec2::new(104.0, 98.0));
+    }
+
+    #[test]
+    fn harpoon_return_homes_at_speed_twenty() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::harpoon(Vec2::new(100.0, 100.0), Vec2::ZERO);
+        body.owner_center = Vec2::new(300.0, 100.0);
+        body.ai0 = 1.0;
+        body.step(&world);
+        let speed = (body.velocity.x * body.velocity.x + body.velocity.y * body.velocity.y).sqrt();
+        assert!((speed - 20.0).abs() < 1e-4, "speed {speed}");
+        assert!(body.velocity.x > 0.0 && body.velocity.y < 0.0);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn harpoon_collision_zeroes_velocity_and_starts_return() {
+        let world = grid(20, 50, &[(10, 6), (10, 7)]);
+        let mut body = ProjectileBody::harpoon(Vec2::new(150.0, 100.0), Vec2::new(11.0, 0.0));
+        body.owner_center = Vec2::new(140.0, 100.0);
+        body.step(&world);
+        // The style 13 wall response zeroes the step, starts the return, and
+        // skips the generic collision kill.
+        assert!(body.active);
+        assert_eq!(body.ai0, 1.0);
+        assert_eq!(body.velocity, Vec2::ZERO);
+        assert_eq!(body.position, Vec2::new(150.0, 100.0));
+        assert_eq!(body.time_left, 3599);
+    }
+
+    #[test]
+    fn harpoon_despawns_at_world_edge() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::harpoon(Vec2::new(0.0, 50.0), Vec2::new(4.0, -2.0));
+        body.step(&world);
+        assert!(!body.active);
+        assert_eq!(body.time_left, 3600);
+        assert_eq!(body.position, Vec2::new(0.0, 50.0));
+    }
+
+    #[test]
+    fn harpoon_despawns_when_lifetime_ends() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::harpoon(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.owner_center = Vec2::new(120.0, 120.0);
+        body.time_left = 1;
+        body.step(&world);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.active);
+        assert_eq!(body.position, Vec2::new(104.0, 98.0));
     }
 
     fn assert_close(tick: u64, field: &str, expected: f32, actual: f32, mismatches: &mut u32) {
