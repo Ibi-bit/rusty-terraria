@@ -16,6 +16,9 @@ pub struct TileGrid {
     pub width: i32,
     pub height: i32,
     tiles: Vec<Tile>,
+    /// `Tile.slope` per cell. TRTL v1 has no frame data, so this defaults to
+    /// zero; a recording can set the slopes it needs with [`Self::set_slope`].
+    slopes: Vec<u8>,
 }
 
 impl TileGrid {
@@ -27,11 +30,15 @@ impl TileGrid {
     /// Panics if either dimension is not positive.
     #[must_use]
     pub fn new(width: i32, height: i32) -> Self {
-        assert!(width > 0 && height > 0, "tile grid dimensions must be positive");
+        assert!(
+            width > 0 && height > 0,
+            "tile grid dimensions must be positive"
+        );
         Self {
             width,
             height,
             tiles: vec![Tile::default(); (width as usize) * (height as usize)],
+            slopes: vec![0; (width as usize) * (height as usize)],
         }
     }
 
@@ -91,6 +98,7 @@ impl TileGrid {
             width,
             height,
             tiles,
+            slopes: vec![0; count],
         })
     }
 
@@ -98,6 +106,20 @@ impl TileGrid {
     #[must_use]
     pub fn get(&self, x: i32, y: i32) -> Option<&Tile> {
         self.index(x, y).map(|i| &self.tiles[i])
+    }
+
+    /// Returns `Tile.slope` at `(x, y)`, or zero outside the world.
+    #[must_use]
+    pub fn slope(&self, x: i32, y: i32) -> u8 {
+        self.index(x, y).map_or(0, |i| self.slopes[i])
+    }
+
+    /// Records `Tile.slope` at `(x, y)`. TRTL v1 omits frame data, so replay
+    /// tests supply the slopes a recording needs.
+    pub fn set_slope(&mut self, x: i32, y: i32, slope: u8) {
+        if let Some(i) = self.index(x, y) {
+            self.slopes[i] = slope;
+        }
     }
 
     /// Returns the tile at `(x, y)`, or `None` outside the world.
@@ -213,6 +235,7 @@ mod tests {
                     liquid: 1,
                 },
             ],
+            slopes: vec![0; 4],
         };
 
         assert_eq!(grid.get(0, 0).unwrap().tile_type, 1);
@@ -237,6 +260,7 @@ mod tests {
             width: 1,
             height: 1,
             tiles: vec![Tile::default()],
+            slopes: vec![0],
         };
 
         // 0x80 << 25 is bit 32, which the oracle's `uint` cast drops.

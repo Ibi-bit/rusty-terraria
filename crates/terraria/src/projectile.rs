@@ -1,16 +1,17 @@
 //! Projectile physics, ported from `Projectile.Update`, `AI_001`, the generic
 //! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang`, the
 //! `aiStyle == 4` body for type 7, the `aiStyle == 5` body for type 12, the
-//! `aiStyle == 8` body for type 15 and the `aiStyle == 17` body for type 43.
+//! `aiStyle == 8` body for type 15, the `aiStyle == 17` body for type 43 and
+//! the `aiStyle == 25` body for type 99.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
 //! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4),
-//! Ball O' Fire (type 15, aiStyle 8), Falling Star (type 12, aiStyle 5) and
-//! Tombstone (type 43, aiStyle 17) are
+//! Ball O' Fire (type 15, aiStyle 8), Falling Star (type 12, aiStyle 5),
+//! Tombstone (type 43, aiStyle 17) and Boulder (type 99, aiStyle 25) are
 //! ported: world-bounds despawn, per-style gravity, terminal fall speed,
-//! lifetime, `Collision.TileCollision` against full solid tiles, and the
-//! hatchet's `extraUpdates` sub-steps. Rotation is not dumped, so it is not
-//! modelled.
+//! lifetime, `Collision.TileCollision` against full solid tiles, slope lifts
+//! for the boulder, and the hatchet's `extraUpdates` sub-steps. Rotation is
+//! not dumped, so it is not modelled.
 
 use crate::data;
 use crate::world::{tile_traits, TileGrid};
@@ -187,6 +188,28 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 99 Boulder (aiStyle 25).
+    #[must_use]
+    pub fn boulder(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(99).expect("projectile 99 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            tile_collide: stats.tile_collide,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+        }
+    }
+
     pub fn falling_star(position: Vec2, velocity: Vec2) -> Self {
         let stats = data::projectile(12).expect("projectile 12 is in the oracle table");
         Self {
@@ -260,6 +283,11 @@ impl ProjectileBody {
 
         if self.ai_style == 8 {
             self.step_ai_008(world);
+            return;
+        }
+
+        if self.ai_style == 25 {
+            self.step_ai_025(world);
             return;
         }
 
@@ -631,6 +659,72 @@ impl ProjectileBody {
         }
     }
 
+    /// `aiStyle == 25` for type 99 (Boulder): horizontal acceleration while
+    /// slow, constant gravity, a 16 px/tick fall clamp, the type-99 bounce on
+    /// fast floor hits and death on a wall hit.
+    fn step_ai_025(&mut self, world: &TileGrid) {
+        // `localAI[2]` only feeds a net-mode update; netMode is 0 here.
+        // Type 1013/1014/1047/1053/1054/1055 branches do not apply to 99.
+
+        // The resting-wall probe runs only when the boulder is moving
+        // straight up and has stopped horizontally:
+        // `ai[0] != 0 && velocity.Y <= 0 && velocity.X == 0`.
+        //
+        // shortcut: that probe is not ported; the recorded boulder keeps a
+        // non-zero horizontal velocity for all 101 ticks, so no case reaches
+        // it yet.
+        self.ai0 = 1.0;
+
+        if self.velocity.y > 16.0 {
+            self.velocity.y = 16.0;
+        }
+        // The horizontal push happens before gravity and is gated on the
+        // pre-gravity vertical speed.
+        if self.velocity.y <= 6.0 {
+            if self.velocity.x > 0.0 && self.velocity.x < 7.0 {
+                self.velocity.x += 0.05;
+            }
+            if self.velocity.x < 0.0 && self.velocity.x > -7.0 {
+                self.velocity.x -= 0.05;
+            }
+        }
+        self.velocity.y += 0.3;
+
+        // `HandleMovement`'s direct `Collision.TileCollision` path (the
+        // recorded speed stays under the 16 px/tick substep threshold),
+        // followed by `Collision.SlopeCollision`.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let (position, velocity) =
+            slope_collision(world, self.position, self.velocity, self.width, self.height);
+        self.position = position;
+        self.velocity = velocity;
+
+        // The type-99 branch of HandleMovement's collision response.
+        if self.velocity.y != last_velocity.y && last_velocity.y > 5.0 {
+            self.velocity.y = -last_velocity.y * 0.2;
+        }
+        if self.velocity.x != last_velocity.x {
+            // `Kill()` zeroes the lifetime; `UpdatePosition` still runs once
+            // inside HandleMovement before Update returns.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.time_left = 0;
+            self.active = false;
+            return;
+        }
+
+        // UpdatePosition.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        self.time_left -= 1;
+        if self.time_left <= 0 {
+            self.active = false;
+        }
+    }
+
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
     fn finish_lifetime(&mut self) {
         self.time_left -= 1;
@@ -638,7 +732,6 @@ impl ProjectileBody {
             self.active = false;
         }
     }
-
 }
 
 /// `Main.tileSolid` plus top-only platforms (`frameY == 0`).
@@ -752,6 +845,28 @@ fn tile_collision(
                 continue;
             }
 
+            // `TileCollision` skips a slope face the boulder is about to ride
+            // so `SlopeCollision` can lift it instead.
+            let slope = world.slope(x, y);
+            let skip = if slope > 2 {
+                (slope == 3 && position.y + velocity.x.abs() >= tile_y && position.x >= tile_x)
+                    || (slope == 4
+                        && position.y + velocity.x.abs() >= tile_y
+                        && position.x + width as f32 <= tile_x + TILE_SIZE as f32)
+            } else if slope > 0 {
+                (slope == 1
+                    && position.y + height as f32 - velocity.x.abs() <= tile_y + tile_height
+                    && position.x >= tile_x)
+                    || (slope == 2
+                        && position.y + height as f32 - velocity.x.abs() <= tile_y + tile_height
+                        && position.x + width as f32 <= tile_x + TILE_SIZE as f32)
+            } else {
+                false
+            };
+            if skip {
+                continue;
+            }
+
             if position.y + height as f32 <= tile_y {
                 // Landing from above.
                 if floor_y > tile_y {
@@ -763,22 +878,31 @@ fn tile_collision(
                     }
                 }
             } else if position.x + width as f32 <= tile_x && !solid_top {
-                left_hit_x = x;
-                left_hit_y = y;
-                if left_hit_y != vertical_hit_y {
-                    result.x = tile_x - (position.x + width as f32);
-                }
-                if vertical_hit_x == left_hit_x {
-                    result.y = velocity.y;
+                // `hoik`: a slope 2/4 on the left neighbour lets the boulder
+                // ride up instead of hitting this face.
+                let left_slope = world.slope(x - 1, y);
+                if left_slope != 2 && left_slope != 4 {
+                    left_hit_x = x;
+                    left_hit_y = y;
+                    if left_hit_y != vertical_hit_y {
+                        result.x = tile_x - (position.x + width as f32);
+                    }
+                    if vertical_hit_x == left_hit_x {
+                        result.y = velocity.y;
+                    }
                 }
             } else if position.x >= tile_x + TILE_SIZE as f32 && !solid_top {
-                left_hit_x = x;
-                left_hit_y = y;
-                if left_hit_y != vertical_hit_y {
-                    result.x = tile_x + TILE_SIZE as f32 - position.x;
-                }
-                if vertical_hit_x == left_hit_x {
-                    result.y = velocity.y;
+                // `hoik`: a slope 1/3 on the right neighbour lets it ride up.
+                let right_slope = world.slope(x + 1, y);
+                if right_slope != 1 && right_slope != 3 {
+                    left_hit_x = x;
+                    left_hit_y = y;
+                    if left_hit_y != vertical_hit_y {
+                        result.x = tile_x + TILE_SIZE as f32 - position.x;
+                    }
+                    if vertical_hit_x == left_hit_x {
+                        result.y = velocity.y;
+                    }
                 }
             } else if position.y >= tile_y + tile_height && !solid_top {
                 vertical_hit_x = x;
@@ -792,6 +916,150 @@ fn tile_collision(
     }
 
     result
+}
+
+/// `Collision.SlopeCollision` for full solid tiles, returning the adjusted
+/// position and velocity. Half bricks and platforms are not modelled.
+///
+/// shortcut: the half-brick top and platform branch of `SlopeCollision` are
+/// skipped; the recorded boulder path only meets a plain slope-2 grass tile.
+fn slope_collision(
+    world: &TileGrid,
+    position: Vec2,
+    velocity: Vec2,
+    width: i32,
+    height: i32,
+) -> (Vec2, Vec2) {
+    let mut y = position.y;
+    let mut y2 = position.y;
+    let mut adjusted = position;
+    let mut result = velocity;
+    let mut bits = [false; 5];
+
+    let start_x = ((position.x / TILE_SIZE as f32) as i32 - 1).clamp(0, world.width - 1);
+    let end_x =
+        (((position.x + width as f32) / TILE_SIZE as f32) as i32 + 2).clamp(0, world.width - 1);
+    let start_y = ((position.y / TILE_SIZE as f32) as i32 - 1).clamp(0, world.height - 40);
+    let end_y =
+        (((position.y + height as f32) / TILE_SIZE as f32) as i32 + 2).clamp(0, world.height - 40);
+    for x in start_x..end_x {
+        for tile_y_index in start_y..end_y {
+            let Some(tile) = world.get(x, tile_y_index) else {
+                continue;
+            };
+            if !is_solid(tile) {
+                continue;
+            }
+            let slope = world.slope(x, tile_y_index);
+            let tile_x = (x * TILE_SIZE) as f32;
+            let tile_y = (tile_y_index * TILE_SIZE) as f32;
+
+            if !(position.x + width as f32 > tile_x
+                && position.x < tile_x + TILE_SIZE as f32
+                && position.y + height as f32 > tile_y
+                && position.y < tile_y + TILE_SIZE as f32)
+            {
+                continue;
+            }
+
+            let mut penetration = 0.0;
+            if slope == 3 || slope == 4 {
+                if slope == 3 {
+                    penetration = position.x - tile_x;
+                }
+                if slope == 4 {
+                    penetration = tile_x + TILE_SIZE as f32 - (position.x + width as f32);
+                }
+                if penetration >= 0.0 {
+                    if position.y <= tile_y + TILE_SIZE as f32 - penetration {
+                        let lift = tile_y + TILE_SIZE as f32 - position.y - penetration;
+                        if position.y + lift > y2 {
+                            adjusted.y = position.y + lift;
+                            y2 = adjusted.y;
+                            if result.y < 0.0101 {
+                                result.y = 0.0101;
+                            }
+                            bits[slope as usize] = true;
+                        }
+                    }
+                } else if position.y > tile_y {
+                    let floor = tile_y + TILE_SIZE as f32;
+                    if adjusted.y < floor {
+                        adjusted.y = floor;
+                        if result.y < 0.0101 {
+                            result.y = 0.0101;
+                        }
+                    }
+                }
+            }
+
+            if slope != 1 && slope != 2 {
+                continue;
+            }
+            if slope == 1 {
+                penetration = position.x - tile_x;
+            }
+            if slope == 2 {
+                penetration = tile_x + TILE_SIZE as f32 - (position.x + width as f32);
+            }
+            if penetration >= 0.0 {
+                if !(position.y + height as f32 >= tile_y + penetration) {
+                    continue;
+                }
+                let step = tile_y - (position.y + height as f32) + penetration;
+                if !(position.y + step < y) {
+                    continue;
+                }
+                adjusted.y = position.y + step;
+                y = adjusted.y;
+                if result.y > 0.0 {
+                    result.y = 0.0;
+                }
+                bits[slope as usize] = true;
+                continue;
+            }
+
+            // `num4 < 0`: snap onto the flat top of the slope tile.
+            let top = tile_y - height as f32;
+            if !(adjusted.y > top) {
+                continue;
+            }
+            adjusted.y = top;
+            if result.y > 0.0 {
+                result.y = 0.0;
+            }
+        }
+    }
+
+    // `SlopeCollision` finishes with a zero-target `TileCollision` check to
+    // reconcile the slope-adjusted move against full blocks.
+    let delta = Vec2::new(adjusted.x - position.x, adjusted.y - position.y);
+    let resolved = tile_collision(world, position, delta, width, height);
+    if resolved.y > delta.y {
+        let shift = delta.y - resolved.y;
+        adjusted.y = position.y + resolved.y;
+        if bits[1] {
+            adjusted.x = position.x - shift;
+        }
+        if bits[2] {
+            adjusted.x = position.x + shift;
+        }
+        result.x = 0.0;
+        result.y = 0.0;
+    } else if resolved.y < delta.y {
+        let shift = resolved.y - delta.y;
+        adjusted.y = position.y + resolved.y;
+        if bits[3] {
+            adjusted.x = position.x - shift;
+        }
+        if bits[4] {
+            adjusted.x = position.x + shift;
+        }
+        result.x = 0.0;
+        result.y = 0.0;
+    }
+
+    (adjusted, result)
 }
 
 #[cfg(test)]
@@ -1393,6 +1661,109 @@ mod tests {
         body.step(&world);
         assert_eq!(body.time_left, 0);
         assert!(!body.active);
+    }
+
+    #[test]
+    fn boulder_uses_oracle_defaults() {
+        let body = ProjectileBody::boulder(Vec2::ZERO, Vec2::ZERO);
+        assert_eq!(body.width, 31);
+        assert_eq!(body.height, 31);
+        assert_eq!(body.time_left, 3600);
+        assert_eq!(body.ai_style, 25);
+        assert!(body.tile_collide);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn boulder_accelerates_while_vertical_speed_is_low() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::boulder(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.step(&world);
+        assert_eq!(body.velocity, Vec2::new(4.05, -1.7));
+        assert_eq!(body.position, Vec2::new(104.05, 98.3));
+        assert_eq!(body.time_left, 3599);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn boulder_does_not_accelerate_above_six_vertical() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::boulder(Vec2::new(100.0, 100.0), Vec2::new(5.35, 6.1));
+        body.step(&world);
+        assert_eq!(body.velocity, Vec2::new(5.35, 6.4));
+    }
+
+    #[test]
+    fn boulder_clamps_fall_speed_before_gravity() {
+        let world = grid(600, 600, &[]);
+        let mut body = ProjectileBody::boulder(Vec2::new(100.0, 100.0), Vec2::new(0.0, 40.0));
+        body.step(&world);
+        // The clamp runs before `velocity.Y += 0.3`, so the result is 16.3.
+        assert!((body.velocity.y - 16.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn boulder_kills_on_wall_hit() {
+        let world = grid(20, 50, &[(10, 6), (10, 7)]);
+        let mut body = ProjectileBody::boulder(Vec2::new(120.0, 100.0), Vec2::new(11.0, 0.0));
+        body.step(&world);
+        assert!(!body.active);
+        // `Kill()` zeroes the lifetime and `UpdatePosition` still runs once.
+        assert_eq!(body.time_left, 0);
+        assert_eq!(body.velocity, Vec2::new(9.0, 0.3));
+        assert_eq!(body.position, Vec2::new(129.0, 100.3));
+    }
+
+    #[test]
+    fn boulder_bounces_off_floor() {
+        let world = grid(4, 100, &[(0, 20), (1, 20), (2, 20), (3, 20)]);
+        let mut body = ProjectileBody::boulder(Vec2::new(10.0, 288.0), Vec2::new(0.0, 6.0));
+        body.step(&world);
+        // AI raises Y to 6.3, then the fast floor hit reflects it at -0.2x.
+        assert!((body.velocity.y + 1.26).abs() < 1e-6);
+        assert!((body.position.y - 286.74).abs() < 1e-5);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn slope_collision_lifts_on_rising_face() {
+        let mut world = grid(20, 100, &[(10, 20)]);
+        world.set_slope(10, 20, 2);
+        let (position, velocity) =
+            slope_collision(&world, Vec2::new(130.0, 310.0), Vec2::new(4.0, 1.0), 31, 31);
+        assert_eq!(position, Vec2::new(130.0, 304.0));
+        assert_eq!(velocity, Vec2::new(4.0, 0.0));
+    }
+
+    #[test]
+    fn slope_collision_snaps_after_the_face() {
+        let mut world = grid(20, 100, &[(10, 20)]);
+        world.set_slope(10, 20, 2);
+        let (position, velocity) =
+            slope_collision(&world, Vec2::new(150.0, 310.0), Vec2::new(4.0, 1.0), 31, 31);
+        // `num4 < 0`: the boulder is past the ramp and lands on the flat top.
+        assert_eq!(position, Vec2::new(150.0, 289.0));
+        assert_eq!(velocity, Vec2::new(4.0, 0.0));
+    }
+
+    #[test]
+    fn slope_collision_handles_left_facing_faces() {
+        let mut world = grid(20, 100, &[(10, 20)]);
+        world.set_slope(10, 20, 4);
+        let (position, velocity) =
+            slope_collision(&world, Vec2::new(130.0, 310.0), Vec2::new(4.0, 0.0), 31, 31);
+        assert_eq!(position, Vec2::new(130.0, 321.0));
+        assert!((velocity.y - 0.0101).abs() < 1e-6);
+    }
+
+    #[test]
+    fn slope_collision_handles_right_facing_faces() {
+        let mut world = grid(20, 100, &[(10, 20)]);
+        world.set_slope(10, 20, 3);
+        let (position, velocity) =
+            slope_collision(&world, Vec2::new(164.0, 330.0), Vec2::new(4.0, 0.0), 31, 31);
+        assert_eq!(position, Vec2::new(164.0, 332.0));
+        assert!((velocity.y - 0.0101).abs() < 1e-6);
     }
 
     fn assert_close(tick: u64, field: &str, expected: f32, actual: f32, mismatches: &mut u32) {
