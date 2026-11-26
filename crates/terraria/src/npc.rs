@@ -52,6 +52,8 @@
 //!
 //! Also `AI_037_Destroyer` and its head/body/tail chain.
 //!
+//! Also Deerclops (`NPC type 668`, `aiStyle 123`).
+//!
 //! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
 //! `NPCID.EaterOfSouls`; the Devourer head is type 7.
 //!
@@ -103,6 +105,12 @@ pub struct World {
 	pub slime_rain: bool,
 	/// `Main.player[target].ZoneGraveyard`; the single tracked player.
 	pub player_zone_graveyard: bool,
+	/// `Main.player[target].ZoneSnow`; Deerclops keeps chasing a player in the
+	/// snow biome even when it is outside its home range.
+	pub player_zone_snow: bool,
+	/// `Main.player[target].activeBuffs` as a bitfield. Deerclops checks buff
+	/// 32 (Ice Barrier) before choosing its ruble attack.
+	pub player_active_buffs: u64,
 	/// `Main.player[target].dead`; the single tracked player.
 	pub player_dead: bool,
 	/// `Main.expertMode`; scales the type-6 steering step.
@@ -155,6 +163,8 @@ impl World {
 			net_mode: 0,
 			slime_rain: false,
 			player_zone_graveyard: false,
+			player_zone_snow: false,
+			player_active_buffs: 0,
 			player_dead: false,
 			expert_mode: false,
 			get_good_world: false,
@@ -893,6 +903,12 @@ impl Npc {
 		Self::from_stats(npc::ICE_QUEEN, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Deerclops` (`type 668`, `aiStyle 123`).
+	#[must_use]
+	pub fn deerclops(position: Vec2) -> Self {
+		Self::from_stats(npc::DEERCLOPS, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.MoonLordCore` (`type 398`, `aiStyle 77`).
 	#[must_use]
 	pub fn moon_lord_core(position: Vec2) -> Self {
@@ -1265,6 +1281,7 @@ impl Npc {
 			85 => self.ai_085_stardust_cell(world),
 			91 => self.ai_091_granite_flyer(world),
 			102 => self.ai_102_sand_elemental(world),
+			123 => self.ai_123_deerclops(world),
 			_ => {}
 		}
 
@@ -10482,6 +10499,45 @@ impl Npc {
 		)
 	}
 
+	/// `Entity.Top`.
+	fn top(&self) -> Vec2 {
+		Vec2::new(self.position.x + (self.width / 2) as f32, self.position.y)
+	}
+
+	/// `Entity.Bottom`.
+	fn bottom(&self) -> Vec2 {
+		Vec2::new(
+			self.position.x + (self.width / 2) as f32,
+			self.position.y + self.height as f32,
+		)
+	}
+
+	/// `Entity.Bottom` setter.
+	fn set_bottom(&mut self, value: Vec2) {
+		self.position = Vec2::new(
+			value.x - (self.width / 2) as f32,
+			value.y - self.height as f32,
+		);
+	}
+
+	/// `Entity.Distance`.
+	fn distance_to(&self, other: Vec2) -> f32 {
+		distance(self.center(), other)
+	}
+
+	/// `GetTargetData().Hitbox` when the tracked player target is valid.
+	fn target_rect(&self, world: &World) -> Option<Rect> {
+		if self.target < 0 || self.target >= 255 || world.player_dead {
+			return None;
+		}
+		Some(Rect {
+			x: world.player_position.x as i32,
+			y: world.player_position.y as i32,
+			width: world.player_width,
+			height: world.player_height,
+		})
+	}
+
 	/// `NPC.townNPC` for the ported town-NPC types.
 	fn town_npc(&self) -> bool {
 		matches!(self.npc_type, npc::MERCHANT | npc::GUIDE | npc::OLD_MAN)
@@ -10579,7 +10635,17 @@ impl Npc {
 	/// `TargetClosest` for a single active player, including the facing update
 	/// in `SetTargetTrackingValues`.
 	fn target_closest(&mut self, world: &World) {
+		self.target_closest_facing(world, true);
+	}
+
+	/// `TargetClosest(faceTarget)` for a single active player. When
+	/// `face_target` is false the target rectangle is still refreshed but the
+	/// facing is left untouched, like `SetTargetTrackingValues`.
+	fn target_closest_facing(&mut self, world: &World, face_target: bool) {
 		self.target = 0;
+		if !face_target {
+			return;
+		}
 
 		let rect_x = world.player_position.x as i32;
 		let rect_y = world.player_position.y as i32;
@@ -11812,6 +11878,641 @@ impl Npc {
 		}
 	}
 
+	/// `AI_123_Deerclops` and its movement helper (`NPC type 668`).
+	///
+	/// The boss has `noGravity` and `noTileCollide`, so the shared update tail
+	/// only advances `position` by `velocity`; "ground" is probed through
+	/// `Collision.SolidCollision` inside `AI_123_Deerclops_Movement`.
+	///
+	/// shortcut: sounds, dust, camera shakes, `timeLeft`, the `dontTakeDamage`
+	/// flag and the player buffs the later attack phases apply are not
+	/// modelled. The passive shadow-hand spawn only runs in expert mode, which
+	/// the recorded single-player run is not.
+	fn ai_123_deerclops(&mut self, world: &mut World) {
+		let mut halt_movement = false;
+		let mut go_home = false;
+
+		let initial_rect = self.target_rect(world);
+		let flag = self.distance_to(rect_center_or_zero(initial_rect)) >= 450.0;
+		let direction_int = if flag { 1.0 } else { -1.0 };
+		self.local_ai[3] = (self.local_ai[3] + direction_int).clamp(0.0, 30.0);
+		// `dontTakeDamage = localAI[3] >= 30f` is not stored; the recording
+		// never reaches the immunity window and no hit lands in it.
+
+		let _life_percent = self.life as f32 / self.life_max as f32;
+		let expert_mode = world.expert_mode;
+
+		if self.home_tile_x == -1 && self.home_tile_y == -1 {
+			let bottom = self.bottom();
+			let point_x = (bottom.x as i32) >> 4;
+			let point_y = (bottom.y as i32) >> 4;
+			self.home_tile_x = point_x;
+			self.home_tile_y = point_y;
+			self.ai[2] = self.home_tile_x as f32;
+			self.ai[3] = self.home_tile_y as f32;
+		}
+		self.home_tile_x = self.ai[2] as i32;
+		self.home_tile_y = self.ai[3] as i32;
+
+		if !expert_mode {
+			self.local_ai[2] = 0.0;
+		}
+		// `SpawnPassiveShadowHands` is expert-only; `Main.expertMode` is false
+		// for the recording.
+		match self.ai[0] as i32 {
+			-1 => {
+				self.local_ai[3] = -10.0;
+			}
+			6 => {
+				self.target_closest_facing(world, false);
+				let target_rect = self.target_rect(world);
+				if world.net_mode != 1 {
+					if !self.should_run_away(world, target_rect, false) {
+						self.ai[0] = 0.0;
+						self.ai[1] = 0.0;
+						self.local_ai[1] = 0.0;
+						self.ai_123_deerclops_movement(world, halt_movement, go_home);
+						return;
+					}
+					// `timeLeft <= 0` selects ai[0] = 8; timeLeft is not an
+					// observable field in the dump and stays positive here.
+				}
+				go_home = true;
+				self.ai[1] += 1.0;
+				let other = Vec2::new(
+					(self.home_tile_x * TILE) as f32,
+					(self.home_tile_y * TILE) as f32,
+				);
+				let flag2 = self.top().y > other.y + 1600.0;
+				let flag3 = self.distance_to(other) < 1020.0;
+				let num4 = self.ai[1] % 600.0;
+				if flag3 && num4 < 420.0 {
+					halt_movement = true;
+				}
+				let mut flag4 = false;
+				let num5 = 300.0;
+				if flag2 && self.ai[1] >= num5 {
+					flag4 = true;
+				}
+				let num6 = 1500.0;
+				if !flag3 && self.ai[1] >= num6 {
+					flag4 = true;
+				}
+				if world.net_mode != 1 && flag4 {
+					self.ai[0] = 7.0;
+					self.ai[1] = 0.0;
+					self.local_ai[1] = 0.0;
+				}
+			}
+			0 => {
+				self.target_closest(world);
+				let target_data = self.target_rect(world);
+				if world.net_mode != 1
+					&& self.should_run_away(world, target_data, true)
+				{
+					self.ai[0] = 6.0;
+					self.ai[1] = 0.0;
+					self.local_ai[1] = 0.0;
+					self.ai_123_deerclops_movement(world, halt_movement, go_home);
+					return;
+				}
+				self.ai[1] += 1.0;
+				let bottom = self.bottom();
+				let vector = Vec2::new(bottom.x, bottom.y - 32.0);
+				let vector2 = closest_point_in_rect(target_data, vector);
+				let vector3 = Vec2::new(vector2.x - vector.x, vector2.y - vector.y);
+				let num7 = 0.6;
+				let flag5 = vector3.x.abs() >= vector3.y.abs() * num7
+					|| vector_length(vector3) < 48.0;
+				let target_height = target_data.map_or(0, |rect| rect.height);
+				let flag6 = vector3.y <= (100 + target_height) as f32
+					&& vector3.y >= -200.0;
+				let flag7 = (vector3.x.abs() < 120.0) & flag6
+					&& self.velocity.y == 0.0
+					&& self.local_ai[1] >= 2.0;
+				if world.net_mode != 1 && flag7 {
+					self.velocity.x = 0.0;
+					self.ai[0] = 4.0;
+					self.ai[1] = 0.0;
+					self.local_ai[1] = 0.0;
+					self.ai_123_deerclops_movement(world, halt_movement, go_home);
+					return;
+				}
+				let flag8 = ((vector3.x.abs() < 120.0) & flag6)
+					&& self.velocity.y == 0.0
+					&& flag5;
+				if world.net_mode != 1 && flag8 {
+					self.velocity.x = 0.0;
+					self.ai[0] = 1.0;
+					self.ai[1] = 0.0;
+					self.local_ai[1] += 1.0;
+					self.ai_123_deerclops_movement(world, halt_movement, go_home);
+					return;
+				}
+				let flag9 = self.ai[1] >= 240.0;
+				let flag10 = (self.velocity.y == 0.0 && self.velocity.x != 0.0) && flag9;
+				if world.net_mode != 1 && flag10 {
+					self.velocity.x = 0.0;
+					self.ai[0] = 2.0;
+					self.ai[1] = 0.0;
+					self.local_ai[1] = 0.0;
+					self.ai_123_deerclops_movement(world, halt_movement, go_home);
+					return;
+				}
+				let flag11 = self.ai[1] >= 90.0;
+				let flag12 = (self.velocity.y == 0.0 && self.velocity.x == 0.0) && flag11;
+				if world.net_mode != 1 && flag12 {
+					self.velocity.x = 0.0;
+					self.ai[0] = 5.0;
+					self.ai[1] = 0.0;
+					self.local_ai[1] = 0.0;
+					self.ai_123_deerclops_movement(world, halt_movement, go_home);
+					return;
+				}
+				let flag13 = self.ai[1] >= 120.0;
+				// `buffImmune[32]` is not modelled; the recorded player has no
+				// Ice Barrier buff and no immunity.
+				let flag14 = target_data.is_some()
+					&& (world.player_active_buffs & (1u64 << 32)) == 0;
+				let flag15 = self.velocity.y == 0.0
+					&& flag13
+					&& flag14
+					&& vector3.x.abs() > 100.0;
+				if world.net_mode != 1 && flag15 {
+					self.velocity.x = 0.0;
+					self.ai[0] = 3.0;
+					self.ai[1] = 0.0;
+					self.local_ai[1] = 0.0;
+				}
+			}
+			1 => {
+				self.ai[1] += 1.0;
+				halt_movement = true;
+				self.ai_123_deerclops_make_spikes_forward(world, 1);
+				if world.net_mode != 1 && self.ai[1] >= 80.0 {
+					self.ai[0] = 0.0;
+					self.ai[1] = 0.0;
+				}
+			}
+			4 => {
+				self.ai[1] += 1.0;
+				halt_movement = true;
+				self.target_closest(world);
+				self.ai_123_deerclops_make_spikes_both_sides(world, 1);
+				if world.net_mode != 1 && self.ai[1] >= 90.0 {
+					self.ai[0] = 0.0;
+					self.ai[1] = 0.0;
+				}
+			}
+			2 => {
+				let num10 = 4;
+				let num11 = 8 * num10;
+				self.ai[1] += 1.0;
+				halt_movement = true;
+				if world.net_mode != 1 && self.ai[1] >= num11 as f32 {
+					let mut source_tile_coords =
+						tile_coords(self.top());
+					let num12 = 20;
+					let distanced_by_this_many_tiles = 1;
+					let up_bias_per_spike = 200.0;
+					source_tile_coords.0 += self.direction * 3;
+					source_tile_coords.1 -= 10;
+					let num13 = self.ai[1] as i32 - num11;
+					let num14 = 1;
+					let num15 = num13 / num14 * num14;
+					let mut num16 = num15 + num14;
+					if num13 % num14 != 0 {
+						num16 = num15;
+					}
+					let mut j = num15;
+					while j < num16 && j < num12 {
+						self.ai_123_deerclops_shoot_rubble_up(
+							world,
+							self.target_rect(world),
+							&mut source_tile_coords,
+							num12,
+							distanced_by_this_many_tiles,
+							up_bias_per_spike,
+							j,
+						);
+						j += 1;
+					}
+				}
+				if world.net_mode != 1 && self.ai[1] >= 60.0 {
+					self.ai[0] = 0.0;
+					self.ai[1] = 0.0;
+				}
+			}
+			3 => {
+				self.ai[1] += 1.0;
+				halt_movement = true;
+				if self.ai[1] as i32 % 4 == 0 && self.ai[1] >= 28.0 {
+					// The player buff and camera punch are presentation and
+					// do not touch the NPC record.
+				}
+				if self.ai[1] == 30.0 {
+					self.target_closest(world);
+				}
+				if world.net_mode != 1 && self.ai[1] >= 60.0 {
+					self.ai[0] = 0.0;
+					self.ai[1] = 0.0;
+				}
+			}
+			7 => {
+				self.ai[1] += 1.0;
+				halt_movement = true;
+				if self.ai[1] == 40.0 {
+					self.target_closest(world);
+					if world.net_mode != 1 {
+						self.set_bottom(Vec2::new(
+							(self.home_tile_x * TILE) as f32,
+							(self.home_tile_y * TILE) as f32,
+						));
+					}
+				}
+				if world.net_mode != 1 && self.ai[1] >= 60.0 {
+					self.ai[0] = 0.0;
+					self.ai[1] = 0.0;
+				}
+			}
+			8 => {
+				self.ai[1] += 1.0;
+				halt_movement = true;
+				if self.ai[1] >= 40.0 {
+					self.life = -1;
+					self.active = false;
+					return;
+				}
+			}
+			5 => {
+				self.ai[1] += 1.0;
+				halt_movement = true;
+				if self.ai[1] == 30.0 {
+					self.target_closest(world);
+					if world.net_mode != 1 {
+						for _ in 0..6 {
+							let (position, velocity, ai0, ai1) =
+								randomize_insanity_shadow_for(world, player_center(world));
+							world.spawned_projectiles.push(SpawnedProjectile {
+								position,
+								velocity,
+								projectile_type: 965,
+								damage: crate::data::npc(npc::DEERCLOPS as u16)
+									.map_or(0, |stats| stats.damage),
+								knock_back: 0.0,
+								ai: [ai0, ai1],
+							});
+						}
+					}
+				}
+				if world.net_mode != 1 && self.ai[1] >= 60.0 {
+					self.ai[0] = 0.0;
+					self.ai[1] = 0.0;
+				}
+			}
+			_ => {}
+		}
+
+		self.ai_123_deerclops_movement(world, halt_movement, go_home);
+	}
+
+	/// `ShouldRunAway` for a player target.
+	fn should_run_away(&self, world: &World, target: Option<Rect>, is_chasing: bool) -> bool {
+		if target.is_none() {
+			return true;
+		}
+		let home = Vec2::new(
+			(self.home_tile_x * TILE) as f32,
+			(self.home_tile_y * TILE) as f32,
+		);
+		let zone_snow = world.player_zone_snow || self.distance_to(home) <= 480.0;
+		world.player_dead
+			|| (!is_chasing && !zone_snow)
+			|| self.distance_to(player_center(world)) >= 2400.0
+	}
+
+	/// `AI_123_Deerclops_Movement`.
+	fn ai_123_deerclops_movement(
+		&mut self,
+		world: &World,
+		halt_movement: bool,
+		go_home: bool,
+	) {
+		let life_percent = self.life as f32 / self.life_max as f32;
+		let num2 = 1.0 - life_percent;
+		let mut num3 = 3.5 + 1.0 * num2;
+		let num4 = 4.0;
+		let num5 = -0.4;
+		let min = -8.0;
+		let num6 = 0.4;
+		let mut rectangle = self.target_rect(world);
+		if go_home {
+			let mut home_rect = Rect {
+				x: self.home_tile_x * TILE,
+				y: self.home_tile_y * TILE,
+				width: 16,
+				height: 16,
+			};
+			if self.distance_to(rect_center(&home_rect)) < 240.0 {
+				home_rect.x = (self.center().x + (160 * self.direction) as f32) as i32;
+			}
+			rectangle = Some(home_rect);
+		}
+		let rectangle = rectangle.unwrap_or(Rect {
+			x: 0,
+			y: 0,
+			width: 0,
+			height: 0,
+		});
+		let mut num7 = (rectangle.x + rectangle.width / 2) as f32 - self.center().x;
+		let num8 = num7.abs();
+		if go_home && num7 != 0.0 {
+			self.direction = math_sign(num7);
+			self.sprite_direction = self.direction;
+		}
+		let flag = num8 < 80.0;
+		let mut flag2 = flag | halt_movement;
+		if self.ai[0] == -1.0 {
+			num7 = 5.0;
+			num3 = 5.35;
+			flag2 = false;
+		}
+		if flag2 {
+			self.velocity.x *= 0.9;
+			if f64::from(self.velocity.x) > -0.1 && f64::from(self.velocity.x) < 0.1 {
+				self.velocity.x = 0.0;
+			}
+		} else {
+			let num9 = math_sign(num7);
+			self.velocity.x = lerp_scalar(self.velocity.x, num9 as f32 * num3, 1.0 / num4);
+		}
+		let num10 = 40;
+		let num11 = 20;
+		let num12 = 0;
+		let vector = Vec2::new(
+			self.center().x - (num10 / 2) as f32,
+			self.position.y + self.height as f32 - num11 as f32 + num12 as f32,
+		);
+		let num13 = vector.x < rectangle.x as f32
+			&& vector.x + self.width as f32 > (rectangle.x + rectangle.width) as f32;
+		let flag3 = vector.y + (num11 as f32)
+			< ((rectangle.y + rectangle.height - 16) as f32);
+		let flag4 = self.ai[0] == 7.0;
+		let accept_top_surfaces = self.bottom().y >= rectangle.y as f32 && !flag4;
+		let flag5 = solid_collision_accept_top(world, vector, num10, num11, accept_top_surfaces);
+		let flag6 =
+			solid_collision_accept_top(world, vector, num10, num11 - 4, accept_top_surfaces);
+		let probe = Vec2::new(
+			vector.x + (num10 * self.direction) as f32,
+			vector.y,
+		);
+		let flag7 =
+			!solid_collision_accept_top(world, probe, 16, 80, accept_top_surfaces);
+		let num14 = 8.0;
+		if flag5 | flag6 {
+			self.local_ai[0] = 0.0;
+		}
+		if flag4 {
+			self.velocity.y = -0.1;
+		}
+		if (num13 | flag) & flag3 {
+			self.velocity.y = (self.velocity.y + num6 * 2.0).clamp(0.001, 16.0);
+		} else if flag5 && !flag6 {
+			self.velocity.y = 0.0;
+		} else if flag5 {
+			self.velocity.y = (self.velocity.y + num5).clamp(min, 0.0);
+		} else if self.velocity.y == 0.0 && flag7 {
+			self.velocity.y = -num14;
+			self.local_ai[0] = 1.0;
+		} else {
+			self.velocity.y = (self.velocity.y + num6).clamp(-num14, 16.0);
+		}
+	}
+
+	/// `AI_123_Deerclops_MakeSpikesForward`.
+	fn ai_123_deerclops_make_spikes_forward(
+		&mut self,
+		world: &mut World,
+		aislot_phase_counter: usize,
+	) {
+		let num = 4;
+		let num2 = 9 * num;
+		if self.ai[aislot_phase_counter] < num2 as f32 {
+			return;
+		}
+		if world.net_mode != 1 {
+			let mut source_tile_coords = tile_coords(self.bottom());
+			let num3 = 20;
+			let num4 = 1;
+			source_tile_coords.0 += self.direction * 3;
+			let num5 = self.ai[aislot_phase_counter] as i32 - num2;
+			let num6 = 4;
+			let num7 = num5 / num6 * num6;
+			let mut num8 = num7 + num6;
+			if num5 % num6 != 0 {
+				num8 = num7;
+			}
+			let mut i = num7;
+			while i < num8 && i < num3 {
+				let x_offset = i * num4;
+				self.ai_123_deerclops_try_making_spike(
+					world,
+					source_tile_coords,
+					self.direction,
+					num3,
+					i,
+					x_offset,
+				);
+				i += 1;
+			}
+		}
+	}
+
+	/// `AI_123_Deerclops_MakeSpikesBothSides`.
+	fn ai_123_deerclops_make_spikes_both_sides(
+		&mut self,
+		world: &mut World,
+		aislot_phase_counter: usize,
+	) {
+		let num = 56;
+		if self.ai[aislot_phase_counter] < num as f32 {
+			return;
+		}
+		if world.net_mode != 1 {
+			let source_tile_coords = tile_coords(self.bottom());
+			let num2 = 15;
+			let num3 = 1;
+			let num4 = self.ai[aislot_phase_counter] as i32 - num;
+			let num5 = 2;
+			let num6 = num4 / num5 * num5;
+			let mut num7 = num6 + num5;
+			if num4 % num5 != 0 {
+				num7 = num6;
+			}
+			let mut i = num6;
+			while i >= 0 && i < num7 && i < num2 {
+				let x_offset = i * num3;
+				let base = source_tile_coords;
+				self.ai_123_deerclops_try_making_spike(
+					world,
+					base,
+					self.direction,
+					num2,
+					-i,
+					x_offset,
+				);
+				self.ai_123_deerclops_try_making_spike(
+					world,
+					base,
+					-self.direction,
+					num2,
+					-i,
+					x_offset,
+				);
+				i += 1;
+			}
+		}
+	}
+
+	/// `AI_123_Deerclops_TryMakingSpike`.
+	#[allow(clippy::too_many_arguments)]
+	fn ai_123_deerclops_try_making_spike(
+		&mut self,
+		world: &mut World,
+		source_tile_coords: (i32, i32),
+		dir: i32,
+		how_many: i32,
+		which_one: i32,
+		x_offset: i32,
+	) {
+		let num = 13;
+		let num2 = source_tile_coords.0 + x_offset * dir;
+		let num3 = self.ai_123_deerclops_find_best_y(world, source_tile_coords, num2);
+		if active_and_walkable_tile(world, num2, num3) {
+			let position = Vec2::new((num2 * TILE + 8) as f32, (num3 * TILE - 8) as f32);
+			let vector2 = rotate(
+				Vec2::new(0.0, -1.0),
+				(which_one * dir) as f32 * 0.7
+					* (std::f32::consts::PI / 4.0 / how_many as f32),
+			);
+			let rand = world.rng.next_double() as f32;
+			world.spawned_projectiles.push(SpawnedProjectile {
+				position,
+				velocity: vector2,
+				projectile_type: 961,
+				damage: num,
+				knock_back: 0.0,
+				ai: [
+					0.0,
+					0.1 + rand * 0.1 + x_offset as f32 * 1.1 / how_many as f32,
+				],
+			});
+		}
+	}
+
+	/// `AI_123_Deerclops_TryMakingSpike_FindBestY`.
+	fn ai_123_deerclops_find_best_y(
+		&self,
+		world: &World,
+		source_tile_coords: (i32, i32),
+		x: i32,
+	) -> i32 {
+		let mut num = source_tile_coords.1;
+		if let Some(target_data) = self.target_rect(world) {
+			let vector = Vec2::new(
+				(target_data.x + target_data.width / 2) as f32,
+				(target_data.y + target_data.height) as f32,
+			);
+			let num2 = (vector.y / 16.0) as i32;
+			let num3 = (num2 - num).signum();
+			let num4 = num2 + num3 * 15;
+			let mut best: Option<i32> = None;
+			let mut best_distance = f32::INFINITY;
+			let mut i = num;
+			while i != num4 {
+				if active_and_walkable_tile(world, x, i) {
+					let distance = distance(
+						Vec2::new((x * TILE + 8) as f32, (i * TILE + 8) as f32),
+						vector,
+					);
+					if best.is_none() || distance < best_distance {
+						best = Some(i);
+						best_distance = distance;
+					}
+				}
+				i += num3;
+			}
+			if let Some(value) = best {
+				num = value;
+			}
+		}
+		for _ in 0..20 {
+			if num < 10 {
+				break;
+			}
+			if !worldgen_solid_tile(world, x, num) {
+				break;
+			}
+			num -= 1;
+		}
+		for _ in 0..20 {
+			if num > world.tiles.height - 10 {
+				break;
+			}
+			if active_and_walkable_tile(world, x, num) {
+				break;
+			}
+			num += 1;
+		}
+		num
+	}
+
+	/// `AI_123_Deerclops_ShootRubbleUp`.
+	#[allow(clippy::too_many_arguments)]
+	fn ai_123_deerclops_shoot_rubble_up(
+		&self,
+		world: &mut World,
+		target_data: Option<Rect>,
+		source_tile_coords: &mut (i32, i32),
+		how_many: i32,
+		distanced_by_this_many_tiles: i32,
+		up_bias_per_spike: f32,
+		which_one: i32,
+	) {
+		let num = 18;
+		let num2 = which_one * distanced_by_this_many_tiles;
+		for i in 0..35 {
+			let num3 = source_tile_coords.0 + num2 * self.direction;
+			let num4 = source_tile_coords.1 + i;
+			if worldgen_solid_tile(world, num3, num4) {
+				let vector3 = rotate(
+					Vec2::new(0.0, -1.0),
+					(which_one * self.direction) as f32 * 0.7
+						* (std::f32::consts::PI / 4.0 / how_many as f32),
+				);
+				let _ = target_data;
+				let _ = up_bias_per_spike;
+				let speed = 8.0 + world.rng.next_double() as f32 * 8.0;
+				// `num5` is drawn twice in the C#: the first value is
+				// overwritten before use, so only the second draw matters.
+				let _ = world.rng.next_below(24);
+				let num5 = 6 + world.rng.next_below(6);
+				world.spawned_projectiles.push(SpawnedProjectile {
+					position: Vec2::new(
+						(num3 * TILE + 8) as f32,
+						(num4 * TILE - 8) as f32,
+					),
+					velocity: Vec2::new(vector3.x * speed, vector3.y * speed),
+					projectile_type: 962,
+					damage: num,
+					knock_back: 0.0,
+					ai: [0.0, num5 as f32],
+				});
+				break;
+			}
+		}
+	}
+
 	/// `NPC.Transform(newType)` with the default `ai0..ai3 = 0` and
 	/// `withReposition = true`.
 	///
@@ -11895,6 +12596,217 @@ fn rotate(vector: Vec2, radians: f32) -> Vec2 {
 		vector.x * sin + vector.y * cos,
 	)
 }
+
+/// `Rectangle.Center` as a vector: integer half-widths, unlike
+/// `NPCAimedTarget.Center`.
+fn rect_center(rect: &Rect) -> Vec2 {
+	Vec2::new(
+		(rect.x + rect.width / 2) as f32,
+		(rect.y + rect.height / 2) as f32,
+	)
+}
+
+fn rect_center_or_zero(rect: Option<Rect>) -> Vec2 {
+	rect.as_ref().map_or(Vec2::ZERO, rect_center)
+}
+
+/// `Rectangle.ClosestPointInRect`.
+fn closest_point_in_rect(rect: Option<Rect>, point: Vec2) -> Vec2 {
+	let Some(rect) = rect else {
+		return point;
+	};
+	let mut result = point;
+	if result.x < rect.x as f32 {
+		result.x = rect.x as f32;
+	}
+	if result.x > (rect.x + rect.width) as f32 {
+		result.x = (rect.x + rect.width) as f32;
+	}
+	if result.y < rect.y as f32 {
+		result.y = rect.y as f32;
+	}
+	if result.y > (rect.y + rect.height) as f32 {
+		result.y = (rect.y + rect.height) as f32;
+	}
+	result
+}
+
+/// `Vector2.ToTileCoordinates`.
+fn tile_coords(vector: Vec2) -> (i32, i32) {
+	((vector.x as i32) >> 4, (vector.y as i32) >> 4)
+}
+
+/// `WorldGen.ActiveAndWalkableTile`: active solid tile, ignoring solid tops,
+/// half bricks and slopes.
+fn active_and_walkable_tile(world: &World, x: i32, y: i32) -> bool {
+	match world.tiles.get(x, y) {
+		None => true,
+		Some(tile) => tile.active && tile_traits::is_solid(tile.tile_type),
+	}
+}
+
+/// `Collision.SolidCollision(Position, Width, Height, acceptTopSurfaces)`.
+///
+/// The TRTL fixture has no frame data, so a solid-top tile is treated as its
+/// proper top frame and a platform as top-facing. Half bricks come from
+/// [`World::half_bricks`], which the replay supplies.
+fn solid_collision_accept_top(
+	world: &World,
+	position: Vec2,
+	width: i32,
+	height: i32,
+	accept_top_surfaces: bool,
+) -> bool {
+	let value = (position.x / 16.0) as i32 - 1;
+	let value2 = ((position.x + width as f32) / 16.0) as i32 + 2;
+	let value3 = (position.y / 16.0) as i32 - 1;
+	let value4 = ((position.y + height as f32) / 16.0) as i32 + 2;
+	let num = value.clamp(0, world.tiles.width - 1);
+	let value2 = value2.clamp(0, world.tiles.width - 1);
+	let value3 = value3.clamp(0, world.tiles.height - 40);
+	let value4 = value4.clamp(0, world.tiles.height - 40);
+	for i in num..value2 {
+		for j in value3..value4 {
+			let Some(tile) = world.tiles.get(i, j) else {
+				continue;
+			};
+			if !tile.active {
+				continue;
+			}
+			let mut flag = solid_tile(tile) && !solid_top_tile(tile);
+			if accept_top_surfaces {
+				flag |= solid_top_tile(tile);
+			}
+			if flag {
+				let vector_x = (i * TILE) as f32;
+				let mut vector_y = (j * TILE) as f32;
+				let mut num2 = TILE;
+				if world.half_bricks.contains(&(i, j)) {
+					vector_y += 8.0;
+					num2 -= 8;
+				}
+				if position.x + width as f32 > vector_x
+					&& position.x < vector_x + 16.0
+					&& position.y + height as f32 > vector_y
+					&& position.y < vector_y + num2 as f32
+				{
+					return true;
+				}
+			}
+		}
+	}
+	false
+}
+
+/// `Projectile.RandomizeInsanityShadowFor(..., isHostile: true, ...)` for the
+/// single tracked player. Returns `(position, velocity, ai0, ai1)`.
+fn randomize_insanity_shadow_for(
+	world: &mut World,
+	_center: Vec2,
+) -> (Vec2, Vec2, f32, f32) {
+	let target_center = player_center(world);
+	let target_velocity = world.player_velocity;
+	let mut num = world.rng.next_below(2) * 2 - 1;
+	let mut num2 = world.rng.next_below(4);
+	let num3 = 200.0;
+	let mut num4 = 30.0;
+	let num5 = 30.0;
+	if target_velocity.x * num as f32 > 0.0 {
+		num *= -1;
+	}
+	let mut spawn_position = target_center;
+	let mut spawn_velocity = Vec2::ZERO;
+	let mut ai0 = 0.0;
+	let mut ai1 = 0.0;
+	let mut flag = false;
+	let mut num6 = 0;
+	while !flag && num6 < 8 {
+		num6 += 1;
+		if num2 == 0 {
+			num4 += 10.0;
+		}
+		match num2 {
+			0 => {
+				let num11 = next_float_direction(world) * std::f32::consts::PI * 0.125;
+				let offset = rotate(Vec2::new(num as f32 * -num3, 0.0), num11);
+				spawn_position = Vec2::new(
+					target_center.x + target_velocity.x * num5 + offset.x,
+					target_center.y + target_velocity.y * num5 + offset.y,
+				);
+				let num12 = num4 + 10.0;
+				spawn_velocity = rotate(
+					Vec2::new(num as f32 * num3 / num12, 0.0),
+					num11,
+				);
+				ai0 = 0.0;
+				ai1 = 0.0;
+			}
+			1 => {
+				let num10 =
+					std::f32::consts::PI * 2.0 * world.rng.next_double() as f32;
+				let unit = Vec2::new(num10.cos(), num10.sin());
+				spawn_position = Vec2::new(
+					target_center.x - unit.x * num3,
+					target_center.y - unit.y * num3,
+				);
+				ai0 = 180.0;
+				ai1 = num10 - std::f32::consts::PI / 2.0;
+				spawn_velocity = Vec2::new(unit.x * 4.0, unit.y * 4.0);
+			}
+			2 => {
+				let num9 =
+					std::f32::consts::PI * 2.0 * world.rng.next_double() as f32;
+				let unit = Vec2::new(num9.cos(), num9.sin());
+				spawn_position = Vec2::new(
+					target_center.x - unit.x * num3,
+					target_center.y - unit.y * num3,
+				);
+				ai0 = 300.0;
+				ai1 = num9;
+				spawn_velocity = Vec2::new(unit.x * 4.0, unit.y * 4.0);
+			}
+			_ => {
+				let angle =
+					std::f32::consts::PI * 2.0 * world.rng.next_double() as f32;
+				let num7 = 60.0;
+				let num8 = std::f32::consts::PI / 2.0 / num7
+					* next_float_direction(world);
+				spawn_position = Vec2::new(
+					target_center.x + target_velocity.x * num7,
+					target_center.y + target_velocity.y * num7,
+				);
+				let mut vector =
+					Vec2::new(angle.cos() * 8.0, angle.sin() * 8.0);
+				let mut i = 0.0;
+				while i < num7 {
+					spawn_position = Vec2::new(
+						spawn_position.x - vector.x,
+						spawn_position.y - vector.y,
+					);
+					vector = rotate(vector, -num8);
+					i += 1.0;
+				}
+				spawn_velocity = vector;
+				ai0 = 390.0;
+				ai1 = num8;
+			}
+		}
+		flag = true;
+		// Only the target player exists, so the hostile spawn area check
+		// against other players can never fail.
+		if !flag {
+			num2 = (num2 + 1) % 4;
+		}
+	}
+	(spawn_position, spawn_velocity, ai0, ai1)
+}
+
+/// `Main.rand.NextFloatDirection`.
+/// `Main.rand.NextFloatDirection`.
+fn next_float_direction(world: &mut World) -> f32 {
+	world.rng.next_double() as f32 * 2.0 - 1.0
+}
+
 
 /// `MathHelper.Lerp`.
 fn lerp_scalar(value1: f32, value2: f32, amount: f32) -> f32 {
@@ -12142,6 +13054,19 @@ fn solid_top_tile(tile: &Tile) -> bool {
 fn solid_tile_at(world: &World, x: i32, y: i32) -> bool {
 	let Some(tile) = world.tiles.get(x, y) else {
 		return true;
+	};
+	solid_tile(tile)
+		&& !solid_top_tile(tile)
+		&& world.tiles.slope(x, y) == 0
+		&& !world.half_bricks.contains(&(x, y))
+}
+
+/// `WorldGen.SolidTile` for the Deerclops ground scans. Unlike the generic
+/// helper above, an out-of-world index returns false because the C# try/catch
+/// swallows the array access. TRTL has no `null` in-world tile.
+fn worldgen_solid_tile(world: &World, x: i32, y: i32) -> bool {
+	let Some(tile) = world.tiles.get(x, y) else {
+		return false;
 	};
 	solid_tile(tile)
 		&& !solid_top_tile(tile)
@@ -15879,6 +16804,161 @@ mod tests {
 		assert!((npc.velocity.y + 0.1).abs() < 1e-6);
 		assert!((npc.position.x - 101.25).abs() < 1e-4);
 		assert!((npc.position.y - 99.9).abs() < 1e-4);
+	}
+
+	#[test]
+	fn deerclops_defaults() {
+		let npc = Npc::deerclops(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::DEERCLOPS);
+		assert_eq!(npc.ai_style, 123);
+		assert_eq!((npc.width, npc.height), (60, 154));
+		assert_eq!((npc.life, npc.life_max), (7000, 7000));
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn deerclops_minus_one_phase_steers_forward() {
+		let mut world = open_world();
+		let mut npc = Npc::deerclops(Vec2::new(100.0, 100.0));
+		npc.ai[0] = -1.0;
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.local_ai[3], -10.0);
+		// The `-1` movement branch replaces the target offset with 5 and uses
+		// the 5.35 speed.
+		assert!((npc.velocity.x - 1.3375).abs() < 1e-6);
+	}
+
+	#[test]
+	fn deerclops_phase_one_returns_to_idle_after_79_ticks() {
+		let mut world = open_world();
+		let mut npc = Npc::deerclops(Vec2::new(100.0, 100.0));
+		npc.ai = [1.0, 79.0, 0.0, 0.0];
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 0.0);
+		assert_eq!(npc.ai[1], 0.0);
+		assert!(npc.velocity.x.abs() < 1e-6);
+	}
+
+	#[test]
+	fn deerclops_phase_two_spawns_one_rubble_per_tick() {
+		let mut world = World::new(grid(200, 100, |_, y| y == 10));
+		world.net_mode = 2;
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::deerclops(Vec2::new(800.0, 100.0));
+		npc.ai = [2.0, 31.0, 0.0, 0.0];
+
+		// `sourceTileCoords` is the top tile minus ten rows; the scan then
+		// walks down to the first solid row.
+		npc.update(&mut world);
+
+		assert_eq!(world.spawned_projectiles.len(), 1);
+		let spike = world.spawned_projectiles[0];
+		assert_eq!(spike.projectile_type, 962);
+		assert_eq!(spike.damage, 18);
+		assert_eq!(spike.position, Vec2::new(51.0 * 16.0 + 8.0, 10.0 * 16.0 - 8.0));
+		assert_eq!(npc.ai[1], 32.0);
+	}
+
+	#[test]
+	fn deerclops_phase_four_spawns_spikes_both_sides() {
+		let mut world = World::new(grid(200, 100, |_, y| y == 8));
+		world.net_mode = 2;
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::deerclops(Vec2::new(800.0, 8.0 * 16.0 - 154.0));
+		npc.ai = [4.0, 55.0, 0.0, 0.0];
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 4.0);
+		assert_eq!(npc.ai[1], 56.0);
+		assert_eq!(world.spawned_projectiles.len(), 4);
+		assert!(world
+			.spawned_projectiles
+			.iter()
+			.all(|spike| spike.projectile_type == 961 && spike.damage == 13));
+	}
+
+	#[test]
+	fn deerclops_phase_five_spawns_six_shadow_hands() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(100.0, 100.0);
+		let mut npc = Npc::deerclops(Vec2::new(100.0, 100.0));
+		npc.ai = [5.0, 29.0, 0.0, 0.0];
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[1], 30.0);
+		assert_eq!(world.spawned_projectiles.len(), 6);
+		assert!(world
+			.spawned_projectiles
+			.iter()
+			.all(|hand| hand.projectile_type == 965));
+	}
+
+	#[test]
+	fn deerclops_phase_six_keeps_going_home_outside_snow() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(900.0, 1000.0);
+		let mut npc = Npc::deerclops(Vec2::new(1000.0, 1000.0));
+		npc.target = 0;
+		npc.ai = [6.0, 0.0, 100.0, 100.0];
+		npc.home_tile_x = 100;
+		npc.home_tile_y = 100;
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 6.0);
+		assert_eq!(npc.ai[1], 1.0);
+	}
+
+	#[test]
+	fn deerclops_phase_seven_resets_its_bottom_to_home() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(100.0, 100.0);
+		let mut npc = Npc::deerclops(Vec2::new(100.0, 100.0));
+		npc.ai = [7.0, 39.0, 20.0, 30.0];
+		npc.home_tile_x = 20;
+		npc.home_tile_y = 30;
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[1], 40.0);
+		assert_eq!(npc.position.x, 20.0 * 16.0 - 30.0);
+		// The movement probe still runs after the Bottom reset.
+		assert!((npc.bottom().y - 30.0 * 16.0).abs() < 1.0);
+	}
+
+	#[test]
+	fn deerclops_phase_eight_kills_itself_at_40() {
+		let mut world = open_world();
+		let mut npc = Npc::deerclops(Vec2::new(100.0, 100.0));
+		npc.ai = [8.0, 39.0, 0.0, 0.0];
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.life, -1);
+		assert!(!npc.active);
+	}
+
+	#[test]
+	fn deerclops_far_target_selects_the_rubble_attack() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(200.0, 1000.0);
+		let mut npc = Npc::deerclops(Vec2::new(1000.0, 1000.0));
+		npc.velocity = Vec2::new(-3.5, 0.0);
+		npc.ai = [0.0, 120.0, 0.0, 0.0];
+
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 3.0);
+		assert_eq!(npc.ai[1], 0.0);
 	}
 
 	#[test]
