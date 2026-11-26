@@ -5,15 +5,16 @@
 //! body, the `aiStyle == 14` body for type 50, the `aiStyle == 17` body for
 //! type 43, the `aiStyle == 21` body for type 76, the `aiStyle == 25` body for
 //! type 99, the `aiStyle == 36` body for type 181, the `aiStyle == 12` body for
-//! type 22 and `AI_040_LeafBlower` for type 206.
+//! type 22, the `aiStyle == 41` body for type 221 and `AI_040_LeafBlower` for
+//! type 206.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
 //! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4),
 //! Ball O' Fire (type 15, aiStyle 8), Falling Star (type 12, aiStyle 5),
 //! Harpoon (type 23, aiStyle 13), Glowstick (type 50, aiStyle 14), Tombstone
 //! (type 43, aiStyle 17), Magic Dagger (type 76, aiStyle 21), Boulder (type 99,
-//! aiStyle 25), Bee (type 181, aiStyle 36), Water Stream (type 22, aiStyle 12)
-//! and Leaf Blower (type 206, aiStyle 40) are
+//! aiStyle 25), Bee (type 181, aiStyle 36), Water Stream (type 22, aiStyle 12),
+//! Flower Petal (type 221, aiStyle 41) and Leaf Blower (type 206, aiStyle 40) are
 //! ported: world-bounds despawn, per-style gravity, terminal fall speed,
 //! lifetime, `Collision.TileCollision` against full solid tiles, slope lifts
 //! for the boulder, and the hatchet's `extraUpdates` sub-steps. Rotation is
@@ -486,6 +487,38 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Flower Petal (type 221, aiStyle 41).
+    ///
+    /// `SetDefaults` sets `scale = 1 + Main.rand.Next(30) * 0.01` and
+    /// `extraUpdates = 2`; the scale never feeds the recorded fields, and the
+    /// extra-update count is not part of the exported projectile table.
+    #[must_use]
+    pub fn flower_petal(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(221).expect("projectile 221 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            // `SetDefaults` sets `extraUpdates = 2`.
+            extra_updates: 2,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the type 23 Harpoon (aiStyle 13).
     ///
     /// `SetDefaults` sets `alpha = 255` and `penetrate = 3`; the oracle table
@@ -634,6 +667,29 @@ impl ProjectileBody {
                     return;
                 }
                 self.step_ai_012(world);
+            }
+            return;
+        }
+
+        // aiStyle 41 has two `extraUpdates`, so a tick runs three sub-updates,
+        // each with its own world-bounds despawn before the AI.
+        if self.ai_style == 41 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                if !self.active {
+                    break;
+                }
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                self.step_ai_041();
             }
             return;
         }
@@ -1101,20 +1157,17 @@ impl ProjectileBody {
         if self.ai0 == 0.0 {
             // The C# bounces and `return`s on a solid hit, then checks the
             // 300 px range; both branches do the same negate-and-count.
-            if solid_collision(world, self.position, self.width, self.height) || distance > 300.0
-            {
+            if solid_collision(world, self.position, self.width, self.height) || distance > 300.0 {
                 self.velocity.x = -self.velocity.x;
                 self.velocity.y = -self.velocity.y;
                 self.ai0 += 1.0;
             }
         } else {
             // FNA `Vector2.Length`.
-            let speed = f64::from(
-                self.velocity.x * self.velocity.x + self.velocity.y * self.velocity.y,
-            )
-            .sqrt() as f32;
-            if solid_collision(world, self.position, self.width, self.height) || distance < speed
-            {
+            let speed =
+                f64::from(self.velocity.x * self.velocity.x + self.velocity.y * self.velocity.y)
+                    .sqrt() as f32;
+            if solid_collision(world, self.position, self.width, self.height) || distance < speed {
                 // `Kill(); return;` skips only the lifetime tail; the post-AI
                 // move below still runs because `tileCollide` is false.
                 self.active = false;
@@ -1292,7 +1345,12 @@ impl ProjectileBody {
 
         // The `localAI[1] < 60` dust draw never feeds back into simulation.
         if self.local_ai[1] < 60.0
-            && self.rng.as_mut().expect("style 40 carries its RNG").next_below(60) == 0
+            && self
+                .rng
+                .as_mut()
+                .expect("style 40 carries its RNG")
+                .next_below(60)
+                == 0
         {
             // Dust only.
         }
@@ -1488,6 +1546,25 @@ impl ProjectileBody {
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
             return;
+        }
+
+        // UpdatePosition and the lifetime tail.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
+    }
+
+    /// `aiStyle == 41` for the Flower Petal (type 221): the AI only pins
+    /// `localAI[0]` and picks a random frame on the first sub-update, then
+    /// spins the sprite; `tileCollide` is false, so `HandleMovement` falls
+    /// straight through to `UpdatePosition`'s plain velocity step.
+    ///
+    /// shortcut: the `frame = Main.rand.Next(3)` pick and the
+    /// `rotation += velocity.X * 0.01f` spin are not ported; neither frame nor
+    /// rotation is dumped, and neither feeds back into the recorded fields.
+    fn step_ai_041(&mut self) {
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] = 1.0;
         }
 
         // UpdatePosition and the lifetime tail.
@@ -3532,6 +3609,43 @@ mod tests {
         assert_eq!(body.time_left, 0);
         assert!(!body.active);
         assert_eq!(body.position, Vec2::new(104.0, 98.0));
+    }
+
+    #[test]
+    fn flower_petal_uses_oracle_defaults() {
+        let body = ProjectileBody::flower_petal(Vec2::ZERO, Vec2::new(4.0, -2.0));
+        assert_eq!(body.width, 24);
+        assert_eq!(body.height, 24);
+        assert_eq!(body.time_left, 120);
+        assert_eq!(body.ai_style, 41);
+        assert_eq!(body.extra_updates, 2);
+        assert_eq!(body.penetrate, -1);
+        assert!(!body.tile_collide);
+        assert!(body.active);
+        assert_eq!(body.local_ai, [0.0; 3]);
+    }
+
+    #[test]
+    fn flower_petal_drifts_at_constant_velocity_and_dies() {
+        // A far-from-the-bounds world keeps the world-bounds despawn silent;
+        // the petal keeps its launch velocity (`tileCollide` is false) and its
+        // 120-tick lifetime drains three ticks per game tick.
+        let world = grid(2400, 300, &[]);
+        let mut body =
+            ProjectileBody::flower_petal(Vec2::new(33508.0, 3764.0), Vec2::new(4.0, -2.0));
+        for _ in 0..39 {
+            body.step(&world);
+        }
+        assert!(body.active);
+        assert_eq!(body.time_left, 3);
+        assert_eq!(body.position, Vec2::new(33976.0, 3530.0));
+        assert_eq!(body.velocity, Vec2::new(4.0, -2.0));
+        assert_eq!(body.local_ai, [1.0, 0.0, 0.0]);
+        body.step(&world);
+        assert!(!body.active);
+        // The petal keeps drifting through the tick it dies (three
+        // sub-updates), matching the oracle's end-of-run position.
+        assert_eq!(body.position, Vec2::new(33988.0, 3524.0));
     }
 
     fn assert_close(tick: u64, field: &str, expected: f32, actual: f32, mismatches: &mut u32) {
