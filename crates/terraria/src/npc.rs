@@ -17,7 +17,8 @@
 //! `aiStyle 38`), King Slime (`NPC type 50`, `aiStyle 15`), Queen Bee (`NPC
 //! type 222`, `aiStyle 43`), Giant Tortoise
 //! (`NPC type 153`, `aiStyle 39`), Dungeon Spirit (`NPC type 288`, `aiStyle 56`),
-//! Martian Probe (`NPC type 399`, `aiStyle 80`), Lost Girl (`NPC type 195`,
+//! Martian Probe (`NPC type 399`, `aiStyle 80`), Stardust Cell Big
+//! (`NPC type 405`, `aiStyle 85`), Lost Girl (`NPC type 195`,
 //! `aiStyle 42`), Flying Fish (`NPC type 224`, `aiStyle 44`), Angry Nimbus
 //! (`NPC type 250`, `aiStyle 49`), Granite Flyer (`NPC type 483`, `aiStyle
 //! 91`), Herpling (`NPC type 174`, `aiStyle 41`), Pumpking (`NPC type 327`,
@@ -796,6 +797,13 @@ impl Npc {
 		Self::from_stats(npc::MARTIAN_PROBE, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.StardustCellBig` (`type 405`,
+	/// `aiStyle 85`).
+	#[must_use]
+	pub fn stardust_cell_big(position: Vec2) -> Self {
+		Self::from_stats(npc::STARDUST_CELL_BIG, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.LostGirl` (`type 195`, `aiStyle 42`).
 	#[must_use]
 	pub fn lost_girl(position: Vec2) -> Self {
@@ -1213,6 +1221,7 @@ impl Npc {
 			78 => self.ai_078_moon_lord_hands(world),
 			79 => self.ai_079_moon_lord_head(world),
 			80 => self.ai_080_martian_probe(world),
+			85 => self.ai_085_stardust_cell(world),
 			91 => self.ai_091_granite_flyer(world),
 			_ => {}
 		}
@@ -1296,6 +1305,21 @@ impl Npc {
 				)
 			};
 			self.velocity = collision.velocity;
+			// `Collision_MoveStardustCell`: the Stardust cells (types 405/406)
+			// rebound with 80% of the pre-collision speed on every axis the
+			// tile pass clamped, instead of stopping.
+			if matches!(
+				self.npc_type,
+				npc::STARDUST_CELL_BIG | npc::STARDUST_CELL_SMALL
+			) && self.velocity != self.old_velocity
+			{
+				if self.velocity.x != 0.0 && self.velocity.x != self.old_velocity.x {
+					self.velocity.x = (-self.old_velocity.x) * 0.8;
+				}
+				if self.velocity.y != 0.0 && self.velocity.y != self.old_velocity.y {
+					self.velocity.y = (-self.old_velocity.y) * 0.8;
+				}
+			}
 			if collision.up {
 				self.velocity.y = 0.01;
 			}
@@ -7535,6 +7559,245 @@ impl Npc {
 			{
 				// `Main.StartInvasion(4)` has no modelled state.
 				self.active = false;
+			}
+		}
+	}
+
+	/// The inline `aiStyle == 85` block of `NPC.AI` for the Stardust Cell Big
+	/// (`NPCID.StardustCellBig`, `type 405`).
+	///
+	/// `ai[0]` phases: 0 picks a pursuit route to regain line of sight (a
+	/// direct `Collision.CanHit` flight, a vertical or horizontal corridor hop
+	/// remembered in `ai[1]`/`ai[2]`, an above-800 drift, or a blind nudge),
+	/// 1 homes on the player through open air, 2 tunnels through walls while
+	/// the player is far, 3 flies to the remembered corridor spot and 4
+	/// bounces around until line of sight returns. The tail pushes the cell
+	/// away from overlapping sibling cells.
+	///
+	/// shortcut: the Nebula Headcrab variant (`type 421`, the `player.Top`
+	/// latch, `ai[0] == 5f` and `hide`) is not ported; a Stardust Cell Big can
+	/// never enter those branches.
+	fn ai_085_stardust_cell(&mut self, world: &mut World) {
+		self.no_tile_collide = false;
+		if self.ai[0] == 0.0 {
+			self.target_closest(world);
+			let target_center = player_center(world);
+			if can_hit(&world.tiles, self.center(), 1, 1, target_center, 1, 1) {
+				self.ai[0] = 1.0;
+			} else {
+				let mut vector155 = Vec2::new(
+					target_center.x - self.center().x,
+					target_center.y - self.center().y,
+				);
+				vector155.y -= (world.player_height / 4) as f32;
+				let num1256 = vector_length(vector155);
+				if num1256 > 800.0 {
+					self.ai[0] = 2.0;
+				} else {
+					let mut center32 = self.center();
+					center32.x = target_center.x;
+					let vector156 = Vec2::new(
+						center32.x - self.center().x,
+						center32.y - self.center().y,
+					);
+					if vector_length(vector156) > 8.0
+						&& can_hit(&world.tiles, self.center(), 1, 1, center32, 1, 1)
+					{
+						self.ai[0] = 3.0;
+						self.ai[1] = center32.x;
+						self.ai[2] = center32.y;
+						let mut center33 = self.center();
+						center33.y = target_center.y;
+						if vector_length(vector156) > 8.0
+							&& can_hit(&world.tiles, self.center(), 1, 1, center33, 1, 1)
+							&& can_hit(&world.tiles, center33, 1, 1, world.player_position, 1, 1)
+						{
+							self.ai[0] = 3.0;
+							self.ai[1] = center33.x;
+							self.ai[2] = center33.y;
+						}
+					} else {
+						center32 = self.center();
+						center32.y = target_center.y;
+						let vector156 = Vec2::new(
+							center32.x - self.center().x,
+							center32.y - self.center().y,
+						);
+						if vector_length(vector156) > 8.0
+							&& can_hit(&world.tiles, self.center(), 1, 1, center32, 1, 1)
+						{
+							self.ai[0] = 3.0;
+							self.ai[1] = center32.x;
+							self.ai[2] = center32.y;
+						}
+					}
+					if self.ai[0] == 0.0 {
+						self.local_ai[0] = 0.0;
+						vector155 = multiply(normalize(vector155), 0.5);
+						self.velocity.x += vector155.x;
+						self.velocity.y += vector155.y;
+						self.ai[0] = 4.0;
+						self.ai[1] = 0.0;
+					}
+				}
+			}
+		} else if self.ai[0] == 1.0 {
+			self.rotation += self.direction as f32 * 0.3;
+			let mut vector157 = Vec2::new(
+				player_center(world).x - self.center().x,
+				player_center(world).y - self.center().y,
+			);
+			let num1257 = vector_length(vector157);
+			let mut num1258 = 5.5;
+			if self.npc_type == npc::STARDUST_CELL_BIG {
+				num1258 = 8.0;
+			}
+			num1258 += num1257 / 100.0;
+			let num1259 = 50.0;
+			vector157 = multiply(normalize(vector157), num1258);
+			self.velocity.x = (self.velocity.x * (num1259 - 1.0) + vector157.x) / num1259;
+			self.velocity.y = (self.velocity.y * (num1259 - 1.0) + vector157.y) / num1259;
+			if !can_hit(&world.tiles, self.center(), 1, 1, player_center(world), 1, 1) {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+			}
+		} else if self.ai[0] == 2.0 {
+			self.rotation = self.velocity.x * 0.1;
+			self.no_tile_collide = true;
+			let mut vector158 = Vec2::new(
+				player_center(world).x - self.center().x,
+				player_center(world).y - self.center().y,
+			);
+			let num1261 = vector_length(vector158);
+			let mut num1262 = 3.0;
+			if self.npc_type == npc::STARDUST_CELL_BIG {
+				num1262 = 6.0;
+			}
+			let num1263 = 3.0;
+			vector158 = multiply(normalize(vector158), num1262);
+			self.velocity.x = (self.velocity.x * (num1263 - 1.0) + vector158.x) / num1263;
+			self.velocity.y = (self.velocity.y * (num1263 - 1.0) + vector158.y) / num1263;
+			if num1261 < 600.0
+				&& !solid_collision(&world.tiles, self.position, self.width, self.height)
+			{
+				self.ai[0] = 0.0;
+			}
+		} else if self.ai[0] == 3.0 {
+			self.rotation = self.velocity.x * 0.1;
+			let vector159 = Vec2::new(self.ai[1], self.ai[2]);
+			let mut vector160 = Vec2::new(
+				vector159.x - self.center().x,
+				vector159.y - self.center().y,
+			);
+			let num1264 = vector_length(vector160);
+			let mut num1265 = 2.0;
+			if self.npc_type == npc::STARDUST_CELL_BIG {
+				num1265 = 3.0;
+			}
+			let num1266 = 3.0;
+			vector160 = multiply(normalize(vector160), num1265);
+			self.velocity.x = (self.velocity.x * (num1266 - 1.0) + vector160.x) / num1266;
+			self.velocity.y = (self.velocity.y * (num1266 - 1.0) + vector160.y) / num1266;
+			if self.collide_x || self.collide_y {
+				self.ai[0] = 4.0;
+				self.ai[1] = 0.0;
+			}
+			if num1264 < num1265
+				|| num1264 > 800.0
+				|| can_hit(&world.tiles, self.center(), 1, 1, player_center(world), 1, 1)
+			{
+				self.ai[0] = 0.0;
+			}
+		} else if self.ai[0] == 4.0 {
+			self.rotation = self.velocity.x * 0.1;
+			if self.collide_x {
+				self.velocity.x *= -0.8;
+			}
+			if self.collide_y {
+				self.velocity.y *= -0.8;
+			}
+			let mut vector161;
+			if self.velocity.x == 0.0 && self.velocity.y == 0.0 {
+				vector161 = Vec2::new(
+					player_center(world).x - self.center().x,
+					player_center(world).y - self.center().y,
+				);
+				vector161.y -= (world.player_height / 4) as f32;
+				vector161 = normalize(vector161);
+				self.velocity = multiply(vector161, 0.1);
+			}
+			let mut num1267 = 2.0;
+			if self.npc_type == npc::STARDUST_CELL_BIG {
+				num1267 = 3.0;
+			}
+			let num1268 = 20.0;
+			vector161 = self.velocity;
+			vector161 = multiply(normalize(vector161), num1267);
+			self.velocity.x = (self.velocity.x * (num1268 - 1.0) + vector161.x) / num1268;
+			self.velocity.y = (self.velocity.y * (num1268 - 1.0) + vector161.y) / num1268;
+			self.ai[1] += 1.0;
+			if self.ai[1] > 180.0 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+			}
+			if can_hit(&world.tiles, self.center(), 1, 1, player_center(world), 1, 1) {
+				self.ai[0] = 0.0;
+			}
+			self.local_ai[0] += 1.0;
+			if self.local_ai[0] >= 5.0
+				&& !solid_collision(
+					&world.tiles,
+					Vec2::new(self.position.x - 10.0, self.position.y - 10.0),
+					self.width + 20,
+					self.height + 20,
+				)
+			{
+				self.local_ai[0] = 0.0;
+				let mut center34 = self.center();
+				center34.x = player_center(world).x;
+				if can_hit(&world.tiles, self.center(), 1, 1, center34, 1, 1)
+					&& can_hit(&world.tiles, self.center(), 1, 1, center34, 1, 1)
+					&& can_hit(&world.tiles, player_center(world), 1, 1, center34, 1, 1)
+				{
+					self.ai[0] = 3.0;
+					self.ai[1] = center34.x;
+					self.ai[2] = center34.y;
+				} else {
+					center34 = self.center();
+					center34.y = player_center(world).y;
+					if can_hit(&world.tiles, self.center(), 1, 1, center34, 1, 1)
+						&& can_hit(&world.tiles, player_center(world), 1, 1, center34, 1, 1)
+					{
+						self.ai[0] = 3.0;
+						self.ai[1] = center34.x;
+						self.ai[2] = center34.y;
+					}
+				}
+			}
+		}
+		if self.npc_type == npc::STARDUST_CELL_BIG {
+			self.rotation = 0.0;
+			let who_am_i = world.current_npc;
+			for (index, other) in world.npcs.iter().enumerate() {
+				if index as i32 == who_am_i
+					|| !other.active
+					|| other.npc_type != self.npc_type
+					|| (self.position.x - other.position.x).abs()
+						+ (self.position.y - other.position.y).abs()
+						>= self.width as f32
+				{
+					continue;
+				}
+				if self.position.x < other.position.x {
+					self.velocity.x -= 0.05;
+				} else {
+					self.velocity.x += 0.05;
+				}
+				if self.position.y < other.position.y {
+					self.velocity.y -= 0.05;
+				} else {
+					self.velocity.y += 0.05;
+				}
 			}
 		}
 	}
@@ -14998,5 +15261,167 @@ mod tests {
 		assert_eq!(fist.ai[0], 3.0);
 		assert!(fist.velocity.x > 0.0);
 		assert!((fist.velocity.x - 0.4).abs() < 1e-6);
+	}
+
+	/// A full-height stone wall at tile column 5, splitting the world in two.
+	fn walled_world() -> World {
+		let mut world = World::new(grid(200, 100, |x, _| x == 5));
+		world.world_surface = 337.0;
+		world.day_time = true;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(150.0, 100.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		world
+	}
+
+	#[test]
+	fn stardust_cell_big_defaults() {
+		let npc = Npc::stardust_cell_big(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::STARDUST_CELL_BIG);
+		assert_eq!(npc.ai_style, 85);
+		assert_eq!((npc.width, npc.height), (44, 44));
+		assert_eq!((npc.life, npc.life_max), (300, 300));
+		assert!(npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	/// Phase 2: the cell tunnels through walls while the player stays far
+	/// away, steering at a third of a step-6 vector.
+	#[test]
+	fn stardust_cell_big_tunnels_through_walls_while_the_player_is_far() {
+		let mut world = open_world();
+		let mut npc = Npc::stardust_cell_big(Vec2::new(1200.0, 300.0));
+		npc.ai[0] = 2.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 2.0);
+		assert!(npc.no_tile_collide);
+		// (velocity * 2 + normalize(to player) * 6) / 3
+		assert!((npc.velocity.x - -1.941_045).abs() < 1e-4, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - -0.482_072).abs() < 1e-4, "{}", npc.velocity.y);
+	}
+
+	/// Phase 2 ends once the player is closer than 600 px and the cell is in
+	/// the open again.
+	#[test]
+	fn stardust_cell_big_leaves_the_tunnel_when_close_and_in_the_open() {
+		let mut world = open_world();
+		let mut npc = Npc::stardust_cell_big(Vec2::new(500.0, 50.0));
+		npc.ai[0] = 2.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 0.0);
+	}
+
+	/// Phase 3: steering toward the remembered corridor spot, and a collision
+	/// flag hands control to the bounce phase.
+	#[test]
+	fn stardust_cell_big_corridor_flight_hands_over_to_the_bounce_on_collision() {
+		let mut world = walled_world();
+		let mut npc = Npc::stardust_cell_big(Vec2::new(10.0, 10.0));
+		npc.ai[0] = 3.0;
+		npc.ai[1] = 50.0;
+		npc.ai[2] = 50.0;
+		npc.collide_x = true;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 4.0);
+		assert_eq!(npc.ai[1], 0.0);
+		// (velocity * 2 + normalize(to spot) * 3) / 3
+		assert!((npc.velocity.x - 0.707_106_77).abs() < 1e-4, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - 0.707_106_77).abs() < 1e-4, "{}", npc.velocity.y);
+	}
+
+	/// Phase 3 ends when the spot is reached (within one step).
+	#[test]
+	fn stardust_cell_big_corridor_arrival_resets_the_route() {
+		let mut world = walled_world();
+		let mut npc = Npc::stardust_cell_big(Vec2::new(10.0, 10.0));
+		npc.ai[0] = 3.0;
+		npc.ai[1] = 33.0;
+		npc.ai[2] = 33.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 0.0);
+	}
+
+	/// Phase 4: a grazed axis rebounds with 80% of its speed.
+	#[test]
+	fn stardust_cell_big_bounce_reflects_a_graze() {
+		let mut world = open_world();
+		let mut npc = Npc::stardust_cell_big(Vec2::new(10.0, 10.0));
+		npc.ai[0] = 4.0;
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.collide_x = true;
+		npc.update(&mut world);
+
+		// velocity.x = -0.8, then (velocity * 19 + normalize(velocity) * 3) / 20
+		assert!((npc.velocity.x - -0.91).abs() < 1e-5, "{}", npc.velocity.x);
+	}
+
+	/// Phase 4 counts `ai[1]` up towards a fresh route and probes a corridor
+	/// spot every fifth tick; with the wall blocking every probe line the
+	/// route stays and `localAI[0]` restarts.
+	#[test]
+	fn stardust_cell_big_bounce_probe_failure_restarts_the_counter() {
+		let mut world = walled_world();
+		let mut npc = Npc::stardust_cell_big(Vec2::new(10.0, 10.0));
+		npc.ai[0] = 4.0;
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.local_ai[0] = 4.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 4.0);
+		assert_eq!(npc.ai[1], 1.0);
+		assert_eq!(npc.local_ai[0], 0.0);
+		assert!((npc.velocity.x - 1.1).abs() < 1e-5, "{}", npc.velocity.x);
+	}
+
+	/// Phase 0 with the wall blocking the direct line, both corridor probes
+	/// and the 800 px range: the cell nudges blindly towards the player and
+	/// arms the bounce phase.
+	#[test]
+	fn stardust_cell_big_nudges_blindly_when_no_route_exists() {
+		let mut world = World::new(grid(200, 100, |x, y| x == 5 || (y == 7 && x <= 5)));
+		world.world_surface = 337.0;
+		world.day_time = true;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(150.0, 100.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::stardust_cell_big(Vec2::new(10.0, 10.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 4.0);
+		assert_eq!(npc.ai[1], 0.0);
+		assert_eq!(npc.local_ai[0], 0.0);
+		// velocity += normalize(to player, y lowered by height / 4) * 0.5
+		assert!((npc.velocity.x - 0.425_490_94).abs() < 1e-4, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - 0.262_629).abs() < 1e-4, "{}", npc.velocity.y);
+	}
+
+	/// The phase tail shoves the cell away from an overlapping sibling.
+	#[test]
+	fn stardust_cell_big_pushes_away_from_an_overlapping_sibling() {
+		let mut world = open_world();
+		world.npcs = vec![Npc::stardust_cell_big(Vec2::new(10.0, 10.0))];
+		world.current_npc = 3;
+		let mut npc = Npc::stardust_cell_big(Vec2::new(0.0, 0.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.velocity, Vec2::new(-0.05, -0.05));
+	}
+
+	/// A sibling beyond one cell width does not push.
+	#[test]
+	fn stardust_cell_big_ignores_distant_siblings() {
+		let mut world = open_world();
+		world.npcs = vec![Npc::stardust_cell_big(Vec2::new(100.0, 100.0))];
+		world.current_npc = 3;
+		let mut npc = Npc::stardust_cell_big(Vec2::new(0.0, 0.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.velocity, Vec2::new(0.0, 0.0));
 	}
 }
