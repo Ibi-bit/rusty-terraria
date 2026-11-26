@@ -8,3 +8,5 @@ pub mod tile_grid;
 
 pub use tile::Tile;
 pub use tile_grid::{TileGrid, TrtlError};
+
+pub mod seed;
