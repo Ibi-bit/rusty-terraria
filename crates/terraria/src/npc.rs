@@ -24,8 +24,9 @@
 //! `aiStyle 58`), its blades (`NPC type 328`, `aiStyle 59`), Retinazer
 //! (`NPC type 125`, `aiStyle 30`), Spazmatism (`NPC type 126`, `aiStyle
 //! 31`), Skeletron Prime (`NPC type 127`, `aiStyle 32`) with its cannon, saw,
-//! vice and laser limbs (`NPC types 128-131`, `aiStyle 35/33/34/36`) and The
-//! Destroyer head/body/tail (`NPC types 134/135/136`, `aiStyle 37`) AIs.
+//! vice and laser limbs (`NPC types 128-131`, `aiStyle 35/33/34/36`), The
+//! Destroyer head/body/tail (`NPC types 134/135/136`, `aiStyle 37`) and Duke
+//! Fishron (`NPC type 370`, `aiStyle 69`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -1008,6 +1009,12 @@ impl Npc {
 		Self::from_stats(npc::CREEPER, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.DukeFishron` (`type 370`, `aiStyle 69`).
+	#[must_use]
+	pub fn duke_fishron(position: Vec2) -> Self {
+		Self::from_stats(npc::DUKE_FISHRON, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Retinazer` (`type 125`, `aiStyle 30`).
 	#[must_use]
 	pub fn retinazer(position: Vec2) -> Self {
@@ -1107,6 +1114,7 @@ impl Npc {
 			34 => self.ai_034_prime_vice(world),
 			35 => self.ai_035_prime_cannon(world),
 			36 => self.ai_036_prime_laser(world),
+			69 => self.ai_069_duke_fishron(world),
 			37 => self.ai_037_destroyer(world),
 			38 => self.ai_038_snowman_gangsta(world),
 			44 => self.ai_044_flying_fish(world),
@@ -9026,6 +9034,257 @@ impl Npc {
 		self.rotation = self.velocity.x * -0.02;
 	}
 
+	/// `AI_069_DukeFishron` (`NPC type 370`).
+	///
+	/// The recorded run only reaches the initial fade-in (`ai[0] == -1`), the
+	/// homing wind-up (`ai[0] == 0`) and one charge (`ai[0] == 1`); the charge
+	/// completion transition is ported so the loop wraps. The damage/defense
+	/// scratch fields, `alpha`, `chaseable`, `dontTakeDamage`, net flags, dust
+	/// and sounds are presentation/combat bookkeeping and are not modelled.
+	///
+	/// shortcut: phases `ai[0] >= 2` (bubble volleys, dashes, sharkrons and
+	/// the expert enrage) are not ported; the recording ends inside the first
+	/// charge, before any of them is entered.
+	fn ai_069_duke_fishron(&mut self, world: &mut World) {
+		let expert_mode = world.expert_mode;
+		let flag = f64::from(self.life) <= f64::from(self.life_max) * 0.5;
+		let flag3 = self.ai[0] > 4.0;
+		let flag4 = self.ai[0] > 9.0;
+		let num2 = if flag3 { 3 } else { 5 };
+		let flag5 = self.ai[3] < (num2 * 2) as f32;
+		let mut num3 = if expert_mode { 40 } else { 60 };
+		let mut num4 = if expert_mode { 0.55f32 } else { 0.45f32 };
+		let mut num5 = if expert_mode { 8.5f32 } else { 7.5f32 };
+		if flag4 {
+			num4 = 0.7;
+			num5 = 12.0;
+			num3 = 30;
+		} else if flag3 & flag5 {
+			num4 = if expert_mode { 0.6 } else { 0.5 };
+			num5 = if expert_mode { 10.0 } else { 8.0 };
+			num3 = if expert_mode { 40 } else { 20 };
+		} else if flag5 && !flag3 && !flag4 {
+			num3 = 30;
+		}
+		let mut num6 = if expert_mode { 28 } else { 30 };
+		let mut num7 = if expert_mode { 17.0f32 } else { 16.0f32 };
+		if flag4 {
+			num6 = 25;
+			num7 = 27.0;
+		} else if flag5 & flag3 {
+			num6 = if expert_mode { 27 } else { 30 };
+			if expert_mode {
+				num7 = 21.0;
+			}
+		}
+		let num21 = 75;
+
+		// `center` is captured before targeting and stays fixed for the tick.
+		let center = self.center();
+		let mut player = player_center(world);
+		if self.target < 0
+			|| self.target == 255
+			|| world.player_dead
+			|| distance(player, center) > 5600.0
+		{
+			self.target_closest(world);
+			player = player_center(world);
+		}
+		if world.player_dead || distance(player, center) > 5600.0 {
+			// `EncourageDespawn` only touches network bookkeeping.
+			self.velocity.y -= 0.4;
+			if self.ai[0] > 4.0 {
+				self.ai[0] = 5.0;
+			} else {
+				self.ai[0] = 0.0;
+			}
+			self.ai[2] = 0.0;
+		}
+
+		let flag6 = world.player_position.y < 800.0
+			|| f64::from(world.player_position.y) > world.world_surface * 16.0
+			|| (world.player_position.x > 6400.0
+				&& world.player_position.x < (world.tiles.width * 16 - 6400) as f32);
+		if flag6 {
+			num3 = 10;
+			num7 += 6.0;
+		}
+
+		// `localAI[0]` also sets alpha/rotation, which are presentation-only.
+		if self.local_ai[0] == 0.0 {
+			self.local_ai[0] = 1.0;
+			if world.net_mode != 1 {
+				self.ai[0] = -1.0;
+			}
+		}
+
+		let mut num22 =
+			(f64::from(player.y - center.y)).atan2(f64::from(player.x - center.x)) as f32;
+		if self.sprite_direction == 1 {
+			num22 += std::f32::consts::PI;
+		}
+		if num22 < 0.0 {
+			num22 += std::f32::consts::PI * 2.0;
+		}
+		if num22 > std::f32::consts::PI * 2.0 {
+			num22 -= std::f32::consts::PI * 2.0;
+		}
+		if self.ai[0] == -1.0
+			|| self.ai[0] == 3.0
+			|| self.ai[0] == 4.0
+			|| self.ai[0] == 8.0
+		{
+			num22 = 0.0;
+		}
+		let mut num23 = 0.04f32;
+		if self.ai[0] == 1.0 || self.ai[0] == 6.0 || self.ai[0] == 7.0 {
+			num23 = 0.0;
+		}
+		if self.ai[0] == 3.0 || self.ai[0] == 4.0 || self.ai[0] == 8.0 {
+			num23 = 0.01;
+		}
+		if self.rotation < num22 {
+			if f64::from(num22 - self.rotation) > std::f64::consts::PI {
+				self.rotation -= num23;
+			} else {
+				self.rotation += num23;
+			}
+		}
+		if self.rotation > num22 {
+			if f64::from(self.rotation - num22) > std::f64::consts::PI {
+				self.rotation += num23;
+			} else {
+				self.rotation -= num23;
+			}
+		}
+		if self.rotation > num22 - num23 && self.rotation < num22 + num23 {
+			self.rotation = num22;
+		}
+		if self.rotation < 0.0 {
+			self.rotation += std::f32::consts::PI * 2.0;
+		}
+		if self.rotation > std::f32::consts::PI * 2.0 {
+			self.rotation -= std::f32::consts::PI * 2.0;
+		}
+		if self.rotation > num22 - num23 && self.rotation < num22 + num23 {
+			self.rotation = num22;
+		}
+
+		if self.ai[0] == -1.0 {
+			self.velocity.x *= 0.98;
+			self.velocity.y *= 0.98;
+			let num24 = math_sign(player.x - center.x);
+			if num24 != 0 {
+				self.direction = num24;
+				self.sprite_direction = -self.direction;
+			}
+			if self.ai[2] > 20.0 {
+				self.velocity.y = -2.0;
+			}
+			self.ai[2] += 1.0;
+			if self.ai[2] >= num21 as f32 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+			}
+		} else if self.ai[0] == 0.0 && !world.player_dead {
+			if self.ai[1] == 0.0 {
+				self.ai[1] = 300.0 * math_sign(center.x - player.x) as f32;
+			}
+			let delta = Vec2::new(
+				player.x + self.ai[1] - center.x - self.velocity.x,
+				player.y - 200.0 - center.y - self.velocity.y,
+			);
+			let desired = multiply(normalize(delta), num5);
+			steer_axis(&mut self.velocity.x, desired.x, num4);
+			steer_axis(&mut self.velocity.y, desired.y, num4);
+
+			let num27 = math_sign(player.x - center.x);
+			if num27 != 0 {
+				if self.ai[2] == 0.0 && num27 != self.direction {
+					self.rotation += std::f32::consts::PI;
+				}
+				self.direction = num27;
+				if self.sprite_direction != -self.direction {
+					self.rotation += std::f32::consts::PI;
+				}
+				self.sprite_direction = -self.direction;
+			}
+
+			self.ai[2] += 1.0;
+			if self.ai[2] >= num3 as f32 {
+				let mut num28 = 0;
+				match self.ai[3] as i32 {
+					0..=9 => num28 = 1,
+					10 => {
+						self.ai[3] = 1.0;
+						num28 = 2;
+					}
+					11 => {
+						self.ai[3] = 0.0;
+						num28 = 3;
+					}
+					_ => {}
+				}
+				if flag6 && num28 == 2 {
+					num28 = 3;
+				}
+				if flag {
+					num28 = 4;
+				}
+				match num28 {
+					1 => {
+						self.ai[0] = 1.0;
+						self.ai[1] = 0.0;
+						self.ai[2] = 0.0;
+						let direction = normalize(Vec2::new(
+							player.x - center.x,
+							player.y - center.y,
+						));
+						self.velocity = multiply(direction, num7);
+						self.rotation = (f64::from(self.velocity.y))
+							.atan2(f64::from(self.velocity.x))
+							as f32;
+						if num27 != 0 {
+							self.direction = num27;
+							if self.sprite_direction == 1 {
+								self.rotation += std::f32::consts::PI;
+							}
+							self.sprite_direction = -self.direction;
+						}
+					}
+					2 => {
+						self.ai[0] = 2.0;
+						self.ai[1] = 0.0;
+						self.ai[2] = 0.0;
+					}
+					3 => {
+						self.ai[0] = 3.0;
+						self.ai[1] = 0.0;
+						self.ai[2] = 0.0;
+						if flag6 {
+							self.ai[2] = 50.0;
+						}
+					}
+					4 => {
+						self.ai[0] = 4.0;
+						self.ai[1] = 0.0;
+						self.ai[2] = 0.0;
+					}
+					_ => {}
+				}
+			}
+		} else if self.ai[0] == 1.0 {
+			self.ai[2] += 1.0;
+			if self.ai[2] >= num6 as f32 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] += 2.0;
+			}
+		}
+	}
+
 	/// The inline `aiStyle == 59` Pumpking Blade AI. The blade follows the
 	/// `aiStyle == 58` NPC at `ai[1]`, cycling through the `ai[2]` attack
 	/// states at night and despawning when the parent is gone.
@@ -9285,6 +9544,22 @@ fn vector_length(vector: Vec2) -> f32 {
 fn normalize(vector: Vec2) -> Vec2 {
 	let scale = 1.0 / vector_length(vector);
 	Vec2::new(vector.x * scale, vector.y * scale)
+}
+
+/// `Vector2 * float`.
+fn multiply(vector: Vec2, scale: f32) -> Vec2 {
+	Vec2::new(vector.x * scale, vector.y * scale)
+}
+
+/// `Math.Sign` for a float, including the zero case.
+fn math_sign(value: f32) -> i32 {
+	if value > 0.0 {
+		1
+	} else if value < 0.0 {
+		-1
+	} else {
+		0
+	}
 }
 
 /// One axis of `NPC.SimpleFlyMovement`.
