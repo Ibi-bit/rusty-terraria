@@ -10,6 +10,7 @@ use crate::utilities::UnifiedRandom;
 
 pub(super) const STONE: u16 = 1;
 const SAND: u16 = 53;
+const CLAY: u16 = 40;
 
 pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 	let max_x = world.tiles.width;
@@ -61,9 +62,9 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 	}
 }
 
-/// `WorldGen.TileRunner` for the arguments these two passes use: `addTile =
-/// false`, zero speeds, `noYChange = false`, `overRide = true` and
-/// `ignoreTileType = -1`, with `type` either stone (1) or dirt (0).
+/// `WorldGen.TileRunner` for the arguments passes 7-9 use: `addTile = false`,
+/// zero speeds, `noYChange = false`, `overRide = true` and
+/// `ignoreTileType = -1`, with `type` stone (1), dirt (0) or clay (40).
 ///
 /// shortcut: the passes only pass strengths up to 39, so the `num > 50` chain of
 /// extra steps is unreachable and omitted. Extend it when a pass passes a
@@ -137,8 +138,9 @@ pub(super) fn tile_runner(
 				if tile.active {
 					match tile.tile_type {
 						SAND => {
-							// `type == 40` is false for both passes.
-							if f64::from(l) < world_surface {
+							// Sand above `Main.worldSurface` is kept, and the
+							// clay pass (`type == 40`) keeps sand at every depth.
+							if tile_type == CLAY || f64::from(l) < world_surface {
 								keep_type = true;
 							}
 						}
