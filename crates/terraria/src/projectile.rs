@@ -12,19 +12,7 @@ use crate::world::{tile_traits, TileGrid};
 /// `Main.tile` edge in pixels.
 const TILE_SIZE: i32 = 16;
 
-/// A 2D vector with the same float semantics as `Microsoft.Xna.Framework.Vector2`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Vec2 {
-    pub x: f32,
-    pub y: f32,
-}
-
-impl Vec2 {
-    #[must_use]
-    pub const fn new(x: f32, y: f32) -> Self {
-        Self { x, y }
-    }
-}
+pub use crate::math::Vec2;
 
 /// The mutable state of one projectile (`Projectile` fields in the oracle).
 #[derive(Clone, Debug)]
