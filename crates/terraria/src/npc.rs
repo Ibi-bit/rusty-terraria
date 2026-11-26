@@ -1,5 +1,6 @@
 //! NPC record plus the Blue Slime (`NPC type 1`, `aiStyle 1`), Demon Eye
-//! (`NPC type 2`, `aiStyle 2`) and Zombie (`NPC type 3`, `aiStyle 3`) AIs.
+//! (`NPC type 2`, `aiStyle 2`), Zombie (`NPC type 3`, `aiStyle 3`) and Cursed
+//! Skull (`NPC type 34`, `aiStyle 10`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye` and the generic fighter branch of
@@ -85,6 +86,8 @@ pub struct Npc {
 	collide_y: bool,
 	/// `NPC.noGravity`, set by the AI and read by the shared update tail.
 	no_gravity: bool,
+	/// `NPC.noTileCollide`; the Cursed Skull flies through tiles.
+	no_tile_collide: bool,
 }
 
 impl Npc {
@@ -112,6 +115,7 @@ impl Npc {
 			collide_x: false,
 			collide_y: false,
 			no_gravity: false,
+			no_tile_collide: false,
 		}
 	}
 
@@ -139,6 +143,7 @@ impl Npc {
 			collide_x: false,
 			collide_y: false,
 			no_gravity: false,
+			no_tile_collide: false,
 		}
 	}
 
@@ -166,6 +171,35 @@ impl Npc {
 			collide_x: false,
 			collide_y: false,
 			no_gravity: false,
+			no_tile_collide: false,
+		}
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.CursedSkull`.
+	#[must_use]
+	pub fn cursed_skull(position: Vec2) -> Self {
+		Self {
+			npc_type: npc::CURSED_SKULL,
+			ai_style: 10,
+			position,
+			velocity: Vec2::new(0.0, 0.0),
+			direction: 0,
+			direction_y: 0,
+			width: 26,
+			height: 28,
+			life: 40,
+			life_max: 40,
+			ai: [0.0; 4],
+			target: 255,
+			active: true,
+			value: 150.0,
+			old_velocity: Vec2::new(0.0, 0.0),
+			old_position: Vec2::new(0.0, 0.0),
+			scale: 1.0,
+			collide_x: false,
+			collide_y: false,
+			no_gravity: true,
+			no_tile_collide: true,
 		}
 	}
 
@@ -189,6 +223,7 @@ impl Npc {
 			1 => self.ai_001_slimes(world),
 			2 => self.ai_002_floating_eye(world),
 			3 => self.ai_003_fighters(world),
+			10 => self.ai_010_cursed_skull(world),
 			_ => {}
 		}
 
@@ -203,26 +238,33 @@ impl Npc {
 			self.velocity.x = 0.0;
 		}
 
-		// UpdateCollision -> Collision_MoveNormal -> Collision_MoveWhileDry.
-		self.collide_x = false;
-		self.collide_y = false;
-		self.old_velocity = self.velocity;
-		let collision = tile_collision(
-			&world.tiles,
-			self.position,
-			self.velocity,
-			self.width,
-			self.height,
-		);
-		self.velocity = collision.velocity;
-		if collision.up {
-			self.velocity.y = 0.01;
+		// UpdateCollision -> Collision_MoveNormal -> Collision_MoveWhileDry, or
+		// the free-movement branch when `noTileCollide` is set.
+		if self.no_tile_collide {
+			self.old_position = self.position;
+			self.position.x += self.velocity.x;
+			self.position.y += self.velocity.y;
+		} else {
+			self.collide_x = false;
+			self.collide_y = false;
+			self.old_velocity = self.velocity;
+			let collision = tile_collision(
+				&world.tiles,
+				self.position,
+				self.velocity,
+				self.width,
+				self.height,
+			);
+			self.velocity = collision.velocity;
+			if collision.up {
+				self.velocity.y = 0.01;
+			}
+			self.collide_x = self.old_velocity.x != self.velocity.x;
+			self.collide_y = self.old_velocity.y != self.velocity.y;
+			self.old_position = self.position;
+			self.position.x += self.velocity.x;
+			self.position.y += self.velocity.y;
 		}
-		self.collide_x = self.old_velocity.x != self.velocity.x;
-		self.collide_y = self.old_velocity.y != self.velocity.y;
-		self.old_position = self.position;
-		self.position.x += self.velocity.x;
-		self.position.y += self.velocity.y;
 	}
 
 	/// `UpdateNPC_UpdateGravity`: type 1 takes the default 0.3 gravity scaled by
@@ -559,6 +601,82 @@ impl Npc {
 			if self.velocity.x < -num108 {
 				self.velocity.x = -num108;
 			}
+		}
+	}
+
+	/// The inline `aiStyle == 10` block of `NPC.AI`, restricted to plain
+	/// Cursed Skull (`type 34`).
+	///
+	/// shortcut: the Giant Cursed Skull (`type 289`) and Star Cell (`type 694`)
+	/// projectile/teleport sub-branches and the `ai[3]` 3/4 states are not
+	/// ported; the recorded Cursed Skull never reaches them.
+	fn ai_010_cursed_skull(&mut self, world: &World) {
+		// `flag12 = !flag10` is true for type 34, so the target is refreshed
+		// every tick.
+		self.target_closest(world);
+
+		let center_x = self.position.x + (self.width / 2) as f32;
+		let center_y = self.position.y + (self.height / 2) as f32;
+		let mut num150 = world.player_position.x + (world.player_width / 2) as f32 - center_x;
+		let mut num151 = world.player_position.y + (world.player_height / 2) as f32 - center_y;
+		// C#: `(float)Math.Sqrt(float_expr)` widens the float sum to double.
+		let mut num152 = f64::from(num150 * num150 + num151 * num151).sqrt() as f32;
+		let num153 = num152;
+
+		self.ai[1] += 1.0;
+
+		let flag16 = self.ai[1] > 600.0;
+
+		let mut num145 = 1.0f32;
+		let mut num146 = 0.011f32;
+
+		if flag16 {
+			num146 *= 8.0;
+			num145 = 4.0;
+			if self.ai[1] > 650.0 {
+				self.ai[1] = 0.0;
+			}
+		} else if num153 < 250.0 {
+			self.ai[0] += 0.9;
+			if self.ai[0] > 0.0 {
+				self.velocity.y += 0.019;
+			} else {
+				self.velocity.y -= 0.019;
+			}
+			if self.ai[0] < -100.0 || self.ai[0] > 100.0 {
+				self.velocity.x += 0.019;
+			} else {
+				self.velocity.x -= 0.019;
+			}
+			if self.ai[0] > 200.0 {
+				self.ai[0] = -200.0;
+			}
+		}
+
+		if num153 > 350.0 {
+			num145 = 5.0;
+			num146 = 0.3;
+		} else if num153 > 300.0 {
+			num145 = 3.0;
+			num146 = 0.2;
+		} else if num153 > 250.0 {
+			num145 = 1.5;
+			num146 = 0.1;
+		}
+
+		num152 = num145 / num152;
+		num150 *= num152;
+		num151 *= num152;
+
+		if self.velocity.x < num150 {
+			self.velocity.x += num146;
+		} else if self.velocity.x > num150 {
+			self.velocity.x -= num146;
+		}
+		if self.velocity.y < num151 {
+			self.velocity.y += num146;
+		} else if self.velocity.y > num151 {
+			self.velocity.y -= num146;
 		}
 	}
 
@@ -985,6 +1103,119 @@ mod tests {
 		npc.update(&mut world);
 
 		assert!((npc.velocity.y - -1.04).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn cursed_skull_defaults() {
+		let npc = Npc::cursed_skull(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::CURSED_SKULL);
+		assert_eq!(npc.ai_style, 10);
+		assert_eq!((npc.width, npc.height), (26, 28));
+		assert_eq!((npc.life, npc.life_max), (40, 40));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert_eq!(npc.value, 150.0);
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn cursed_skull_far_distance_steps_at_point_three() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::cursed_skull(Vec2::new(400.0, 0.0));
+		npc.update(&mut world);
+
+		assert!((npc.velocity.x - -0.3).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - 0.3).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn cursed_skull_mid_distance_steps_at_point_one() {
+		let mut world = open_world();
+		// NPC centre (13, 14), player centre (13, 289): distance 275.
+		world.player_position = Vec2::new(3.0, 268.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::cursed_skull(Vec2::new(0.0, 0.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.velocity.x, 0.0);
+		assert!((npc.velocity.y - 0.1).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn cursed_skull_close_wobble_uses_negative_ai0_sides() {
+		let mut world = open_world();
+		// NPC centre (13, 14), player centre (13, 214): distance 200.
+		world.player_position = Vec2::new(3.0, 193.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::cursed_skull(Vec2::new(0.0, 0.0));
+		npc.ai[0] = -101.0;
+		npc.update(&mut world);
+
+		// -101 + 0.9 = -100.1 is below -100, so X steers the other way and Y
+		// accelerates upward; the pull toward the target then adds 0.011.
+		assert!((npc.ai[0] - -100.1).abs() < 1e-5);
+		assert!((npc.velocity.x - 0.008).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!(
+			(npc.velocity.y - -0.008).abs() < 1e-6,
+			"{}",
+			npc.velocity.y
+		);
+	}
+
+	#[test]
+	fn cursed_skull_ai0_resets_past_two_hundred() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(3.0, 193.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::cursed_skull(Vec2::new(0.0, 0.0));
+		npc.ai[0] = 200.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], -200.0);
+	}
+
+	#[test]
+	fn cursed_skull_long_flight_resets_ai1_after_accelerating() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(3.0, 93.0);
+		world.player_width = 20;
+		world.player_height = 42;
+		let mut npc = Npc::cursed_skull(Vec2::new(0.0, 0.0));
+		npc.ai[1] = 700.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[1], 0.0);
+		// num145 = 4 and num146 = 0.011 * 8 at distances below 250.
+		assert!((npc.velocity.y - 0.088).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn cursed_skull_flies_through_solid_tiles() {
+		let mut blocked_world = World::new(grid(50, 50, |x, _| x == 10));
+		blocked_world.world_surface = 337.0;
+		blocked_world.player_position = Vec2::new(0.0, 0.0);
+		blocked_world.player_width = 20;
+		blocked_world.player_height = 42;
+		let mut open_world = World::new(grid(50, 50, |_, _| false));
+		open_world.world_surface = 337.0;
+		open_world.player_position = Vec2::new(0.0, 0.0);
+		open_world.player_width = 20;
+		open_world.player_height = 42;
+
+		let mut blocked = Npc::cursed_skull(Vec2::new(135.0, 100.0));
+		blocked.velocity = Vec2::new(3.0, 0.0);
+		let mut open = blocked.clone();
+		blocked.update(&mut blocked_world);
+		open.update(&mut open_world);
+
+		assert_eq!(blocked.position, open.position);
+		assert_eq!(blocked.velocity, open.velocity);
 	}
 
 	#[test]
