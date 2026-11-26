@@ -1,11 +1,13 @@
 //! Projectile physics, ported from `Projectile.Update`, `AI_001`, the generic
-//! `aiStyle == 2` body and the type-182 branch of `AI_003_Boomerang`.
+//! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang` and the
+//! `aiStyle == 4` body for type 7.
 //!
-//! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2)
-//! and Possessed Hatchet (type 182, aiStyle 3) are ported: world-bounds
-//! despawn, per-style gravity, terminal fall speed, lifetime,
-//! `Collision.TileCollision` against full solid tiles, and the hatchet's
-//! `extraUpdates` sub-steps. Rotation is not dumped, so it is not modelled.
+//! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
+//! Possessed Hatchet (type 182, aiStyle 3) and magic missile (type 7,
+//! aiStyle 4) are ported: world-bounds despawn, per-style gravity, terminal
+//! fall speed, lifetime, `Collision.TileCollision` against full solid tiles,
+//! and the hatchet's `extraUpdates` sub-steps. Rotation is not dumped, so it
+//! is not modelled.
 
 use crate::data;
 use crate::world::{tile_traits, TileGrid};
@@ -26,8 +28,11 @@ pub struct ProjectileBody {
     pub active: bool,
     /// `Projectile.ai[0]`.
     ai0: f32,
-    /// `Projectile.ai[1]`; the hatchet counts sub-updates here.
+    /// `Projectile.ai[1]`; the hatchet counts sub-updates here and `AI_004`
+    /// numbers the spawned chain.
     ai1: f32,
+    /// `Projectile.alpha`; `AI_004` fades it out and then back in.
+    alpha: i32,
     /// `Projectile.aiStyle`, selecting which AI body `step` runs.
     ai_style: i32,
     /// `Projectile.extraUpdates`: additional sub-updates per `Update` call.
@@ -52,6 +57,7 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            alpha: 0,
             ai_style: 1,
             extra_updates: 0,
             tile_collide: true,
@@ -72,6 +78,7 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            alpha: 0,
             ai_style: stats.ai_style,
             extra_updates: 0,
             tile_collide: true,
@@ -92,10 +99,32 @@ impl ProjectileBody {
             active: true,
             ai0: 0.0,
             ai1: 0.0,
+            alpha: 0,
             ai_style: stats.ai_style,
             // `SetDefaults` sets `extraUpdates = 1`, so `Update` runs twice per tick.
             extra_updates: 1,
             tile_collide: stats.tile_collide,
+            owner_center: Vec2::ZERO,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the type 7 magic missile (aiStyle 4).
+    #[must_use]
+    pub fn magic_missile(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(7).expect("projectile 7 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            tile_collide: true,
             owner_center: Vec2::ZERO,
         }
     }
@@ -132,6 +161,11 @@ impl ProjectileBody {
 
         if self.ai_style == 2 {
             self.step_ai_002(world);
+            return;
+        }
+
+        if self.ai_style == 4 {
+            self.step_ai_004();
             return;
         }
 
@@ -329,6 +363,58 @@ impl ProjectileBody {
             }
         }
     }
+
+    /// `aiStyle == 4` for type 7. `UpdatePosition` skips this style, so the
+    /// only motion is the single `position += velocity` performed when the
+    /// fade-out finishes.
+    fn step_ai_004(&mut self) {
+        // The C# body first plays a sound and sets `rotation`; neither feeds
+        // back into position, velocity or lifetime.
+        if self.ai0 == 0.0 {
+            // type 7 is not one of the 150-152 / 493-494 special cases.
+            self.alpha -= 50;
+            if self.alpha > 0 {
+                self.finish_lifetime();
+                return;
+            }
+
+            self.alpha = 0;
+            self.ai0 = 1.0;
+            if self.ai1 == 0.0 {
+                self.ai1 += 1.0;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+            }
+
+            // The oracle spawns the next type 7/8 projectile here. This body
+            // models a single slot, so spawning is not reproduced; it never
+            // mutates the parent.
+            //
+            // shortcut: child spawning is omitted until a `World.projectiles`
+            // array exists.
+            self.finish_lifetime();
+            return;
+        }
+
+        // Dust at alpha 165 is presentation only and does not consume RNG.
+        self.alpha += 5;
+        if self.alpha >= 255 {
+            // `Kill()` makes `Update` return before its `timeLeft--`.
+            self.active = false;
+            return;
+        }
+
+        self.finish_lifetime();
+    }
+
+    /// `Update`'s tail: decrement `timeLeft` and kill at zero.
+    fn finish_lifetime(&mut self) {
+        self.time_left -= 1;
+        if self.time_left <= 0 {
+            self.active = false;
+        }
+    }
+
 }
 
 /// `Main.tileSolid` plus top-only platforms (`frameY == 0`).
@@ -692,6 +778,57 @@ mod tests {
         body.step(&world);
         assert_eq!(body.time_left, 0);
         assert!(!body.active);
+    }
+
+    #[test]
+    fn magic_missile_uses_oracle_defaults() {
+        let body = ProjectileBody::magic_missile(Vec2::new(0.0, 0.0), Vec2::new(0.0, 0.0));
+        assert_eq!(body.width, 28);
+        assert_eq!(body.height, 28);
+        assert_eq!(body.time_left, 3600);
+        assert_eq!(body.ai_style, 4);
+        assert_eq!(body.alpha, 255);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn magic_missile_fades_while_holding_position() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::magic_missile(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.step(&world);
+        assert_eq!(body.alpha, 205);
+        assert_eq!(body.position, Vec2::new(100.0, 100.0));
+        assert_eq!(body.time_left, 3599);
+    }
+
+    #[test]
+    fn magic_missile_moves_once_when_fade_completes() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::magic_missile(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        for _ in 0..6 {
+            body.step(&world);
+        }
+        assert_eq!(body.alpha, 0);
+        assert_eq!(body.ai0, 1.0);
+        assert_eq!(body.ai1, 1.0);
+        assert_eq!(body.position, Vec2::new(104.0, 98.0));
+        // One step per tick, including the transition tick.
+        assert_eq!(body.time_left, 3594);
+    }
+
+    #[test]
+    fn magic_missile_dies_when_alpha_reaches_255() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::magic_missile(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        for _ in 0..56 {
+            body.step(&world);
+        }
+        assert!(body.active);
+        body.step(&world);
+        assert!(!body.active);
+        // The kill happens in AI before `Update`'s `timeLeft--`.
+        assert_eq!(body.time_left, 3544);
+        assert_eq!(body.position, Vec2::new(104.0, 98.0));
     }
 
     fn assert_close(tick: u64, field: &str, expected: f32, actual: f32, mismatches: &mut u32) {
