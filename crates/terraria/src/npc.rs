@@ -777,6 +777,7 @@ impl Npc {
 			14 => self.ai_014_bat(world),
 			15 => self.ai_015_king_slime(world),
 			39 => self.ai_039_giant_tortoise(world),
+			40 => self.ai_040_wall_creeper(world),
 			42 => self.ai_042_lost_girl(world),
 			17 => self.ai_017_vulture(world),
 			18 => self.ai_018_jellyfish(world),
@@ -1193,27 +1194,165 @@ impl Npc {
 			}
 		}
 
-		// Final generic fighter walk block: `num108` is 1.0 for Zombie
-		// (`scale == 1.0`). Type 196 uses its own ±2.0 walk group instead.
-		let mut num108 = 1.0;
-		num108 *= 1.0 + (1.0 - self.scale);
-		if self.npc_type == npc::NYMPH {
-			num108 = 2.0;
+		// Walk block: the Wall Creeper has its own 1.5 cap, every other
+		// ported fighter falls through to the generic 1.0 cap.
+		//
+		// shortcut: the AI_003 reverse-transform block (`type 164` back to
+		// `type 165`, NPC.cs 59642–59668) is not ported; the recorded Wall
+		// Creeper stays a walker for the whole run.
+		if self.npc_type == npc::WALL_CREEPER {
+			self.ai_003_fighters_wall_creeper_walk();
+		} else {
+			let mut num108 = 1.0;
+			num108 *= 1.0 + (1.0 - self.scale);
+			if self.npc_type == npc::NYMPH {
+				num108 = 2.0;
+			}
+			if self.velocity.x < -num108 || self.velocity.x > num108 {
+				if self.velocity.y == 0.0 {
+					self.velocity.x *= 0.8;
+					self.velocity.y *= 0.8;
+				}
+			} else if self.velocity.x < num108 && self.direction == 1 {
+				self.velocity.x += 0.07;
+				if self.velocity.x > num108 {
+					self.velocity.x = num108;
+				}
+			} else if self.velocity.x > -num108 && self.direction == -1 {
+				self.velocity.x -= 0.07;
+				if self.velocity.x < -num108 {
+					self.velocity.x = -num108;
+				}
+			}
 		}
-		if self.velocity.x < -num108 || self.velocity.x > num108 {
-			if self.velocity.y == 0.0 {
-				self.velocity.x *= 0.8;
-				self.velocity.y *= 0.8;
+
+		// Foot scan and step-up (NPC.cs 60633–60725). `flag` in C# is the
+		// type-624 gnome stone check and is false for every ported fighter.
+		if self.velocity.y == 0.0 {
+			let num187 = ((self.position.y + self.height as f32 + 7.0) / 16.0) as i32;
+			let num188 = ((self.position.y - 9.0) / 16.0) as i32;
+			let num189 = (self.position.x / 16.0) as i32;
+			let num190 = ((self.position.x + self.width as f32) / 16.0) as i32;
+			let num191 = ((self.position.x + 8.0) / 16.0) as i32;
+			let num192 = ((self.position.x + self.width as f32 - 8.0) / 16.0) as i32;
+			let mut flag24 = false;
+			let mut flag5 = false;
+			for num193 in num191..=num192 {
+				let tile = world.tiles.get(num193, num187);
+				let tile2 = world.tiles.get(num193, num188);
+				if num193 >= num189 && num193 <= num190 && tile.is_none() {
+					flag24 = true;
+					continue;
+				}
+				// `WorldGen.SolidTileNoPlatforms`.
+				if tile2.is_some_and(|tile2| {
+					tile2.active && tile_traits::is_solid(tile2.tile_type) && tile2.tile_type != 19
+				}) {
+					flag5 = false;
+					break;
+				}
+				if !flag24
+					&& num193 >= num189
+					&& num193 <= num190
+					&& tile.is_some_and(|tile| tile.active && tile_traits::is_solid(tile.tile_type))
+				{
+					flag5 = true;
+				}
 			}
-		} else if self.velocity.x < num108 && self.direction == 1 {
-			self.velocity.x += 0.07;
-			if self.velocity.x > num108 {
-				self.velocity.x = num108;
+			if !flag5 && self.velocity.y < 0.0 {
+				self.velocity.y = 0.0;
 			}
-		} else if self.velocity.x > -num108 && self.direction == -1 {
-			self.velocity.x -= 0.07;
-			if self.velocity.x < -num108 {
-				self.velocity.x = -num108;
+			if flag24 {
+				// C# `return`s from AI_003 entirely.
+				return;
+			}
+		}
+
+		// Step-up probe (NPC.cs 60662–60725): walks onto full-tile or
+		// half-brick steps. The spider family (163/164/236/239/530) may climb
+		// 24 px, every other fighter 16.1 px.
+		//
+		// shortcut: the `if (flag5)` door/ledge-jump probe that follows is not
+		// ported; doors are gated by `flag8 == false` for the Wall Creeper and
+		// the recorded run never trips a jump condition.
+		if self.velocity.y >= 0.0 {
+			let num194 = if self.velocity.x < 0.0 {
+				-1
+			} else if self.velocity.x > 0.0 {
+				1
+			} else {
+				0
+			};
+			let vector39_x = self.position.x + self.velocity.x;
+			let num195 = ((vector39_x
+				+ (self.width / 2) as f32
+				+ ((self.width / 2 + 1) as f32 * num194 as f32))
+				/ 16.0) as i32;
+			let num196 = ((self.position.y + self.height as f32 - 1.0) / 16.0) as i32;
+			if world.tiles.in_world(num195, num196, 4) {
+				// `Tile.topSlope()`: slope 1 or 2.
+				let top_slope = |x: i32, y: i32| matches!(world.tiles.slope(x, y), 1 | 2);
+				// `!tile.nactive() || !tileSolid[type] || tileSolidTop[type]`.
+				let open_or_top = |x: i32, y: i32| -> bool {
+					match world.tiles.get(x, y) {
+						None => true,
+						Some(tile) => {
+							!tile.active
+								|| !tile_traits::is_solid(tile.tile_type)
+								|| tile_traits::SOLID_TOP[tile.tile_type as usize]
+						}
+					}
+				};
+				let foot_solid = world.tiles.get(num195, num196).is_some_and(|tile| {
+					tile.active
+						&& !top_slope(num195, num196)
+						&& !top_slope(num195, num196 - 1)
+						&& tile_traits::is_solid(tile.tile_type)
+						&& !tile_traits::SOLID_TOP[tile.tile_type as usize]
+				});
+				let foot_half_brick = world.half_bricks.contains(&(num195, num196 - 1))
+					&& world
+						.tiles
+						.get(num195, num196 - 1)
+						.is_some_and(|tile| tile.active);
+				let step_clear = open_or_top(num195, num196 - 1)
+					|| (world.half_bricks.contains(&(num195, num196 - 1))
+						&& open_or_top(num195, num196 - 4));
+				if ((num195 * 16) as f32) < vector39_x + self.width as f32
+					&& ((num195 * 16 + 16) as f32) > vector39_x
+					&& (foot_solid || foot_half_brick)
+					&& step_clear
+					&& open_or_top(num195, num196 - 2)
+					&& open_or_top(num195, num196 - 3)
+					&& open_or_top(num195 - num194, num196 - 3)
+				{
+					let mut num197 = (num196 * 16) as f32;
+					if world.half_bricks.contains(&(num195, num196)) {
+						num197 += 8.0;
+					}
+					if world.half_bricks.contains(&(num195, num196 - 1)) {
+						num197 -= 8.0;
+					}
+					if num197 < self.position.y + self.height as f32 {
+						let num198 = self.position.y + self.height as f32 - num197;
+						let mut num199 = 16.1f32;
+						if matches!(
+							self.npc_type,
+							npc::BLACK_RECLUSE
+								| npc::WALL_CREEPER
+								| npc::WALL_CREEPER_WALL
+								| npc::JUNGLE_CREEPER
+								| npc::BLOOD_CRAWLER
+								| npc::DESERT_SCORPION_WALK
+						) {
+							num199 += 8.0;
+						}
+						if num198 <= num199 {
+							// `gfxOffY` is cosmetic.
+							self.position.y = num197 - self.height as f32;
+						}
+					}
+				}
 			}
 		}
 	}
@@ -4373,6 +4512,304 @@ impl Npc {
 		}
 	}
 
+	pub fn wall_creeper_wall(position: Vec2) -> Self {
+		Self::from_stats(npc::WALL_CREEPER_WALL, position)
+	}
+
+	/// `AI_040_WallCreeper`, restricted to `NPCID.WallCreeperWall`
+	/// (`type 165`).
+	///
+	/// shortcut: the type-237/531 speed constants, the confusion branch, the
+	/// direction-reversal `netUpdate` and the expert-mode projectile spawn
+	/// (types 163/236/237/238 only) are not ported; the recorded Wall Creeper
+	/// never reaches them.
+	fn ai_040_wall_creeper(&mut self, world: &mut World) {
+		if self.target < 0 || self.target == 255 || world.player_dead {
+			self.target_closest(world);
+		}
+
+		// Types 237 (3, 0.12) and 531 (4, 0.16) use bigger steps.
+		let num634 = 2.0f32;
+		let num635 = 0.08f32;
+
+		let vector70 = self.center();
+		let player = player_center(world);
+		let mut num636 = snap_to_eight(player.x) - snap_to_eight(vector70.x);
+		let mut num637 = snap_to_eight(player.y) - snap_to_eight(vector70.y);
+
+		// C#: `(float)Math.Sqrt(float_expr)` widens the float sum to double.
+		let mut num638 = f64::from(num636 * num636 + num637 * num637).sqrt() as f32;
+		if num638 == 0.0 {
+			num636 = self.velocity.x;
+			num637 = self.velocity.y;
+		} else {
+			num638 = num634 / num638;
+			num636 *= num638;
+			num637 *= num638;
+		}
+
+		if world.player_dead {
+			num636 = self.direction as f32 * num634 / 2.0;
+			num637 = -num634 / 2.0;
+		}
+
+		self.sprite_direction = -1;
+
+		if !can_hit(
+			&world.tiles,
+			self.position,
+			self.width,
+			self.height,
+			world.player_position,
+			world.player_width,
+			world.player_height,
+		) {
+			self.ai[0] += 1.0;
+			if self.ai[0] > 0.0 {
+				self.velocity.y += 0.023;
+			} else {
+				self.velocity.y -= 0.023;
+			}
+			if self.ai[0] < -100.0 || self.ai[0] > 100.0 {
+				self.velocity.x += 0.023;
+			} else {
+				self.velocity.x -= 0.023;
+			}
+			if self.ai[0] > 200.0 {
+				self.ai[0] = -200.0;
+			}
+			self.velocity.x += num636 * 0.007;
+			self.velocity.y += num637 * 0.007;
+			self.rotation = self.velocity.y.atan2(self.velocity.x);
+			if f64::from(self.velocity.x) > 1.5 {
+				self.velocity.x *= 0.9;
+			}
+			if f64::from(self.velocity.x) < -1.5 {
+				self.velocity.x *= 0.9;
+			}
+			if f64::from(self.velocity.y) > 1.5 {
+				self.velocity.y *= 0.9;
+			}
+			if f64::from(self.velocity.y) < -1.5 {
+				self.velocity.y *= 0.9;
+			}
+			if self.velocity.x > 3.0 {
+				self.velocity.x = 3.0;
+			}
+			if self.velocity.x < -3.0 {
+				self.velocity.x = -3.0;
+			}
+			if self.velocity.y > 3.0 {
+				self.velocity.y = 3.0;
+			}
+			if self.velocity.y < -3.0 {
+				self.velocity.y = -3.0;
+			}
+		} else {
+			if self.velocity.x < num636 {
+				self.velocity.x += num635;
+				if self.velocity.x < 0.0 && num636 > 0.0 {
+					self.velocity.x += num635;
+				}
+			} else if self.velocity.x > num636 {
+				self.velocity.x -= num635;
+				if self.velocity.x > 0.0 && num636 < 0.0 {
+					self.velocity.x -= num635;
+				}
+			}
+			if self.velocity.y < num637 {
+				self.velocity.y += num635;
+				if self.velocity.y < 0.0 && num637 > 0.0 {
+					self.velocity.y += num635;
+				}
+			} else if self.velocity.y > num637 {
+				self.velocity.y -= num635;
+				if self.velocity.y > 0.0 && num637 < 0.0 {
+					self.velocity.y -= num635;
+				}
+			}
+			self.rotation = num637.atan2(num636);
+		}
+
+		// Type 531 adds `MathF.PI / 2f` here.
+
+		let num640 = 0.5f32;
+		if self.collide_x {
+			// `netUpdate` only matters to networking.
+			self.velocity.x = self.old_velocity.x * -num640;
+			if self.direction == -1 && self.velocity.x > 0.0 && f64::from(self.velocity.x) < 2.0 {
+				self.velocity.x = 2.0;
+			}
+			if self.direction == 1 && self.velocity.x < 0.0 && f64::from(self.velocity.x) > -2.0 {
+				self.velocity.x = -2.0;
+			}
+		}
+		if self.collide_y {
+			self.velocity.y = self.old_velocity.y * -num640;
+			if self.velocity.y > 0.0 && f64::from(self.velocity.y) < 1.5 {
+				self.velocity.y = 2.0;
+			}
+			if self.velocity.y < 0.0 && f64::from(self.velocity.y) > -1.5 {
+				self.velocity.y = -2.0;
+			}
+		}
+
+		// The velocity-reversal `!justHit` check only sets `netUpdate`.
+
+		// The expert-mode projectile spawn above the switch is for types
+		// 163/236/237/238 and does not apply to type 165.
+		if world.net_mode != 1 {
+			// 237→236, 238→163, 240→239 and 531→530 are omitted.
+			let num642 = if self.npc_type == npc::WALL_CREEPER_WALL {
+				npc::WALL_CREEPER
+			} else {
+				-1
+			};
+			if self.local_ai[1] == 0.0
+				&& num642 != -1
+				&& !self.npc_can_stick_to_walls(num642, world)
+				&& self.try_move_to_transformable_space_into(num642, world)
+			{
+				self.transform_with_ai(world, num642, 0.0, 0.0, 0.0, 0.0);
+				self.local_ai[1] = 12.0;
+			}
+		}
+		if self.npc_type == npc::WALL_CREEPER_WALL {
+			self.local_ai[1] = 0.0f32.max(self.local_ai[1] - 1.0);
+		}
+	}
+
+	/// `NPC.NPCCanStickToWalls(int transformID)` plus its Vector2 overload.
+	fn npc_can_stick_to_walls(&self, transform_id: i16, world: &World) -> bool {
+		let rectangle = self.try_get_adjusted_hitbox_from_transformation(transform_id, world);
+		let Some(rectangle) = rectangle else {
+			return self.npc_can_stick_to_walls_at_center(self.center(), world);
+		};
+
+		// C# swaps position/width/height to the adjusted rectangle and reads
+		// `Center` inside; the center of that rectangle is used directly.
+		if self.npc_can_stick_to_walls_at_center(
+			Vec2::new(
+				rectangle.0 as f32 + rectangle.2 as f32 * 0.5,
+				rectangle.1 as f32 + rectangle.3 as f32 * 0.5,
+			),
+			world,
+		) {
+			return true;
+		}
+		self.npc_can_stick_to_walls_at_center(self.center(), world)
+	}
+
+	/// The `NPCCanStickToWalls(Vector2 centerPos)` overload: more than four
+	/// of the surrounding nine tiles must be non-solid wall carriers.
+	fn npc_can_stick_to_walls_at_center(&self, center: Vec2, world: &World) -> bool {
+		let num = (center.x / 16.0) as i32;
+		let num2 = (center.y / 16.0) as i32;
+		let mut num3 = 0;
+		for i in num - 1..=num + 1 {
+			for j in num2 - 1..=num2 + 1 {
+				let Some(tile) = world.tiles.get(i, j) else {
+					continue;
+				};
+				// `TileID.Sets.Platforms` tiles are non-solid already.
+				if (!tile.active || !tile_traits::is_solid(tile.tile_type)) && tile.wall > 0 {
+					num3 += 1;
+					if num3 > 4 {
+						return true;
+					}
+				}
+			}
+		}
+		false
+	}
+
+	/// `NPC.TryGetAdjustedHitboxFromTransformation`:
+	/// `(x, y, width, height)` on success.
+	fn try_get_adjusted_hitbox_from_transformation(
+		&self,
+		target_type: i16,
+		world: &World,
+	) -> Option<(i32, i32, i32, i32)> {
+		let stats = crate::data::npc(target_type as u16)?;
+		try_changing_size_from_bottom_center(
+			&world.tiles,
+			&world.half_bricks,
+			self.position.x as i32,
+			self.position.y as i32,
+			self.width,
+			self.height,
+			stats.width,
+			stats.height,
+		)
+	}
+
+	/// `NPC.TryMoveToTransformableSpaceInto`.
+	fn try_move_to_transformable_space_into(&mut self, target_type: i16, world: &World) -> bool {
+		let Some(rectangle) = self.try_get_adjusted_hitbox_from_transformation(target_type, world)
+		else {
+			return false;
+		};
+		self.position = Vec2::new(rectangle.0 as f32, rectangle.1 as f32);
+		true
+	}
+
+	/// The `num84 = 1.5f` walk branch of `AI_003_Fighters`, restricted to
+	/// `NPCID.WallCreeper` (`type 164`); the other listed types and the
+	/// `num84 *= 1f + (1f - scale)` multiplier are omitted.
+	fn ai_003_fighters_wall_creeper_walk(&mut self) {
+		let num84 = 1.5f32;
+		if self.velocity.x < -num84 || self.velocity.x > num84 {
+			if self.velocity.y == 0.0 {
+				self.velocity.x *= 0.8;
+				self.velocity.y *= 0.8;
+			}
+		} else if self.velocity.x < num84 && self.direction == 1 {
+			self.velocity.x += 0.07;
+			if self.velocity.x > num84 {
+				self.velocity.x = num84;
+			}
+		} else if self.velocity.x > -num84 && self.direction == -1 {
+			self.velocity.x -= 0.07;
+			if self.velocity.x < -num84 {
+				self.velocity.x = -num84;
+			}
+		}
+	}
+
+	/// `NPC.Transform` restricted to `withReposition: false` and non-town
+	/// NPCs.
+	///
+	/// shortcut: the town bookkeeping (`UpdateHomeTileState`, homeless
+	/// state), the multiplayer packets and `TransformVisuals` are not ported;
+	/// the recorded transform is a server-side 165→164 swap.
+	fn transform_with_ai(&mut self, world: &World, new_type: i16, ai0: f32, ai1: f32, ai2: f32, ai3: f32) {
+		// `Main.netMode != 1` guard; net_mode 2 passes.
+		let flag = self.value == 0.0;
+		let num = self.life;
+		let num2 = self.life_max;
+		// `SetDefaults(newType)`.
+		let stats = crate::data::npc(new_type as u16).expect("ported NPC stats exist");
+		self.npc_type = new_type;
+		self.ai_style = stats.ai_style as i16;
+		self.width = stats.width;
+		self.height = stats.height;
+		self.life_max = stats.life_max;
+		self.no_gravity = stats.no_gravity;
+		self.no_tile_collide = stats.no_tile_collide;
+		self.scale = stats.scale;
+		self.rotation = 0.0;
+		self.target_closest(world);
+		if flag {
+			self.value = 0.0;
+		}
+		self.life = num * stats.life_max / num2;
+		if self.life <= 0 {
+			self.life = 1;
+		}
+		self.ai = [ai0, ai1, ai2, ai3];
+		// `altTexture = 0`; nothing else is simulated.
+	}
+
 	/// `NPC.Center`.
 	fn center(&self) -> Vec2 {
 		Vec2::new(
@@ -5079,6 +5516,153 @@ fn can_hit(
 }
 
 /// `Collision.CanHit`'s per-tile test: active, solid, not solid-top.
+/// `Collision.TileCollisionInStepsOf16`.
+fn tile_collision_in_steps_of_16(
+	world: &TileGrid,
+	half_bricks: &HashSet<(i32, i32)>,
+	position: Vec2,
+	normalized_direction: Vec2,
+	amount: f32,
+	width: i32,
+	height: i32,
+) -> f32 {
+	let num = 16.0f32;
+	let vector = Vec2::new(position.x + 1.0, position.y);
+	let width_minus_one = width - 1;
+	let mut num2 = 0.0f32;
+	while num2 < amount {
+		let vector2 = Vec2::new(normalized_direction.x * num2, normalized_direction.y * num2);
+		let position2 = Vec2::new(position.x + vector2.x, position.y + vector2.y);
+		let vector3 = Vec2::new(vector.x + vector2.x, vector.y + vector2.y);
+		let num3 = num.min(amount - num2);
+		let vector4 = Vec2::new(normalized_direction.x * num3, normalized_direction.y * num3);
+		let (vec_x, vec_v) = slope_collision(
+			world,
+			half_bricks,
+			vector3,
+			vector4,
+			width_minus_one,
+			height,
+		);
+		if vec_x.x != vector3.x
+			|| vec_x.y != vector3.y
+			|| vec_v.x != vector4.x
+			|| vec_v.y != vector4.y
+		{
+			let dx = vec_x.x - vector3.x;
+			let dy = vec_x.y - vector3.y;
+			return num2 - (dx * dx + dy * dy).sqrt();
+		}
+		let far = Vec2::new(vector3.x + vector4.x, vector3.y + vector4.y);
+		let (vec_x, vec_v) =
+			slope_collision(world, half_bricks, far, vector4, width_minus_one, height);
+		if vec_x.x != far.x || vec_x.y != far.y || vec_v.x != vector4.x || vec_v.y != vector4.y {
+			let dx = vec_x.x - vector3.x - vector4.x;
+			let dy = vec_x.y - vector3.y - vector4.y;
+			return num2 + num3 - (dx * dx + dy * dy).sqrt();
+		}
+		let vector5 =
+			tile_collision(world, half_bricks, position2, vector4, width, height, true).velocity;
+		if vector5.x != vector4.x || vector5.y != vector4.y {
+			return num2 + (vector5.x * vector5.x + vector5.y * vector5.y).sqrt();
+		}
+		num2 += num;
+	}
+	amount
+}
+
+fn try_changing_size_from_bottom_center(
+	world: &TileGrid,
+	half_bricks: &HashSet<(i32, i32)>,
+	x: i32,
+	y: i32,
+	width: i32,
+	height: i32,
+	target_width: i32,
+	target_height: i32,
+) -> Option<(i32, i32, i32, i32)> {
+	// Height pass.
+	let num = target_height - height;
+	let (mut x, mut y, mut height) = (x, y, height);
+	if num > 0 {
+		let top_left = Vec2::new(x as f32, y as f32);
+		let num2 = tile_collision_in_steps_of_16(
+			world,
+			half_bricks,
+			top_left,
+			Vec2::new(0.0, 1.0),
+			num as f32,
+			width,
+			height,
+		) as i32;
+		let num3 = tile_collision_in_steps_of_16(
+			world,
+			half_bricks,
+			top_left,
+			Vec2::new(0.0, -1.0),
+			num as f32,
+			width,
+			height,
+		) as i32;
+		if num3 + num2 < num {
+			return None;
+		}
+		let mut num4 = num.min(num3);
+		let mut num5 = 0;
+		let mut val = num - num4 - num5;
+		num4 += val.min(num3 - num4);
+		val = num - num4 - num5;
+		num5 += val.min(num2 - num5);
+		y -= num4;
+		height += num4 + num5;
+	} else {
+		y -= num;
+		height = target_height;
+	}
+
+	// Width pass. C# reads the original `hitbox.Width` here.
+	let num6 = target_width - width;
+	if num6 > 0 {
+		let top_left = Vec2::new(x as f32, y as f32);
+		let num7 = tile_collision_in_steps_of_16(
+			world,
+			half_bricks,
+			top_left,
+			Vec2::new(1.0, 0.0),
+			num6 as f32,
+			width,
+			height,
+		) as i32;
+		let num8 = tile_collision_in_steps_of_16(
+			world,
+			half_bricks,
+			top_left,
+			Vec2::new(-1.0, 0.0),
+			num6 as f32,
+			width,
+			height,
+		) as i32;
+		if num8 + num7 < num6 {
+			return None;
+		}
+		let mut num10 = num6 / 2;
+		num10 = num10.min(num8).min(num7);
+		let mut num9 = num10;
+		let mut val2 = num6 - num10 - num9;
+		num10 += val2.min(num8 - num10);
+		val2 = num6 - num10 - num9;
+		num9 += val2.min(num7 - num9);
+		x -= num10;
+		let width = width + num10 + num9;
+		return Some((x, y, width, height));
+	}
+
+	// `num6 / 2` truncates toward zero for the negative shrink offset.
+	let width = target_width;
+	x += num6 / 2;
+	Some((x, y, width, height))
+}
+
 fn tile_blocks_sight(tile: &Tile) -> bool {
 	tile.active
 		&& tile_traits::is_solid(tile.tile_type)
