@@ -38,6 +38,7 @@
 //! 245/246/247/248`, `aiStyle 45/46/47`) AIs, the Martian Saucer core (`NPC
 //! type 395`, `aiStyle 76`) and the parts it spawns (`types 392/393/394`,
 //! `aiStyle 75`).
+//! Wall of Flesh (`NPC type 113`, `aiStyle 27`).
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -143,6 +144,14 @@ pub struct World {
 	pub expert_mode: bool,
 	/// `Main.getGoodWorld`; stretches the Man Eater's anchor range.
 	pub get_good_world: bool,
+	/// `Main.player[target].gross`; Wall of Flesh targeting checks it while
+	/// the player carries the Horrified debuff.
+	pub player_gross: bool,
+	/// `Main.wofDrawAreaTop`; the Wall of Flesh raises its top guide line.
+	pub wof_draw_area_top: i32,
+	/// `Main.wofDrawAreaBottom`; the Wall of Flesh lowers its bottom guide
+	/// line.
+	pub wof_draw_area_bottom: i32,
 	/// The live `Main.npc` slice. New worm segments append here and update on
 	/// the same tick, as `Main.UpdateWorld_NPCs` does.
 	pub npcs: Vec<Npc>,
@@ -197,6 +206,9 @@ impl World {
 			player_dead: false,
 			expert_mode: false,
 			get_good_world: false,
+			player_gross: false,
+			wof_draw_area_top: -1,
+			wof_draw_area_bottom: -1,
 			npcs: Vec::new(),
 			// The recorded `"UpdateNPCs"` phase produced `ai[2] == 11`; seed 0
 			// reproduces that first `Next(8, 13)` draw. Per-phase RNG state is
@@ -603,6 +615,12 @@ impl Npc {
 	#[must_use]
 	pub fn dungeon_guardian(position: Vec2) -> Self {
 		Self::from_stats(npc::DUNGEON_GUARDIAN, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.WallofFlesh` (`type 113`, `aiStyle 27`).
+	#[must_use]
+	pub fn wallof_flesh(position: Vec2) -> Self {
+		Self::from_stats(npc::WALLOF_FLESH, position)
 	}
 
 	/// Builds an NPC from the entity table, matching `SetDefaults`.
@@ -1389,6 +1407,7 @@ impl Npc {
 			24 => self.ai_024_bird(world),
 			25 => self.ai_025_mimic(world),
 			26 => self.ai_026_unicorn(world),
+			27 => self.ai_027_wallof_flesh(world),
 			30 => self.ai_030_retinazer(world),
 			31 => self.ai_031_spazmatism(world),
 			32 => self.ai_032_skeletron_prime(world),
@@ -12148,6 +12167,333 @@ impl Npc {
 			self.velocity.y = (self.velocity.y * 7.0 + num1019) / 8.0;
 		}
 		self.rotation = self.velocity.x * 0.15;
+	}
+
+	/// `aiStyle == 27` for `NPCID.WallofFlesh` (`type 113`).
+	///
+	/// shortcut: the `getGoodWorld` eyed-spawn roll and the expert-mode
+	/// hungry-eye spawn (`types 114/115`) are not ported; the recorded run is
+	/// neither expert nor good-world. Sound, net updates and `wofNPCIndex` only
+	/// touch fields this module does not model.
+	fn ai_027_wallof_flesh(&mut self, world: &mut World) {
+		if self.position.x < 160.0
+			|| self.position.x > ((world.tiles.width - 10) * TILE) as f32
+		{
+			self.active = false;
+		}
+
+		if self.local_ai[0] == 0.0 {
+			self.local_ai[0] = 1.0;
+			world.wof_draw_area_bottom = -1;
+			world.wof_draw_area_top = -1;
+		}
+
+		self.ai[1] += 1.0;
+		if self.ai[2] == 0.0 {
+			if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+				self.ai[1] += 1.0;
+			}
+			if f64::from(self.life) < f64::from(self.life_max) * 0.2 {
+				self.ai[1] += 1.0;
+			}
+			if self.ai[1] > 2700.0 {
+				self.ai[2] = 1.0;
+			}
+		}
+		let num369 = 60;
+		if self.ai[2] > 0.0 && self.ai[1] > num369 as f32 {
+			let mut num370 = 3;
+			if f64::from(self.life) < f64::from(self.life_max) * 0.3 {
+				num370 += 1;
+			}
+			self.ai[2] += 1.0;
+			self.ai[1] = 0.0;
+			if self.ai[2] > num370 as f32 {
+				self.ai[2] = 0.0;
+			}
+			if world.net_mode != 1 && count_npcs(world, npc::LEECH_HEAD) < 10 {
+				let x = (self.position.x + (self.width / 2) as f32) as i32;
+				let y = (self.position.y + (self.height / 2) as f32 + 20.0) as i32;
+				let slot = world.spawn_npc(1, npc::LEECH_HEAD, x, y);
+				if slot < MAX_NPCS {
+					world.npcs[slot as usize].velocity.x = self.direction as f32 * 8.0;
+				}
+			}
+		}
+
+		self.local_ai[3] += 1.0;
+		if self.local_ai[3] >= (600 + world.rng.next_below(1000)) as f32 {
+			self.local_ai[3] = -(world.rng.next_below(200) as f32);
+		}
+
+		let num372 = world.underworld_layer as i32 + 10;
+		let num373 = num372 + 70;
+		let num374 = (self.position.x / 16.0) as i32;
+		let num375 = ((self.position.x + self.width as f32) / 16.0) as i32;
+		let num376 = ((self.position.y + (self.height / 2) as f32) / 16.0) as i32;
+		let mut num377 = 0;
+		let mut num378 = num376 + 7;
+		while num377 < 15 && num378 as f64 > world.underworld_layer {
+			num378 += 1;
+			if num378 > world.tiles.height - 10 {
+				num378 = world.tiles.height - 10;
+				break;
+			}
+			if num378 < num372 {
+				continue;
+			}
+			for num379 in num374..=num375 {
+				if world.tiles.in_world(num379, num378, 2)
+					&& (worldgen_solid_tile(world, num379, num378)
+						|| world
+							.tiles
+							.get(num379, num378)
+							.is_some_and(|tile| tile.liquid > 0))
+				{
+					num377 += 1;
+				}
+			}
+		}
+		num378 += 4;
+		if world.wof_draw_area_bottom == -1 {
+			world.wof_draw_area_bottom = num378 * 16;
+		} else if world.wof_draw_area_bottom > num378 * 16 {
+			world.wof_draw_area_bottom -= 1;
+			if world.wof_draw_area_bottom < num378 * 16 {
+				world.wof_draw_area_bottom = num378 * 16;
+			}
+		} else if world.wof_draw_area_bottom < num378 * 16 {
+			world.wof_draw_area_bottom += 1;
+			if world.wof_draw_area_bottom > num378 * 16 {
+				world.wof_draw_area_bottom = num378 * 16;
+			}
+		}
+
+		num377 = 0;
+		num378 = num376 - 7;
+		while num377 < 15 && num378 < world.tiles.height - 10 {
+			num378 -= 1;
+			if num378 <= 10 {
+				num378 = 10;
+				break;
+			}
+			if num378 > num373 {
+				continue;
+			}
+			if num378 < num372 {
+				num378 = num372;
+				break;
+			}
+			for num380 in num374..=num375 {
+				if world.tiles.in_world(num380, num378, 2)
+					&& (worldgen_solid_tile(world, num380, num378)
+						|| world
+							.tiles
+							.get(num380, num378)
+							.is_some_and(|tile| tile.liquid > 0))
+				{
+					num377 += 1;
+				}
+			}
+		}
+		num378 -= 4;
+		if world.wof_draw_area_top == -1 {
+			world.wof_draw_area_top = num378 * 16;
+		} else if world.wof_draw_area_top > num378 * 16 {
+			world.wof_draw_area_top -= 1;
+			if world.wof_draw_area_top < num378 * 16 {
+				world.wof_draw_area_top = num378 * 16;
+			}
+		} else if world.wof_draw_area_top < num378 * 16 {
+			world.wof_draw_area_top += 1;
+			if world.wof_draw_area_top > num378 * 16 {
+				world.wof_draw_area_top = num378 * 16;
+			}
+		}
+		world.wof_draw_area_top = (world.wof_draw_area_top as f32)
+			.clamp(num372 as f32 * 16.0, num373 as f32 * 16.0)
+			as i32;
+		world.wof_draw_area_bottom = (world.wof_draw_area_bottom as f32)
+			.clamp(num372 as f32 * 16.0, num373 as f32 * 16.0)
+			as i32;
+		if world.wof_draw_area_top > world.wof_draw_area_bottom - 160 {
+			world.wof_draw_area_top = world.wof_draw_area_bottom - 160;
+		} else if world.wof_draw_area_bottom < world.wof_draw_area_top + 160 {
+			world.wof_draw_area_bottom = world.wof_draw_area_top + 160;
+		}
+
+		let num381 =
+			(world.wof_draw_area_bottom + world.wof_draw_area_top) / 2 - self.height / 2;
+		if self.position.y > num381 as f32 + 1.0 {
+			self.velocity.y = -1.0;
+		} else if self.position.y < num381 as f32 - 1.0 {
+			self.velocity.y = 1.0;
+		}
+		self.velocity.y = 0.0;
+		self.position.y = num381 as f32;
+
+		let mut num382 = 1.5f32;
+		if f64::from(self.life) < f64::from(self.life_max) * 0.75 {
+			num382 += 0.25;
+		}
+		if f64::from(self.life) < f64::from(self.life_max) * 0.5 {
+			num382 += 0.4;
+		}
+		if f64::from(self.life) < f64::from(self.life_max) * 0.25 {
+			num382 += 0.5;
+		}
+		if f64::from(self.life) < f64::from(self.life_max) * 0.1 {
+			num382 += 0.6;
+		}
+		if f64::from(self.life) < f64::from(self.life_max) * 0.66 && world.expert_mode {
+			num382 += 0.3;
+		}
+		if f64::from(self.life) < f64::from(self.life_max) * 0.33 && world.expert_mode {
+			num382 += 0.3;
+		}
+		if f64::from(self.life) < f64::from(self.life_max) * 0.05 && world.expert_mode {
+			num382 += 0.6;
+		}
+		if f64::from(self.life) < f64::from(self.life_max) * 0.035 && world.expert_mode {
+			num382 += 0.6;
+		}
+		if f64::from(self.life) < f64::from(self.life_max) * 0.025 && world.expert_mode {
+			num382 += 0.6;
+		}
+		if world.expert_mode {
+			num382 *= 1.35;
+			num382 += 0.35;
+		}
+		if world.get_good_world {
+			num382 *= 1.1;
+			num382 += 0.2;
+		}
+
+		if self.velocity.x == 0.0 {
+			self.target_closest(world);
+			if world.player_dead {
+				let mut num383 = f32::INFINITY;
+				let mut num384 = 0;
+				for _ in 0..255 {
+					if !world.player_dead {
+						let num386 = self.distance_to(player_center(world));
+						if num383 > num386 {
+							num383 = num386;
+							num384 = if self.center().x < player_center(world).x {
+								1
+							} else {
+								-1
+							};
+						}
+					}
+				}
+				self.direction = num384;
+			}
+			self.velocity.x = self.direction as f32;
+		}
+		if self.velocity.x < 0.0 {
+			self.velocity.x = 0.0 - num382;
+			self.direction = -1;
+		} else {
+			self.velocity.x = num382;
+			self.direction = 1;
+		}
+
+		if world.player_dead || !world.player_gross {
+			self.target_closest_wof(world);
+		}
+		if world.player_dead {
+			self.local_ai[1] += 1.0 / 180.0;
+			if self.local_ai[1] >= 1.0 {
+				self.life = 0;
+				self.active = false;
+				return;
+			}
+		} else {
+			self.local_ai[1] = (self.local_ai[1] - 1.0 / 30.0).clamp(0.0, 1.0);
+		}
+
+		self.sprite_direction = self.direction;
+		let vector33 = Vec2::new(
+			self.position.x + self.width as f32 * 0.5,
+			self.position.y + self.height as f32 * 0.5,
+		);
+		let mut num387 = world.player_position.x
+			+ (world.player_width / 2) as f32
+			- vector33.x;
+		let mut num388 = world.player_position.y
+			+ (world.player_height / 2) as f32
+			- vector33.y;
+		let num389 = (num387 * num387 + num388 * num388).sqrt();
+		let _num390 = num389;
+		num387 *= num389;
+		num388 *= num389;
+
+		let target_center_x = world.player_position.x + (world.player_width / 2) as f32;
+		let target_center_y = world.player_position.y + (world.player_height / 2) as f32;
+		if self.direction > 0 {
+			if target_center_x > self.position.x + (self.width / 2) as f32 {
+				self.rotation = (f64::from(-num388).atan2(f64::from(-num387)) + 3.14) as f32;
+			} else {
+				self.rotation = 0.0;
+			}
+		} else if target_center_x < self.position.x + (self.width / 2) as f32 {
+			self.rotation = (f64::from(num388).atan2(f64::from(num387)) + 3.14) as f32;
+		} else {
+			self.rotation = 0.0;
+		}
+		let _ = target_center_y;
+
+		if world.net_mode != 1 && self.local_ai[0] == 1.0 {
+			self.local_ai[0] = 2.0;
+			let x = self.position.x as i32;
+			let num399 = (self.center().y + world.wof_draw_area_top as f32) / 2.0;
+			world.spawn_npc(
+				world.current_npc,
+				npc::WALLOF_FLESH_EYE,
+				x,
+				num399 as i32,
+			);
+			let num401 = (self.center().y + world.wof_draw_area_bottom as f32) / 2.0;
+			world.spawn_npc(
+				world.current_npc,
+				npc::WALLOF_FLESH_EYE,
+				x,
+				num401 as i32,
+			);
+			for num403 in 0..11 {
+				let slot = world.spawn_npc(
+					world.current_npc,
+					npc::THE_HUNGRY,
+					x,
+					num401 as i32,
+				);
+				if slot < MAX_NPCS {
+					world.npcs[slot as usize].ai[0] =
+						num403 as f32 * 0.1 - 0.05;
+				}
+			}
+		}
+	}
+
+	/// `NPC.TargetClosest_WOF` for the single tracked player.
+	fn target_closest_wof(&mut self, world: &World) {
+		self.target = 0;
+		if world.player_dead {
+			return;
+		}
+		self.direction = 1;
+		if (world.player_position.x + (world.player_width / 2) as f32)
+			< self.position.x + (self.width / 2) as f32
+		{
+			self.direction = -1;
+		}
+		self.direction_y = 1;
+		if (world.player_position.y + (world.player_height / 2) as f32)
+			< self.position.y + (self.height / 2) as f32
+		{
+			self.direction_y = -1;
+		}
 	}
 
 	/// `NPC.Center`.
