@@ -120,6 +120,8 @@ pub struct World {
 	pub underworld_layer: f64,
 	/// `Main.netMode`.
 	pub net_mode: u8,
+	/// `Main.eclipse`; Mothron only enters its idle hold outside an eclipse.
+	pub eclipse: bool,
 	/// `Main.slimeRain`.
 	pub slime_rain: bool,
 	/// `Main.pumpkinMoon`; the Headless Horseman only chases players during
@@ -183,6 +185,7 @@ impl World {
 			world_surface: 0.0,
 			underworld_layer: 0.0,
 			net_mode: 0,
+			eclipse: false,
 			slime_rain: false,
 			pumpkin_moon: false,
 			player_zone_graveyard: false,
@@ -1046,6 +1049,12 @@ impl Npc {
 		Self::from_stats(npc::MARTIAN_SAUCER_CANNON, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Mothron` (`type 477`, `aiStyle 88`).
+	#[must_use]
+	pub fn mothron(position: Vec2) -> Self {
+		Self::from_stats(npc::MOTHRON, position)
+	}
+
 	/// `NPC.StrikeNPC`'s damage and knockback for one incoming hit.
 	///
 	/// `damage` is the pre-defense hit damage (the projectile's `damage`) and
@@ -1378,6 +1387,7 @@ impl Npc {
 			80 => self.ai_080_martian_probe(world),
 			85 => self.ai_085_stardust_cell(world),
 			87 => self.ai_087_big_mimic(world),
+			88 => self.ai_088_mothron(world),
 			91 => self.ai_091_granite_flyer(world),
 			102 => self.ai_102_sand_elemental(world),
 			103 => self.ai_103_sand_shark(world),
@@ -9711,6 +9721,494 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 88` block of `NPC.AI` for the Mothron
+	/// (`NPCID.Mothron`, `type 477`).
+	///
+	/// Outside an eclipse it holds `ai[0] == -1` and drifts upward. Otherwise
+	/// it cycles through chasing, lunging, strafing and dropping a Mothron Egg.
+	///
+	/// shortcut: `knockBackResist`, `damage` and `dontTakeDamage` writes are
+	/// combat fields the dump does not carry; the recorded run never leaves the
+	/// `ai[0] == -1` hold, so the rest is unexercised.
+	fn ai_088_mothron(&mut self, world: &mut World) {
+		let num1302 = 7;
+		self.no_tile_collide = false;
+		self.no_gravity = true;
+		if !world.eclipse && world.net_mode != 1 {
+			self.ai[0] = -1.0;
+		} else if self.target < 0 || self.target == 255 || world.player_dead {
+			self.target_closest(world);
+			let player = player_center(world);
+			let center = self.center();
+			let vector168 = Vec2::new(player.x - center.x, player.y - center.y);
+			if world.net_mode != 1
+				&& (world.player_dead || vector_length(vector168) > 3000.0)
+			{
+				self.ai[0] = -1.0;
+			}
+		} else {
+			let player = player_center(world);
+			let center = self.center();
+			let vector169 = Vec2::new(player.x - center.x, player.y - center.y);
+			if world.net_mode != 1 && self.ai[0] > 1.0 && vector_length(vector169) > 1000.0 {
+				self.ai[0] = 1.0;
+			}
+		}
+
+		if self.ai[0] == -1.0 {
+			let vector170 = Vec2::new(0.0, -8.0);
+			self.velocity.x = (self.velocity.x * 9.0 + vector170.x) / 10.0;
+			self.velocity.y = (self.velocity.y * 9.0 + vector170.y) / 10.0;
+			self.no_tile_collide = true;
+		} else if self.ai[0] == 0.0 {
+			self.target_closest(world);
+			let player = player_center(world);
+			let center = self.center();
+			if center.x < player.x - 2.0 {
+				self.direction = 1;
+			}
+			if center.x > player.x + 2.0 {
+				self.direction = -1;
+			}
+			self.sprite_direction = self.direction;
+			self.rotation = (self.rotation * 9.0 + self.velocity.x * 0.1) / 10.0;
+			if self.collide_x {
+				self.velocity.x *= (0.0 - self.old_velocity.x) * 0.5;
+				if self.velocity.x > 4.0 {
+					self.velocity.x = 4.0;
+				}
+				if self.velocity.x < -4.0 {
+					self.velocity.x = -4.0;
+				}
+			}
+			if self.collide_y {
+				self.velocity.y *= (0.0 - self.old_velocity.y) * 0.5;
+				if self.velocity.y > 4.0 {
+					self.velocity.y = 4.0;
+				}
+				if self.velocity.y < -4.0 {
+					self.velocity.y = -4.0;
+				}
+			}
+			let center2 = self.center();
+			let mut vector171 = Vec2::new(player.x - center2.x, player.y - center2.y);
+			vector171.y -= 200.0;
+			if vector_length(vector171) > 800.0 {
+				self.ai[0] = 1.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			} else if vector_length(vector171) > 80.0 {
+				let num1303 = 6.0f32;
+				let num1304 = 30.0f32;
+				vector171 = normalize(vector171);
+				vector171.x *= num1303;
+				vector171.y *= num1303;
+				self.velocity.x =
+					(self.velocity.x * (num1304 - 1.0) + vector171.x) / num1304;
+				self.velocity.y =
+					(self.velocity.y * (num1304 - 1.0) + vector171.y) / num1304;
+			} else if vector_length(self.velocity) > 2.0 {
+				self.velocity.x *= 0.95;
+				self.velocity.y *= 0.95;
+			} else if vector_length(self.velocity) < 1.0 {
+				self.velocity.x *= 1.05;
+				self.velocity.y *= 1.05;
+			}
+			if world.net_mode == 1 {
+				return;
+			}
+			self.ai[1] += 1.0;
+			if self.just_hit {
+				self.ai[1] += world.rng.next_range(10, 30) as f32;
+			}
+			if !(self.ai[1] >= 180.0) {
+				return;
+			}
+			self.ai[1] = 0.0;
+			self.ai[2] = 0.0;
+			self.ai[3] = 0.0;
+			while self.ai[0] == 0.0 {
+				let num1305 = world.rng.next_below(3);
+				if num1305 == 0
+					&& can_hit(
+						&world.tiles,
+						self.center(),
+						1,
+						1,
+						player,
+						1,
+						1,
+					)
+				{
+					self.ai[0] = 2.0;
+					continue;
+				}
+				match num1305 {
+					1 => self.ai[0] = 3.0,
+					2 => {
+						if count_npcs(world, npc::MOTHRON_EGG)
+							+ count_npcs(world, npc::MOTHRON_SPAWN)
+							< num1302
+						{
+							self.ai[0] = 4.0;
+						}
+					}
+					_ => {}
+				}
+			}
+		} else if self.ai[0] == 1.0 {
+			self.collide_x = false;
+			self.collide_y = false;
+			self.no_tile_collide = true;
+			if self.target < 0 || self.target == 255 || world.player_dead {
+				self.target_closest(world);
+			}
+			if self.velocity.x < 0.0 {
+				self.direction = -1;
+			} else if self.velocity.x > 0.0 {
+				self.direction = 1;
+			}
+			self.sprite_direction = self.direction;
+			self.rotation = (self.rotation * 9.0 + self.velocity.x * 0.08) / 10.0;
+			let center = self.center();
+			let player = player_center(world);
+			let mut vector172 = Vec2::new(player.x - center.x, player.y - center.y);
+			if world.net_mode != 1
+				&& vector_length(vector172) < 300.0
+				&& !solid_collision(&world.tiles, self.position, self.width, self.height)
+			{
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+			let num1306 = 7.0 + vector_length(vector172) / 100.0;
+			let num1307 = 25.0f32;
+			vector172 = normalize(vector172);
+			vector172.x *= num1306;
+			vector172.y *= num1306;
+			self.velocity.x = (self.velocity.x * (num1307 - 1.0) + vector172.x) / num1307;
+			self.velocity.y = (self.velocity.y * (num1307 - 1.0) + vector172.y) / num1307;
+		} else if self.ai[0] == 2.0 {
+			if self.target < 0 || self.target == 255 || world.player_dead {
+				self.target_closest(world);
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+			let player = player_center(world);
+			let center = self.center();
+			if player.x - 10.0 < center.x {
+				self.direction = -1;
+			} else if player.x + 10.0 > center.x {
+				self.direction = 1;
+			}
+			self.sprite_direction = self.direction;
+			self.rotation = (self.rotation * 4.0 + self.velocity.x * 0.1) / 5.0;
+			if self.collide_x {
+				self.velocity.x *= (0.0 - self.old_velocity.x) * 0.5;
+				if self.velocity.x > 4.0 {
+					self.velocity.x = 4.0;
+				}
+				if self.velocity.x < -4.0 {
+					self.velocity.x = -4.0;
+				}
+			}
+			if self.collide_y {
+				self.velocity.y *= (0.0 - self.old_velocity.y) * 0.5;
+				if self.velocity.y > 4.0 {
+					self.velocity.y = 4.0;
+				}
+				if self.velocity.y < -4.0 {
+					self.velocity.y = -4.0;
+				}
+			}
+			let center2 = self.center();
+			let mut vector173 = Vec2::new(player.x - center2.x, player.y - center2.y);
+			vector173.y -= 20.0;
+			self.ai[2] += 1.0 / 45.0;
+			if world.expert_mode {
+				self.ai[2] += 1.0 / 60.0;
+			}
+			let num1308 = 4.0 + self.ai[2] + vector_length(vector173) / 120.0;
+			let num1309 = 20.0f32;
+			vector173 = normalize(vector173);
+			vector173.x *= num1308;
+			vector173.y *= num1308;
+			self.velocity.x = (self.velocity.x * (num1309 - 1.0) + vector173.x) / num1309;
+			self.velocity.y = (self.velocity.y * (num1309 - 1.0) + vector173.y) / num1309;
+			if world.net_mode != 1 {
+				self.ai[1] += 1.0;
+				if self.ai[1] > 240.0
+					|| !can_hit(&world.tiles, self.center(), 1, 1, player, 1, 1)
+				{
+					self.ai[0] = 0.0;
+					self.ai[1] = 0.0;
+					self.ai[2] = 0.0;
+					self.ai[3] = 0.0;
+				}
+			}
+		} else if self.ai[0] == 3.0 {
+			self.no_tile_collide = true;
+			if self.velocity.x < 0.0 {
+				self.direction = -1;
+			} else {
+				self.direction = 1;
+			}
+			self.sprite_direction = self.direction;
+			self.rotation = (self.rotation * 4.0 + self.velocity.x * 0.07) / 5.0;
+			let player = player_center(world);
+			let center0 = self.center();
+			let mut vector174 = Vec2::new(player.x - center0.x, player.y - center0.y);
+			vector174.y -= 12.0;
+			if self.center().x > player.x {
+				vector174.x += 400.0;
+			} else {
+				vector174.x -= 400.0;
+			}
+			let center = self.center();
+			if world.net_mode != 1
+				&& (center.x - player.x).abs() > 350.0
+				&& (center.y - player.y).abs() < 20.0
+			{
+				self.ai[0] = 3.1;
+				self.ai[1] = 0.0;
+			}
+			self.ai[1] += 1.0 / 30.0;
+			let num1310 = 8.0 + self.ai[1];
+			let num1311 = 4.0f32;
+			vector174 = normalize(vector174);
+			vector174.x *= num1310;
+			vector174.y *= num1310;
+			self.velocity.x = (self.velocity.x * (num1311 - 1.0) + vector174.x) / num1311;
+			self.velocity.y = (self.velocity.y * (num1311 - 1.0) + vector174.y) / num1311;
+		} else if self.ai[0] == 3.1 {
+			self.no_tile_collide = true;
+			self.rotation = (self.rotation * 4.0 + self.velocity.x * 0.07) / 5.0;
+			let player = player_center(world);
+			let center = self.center();
+			let mut vector175 = Vec2::new(player.x - center.x, player.y - center.y);
+			vector175.y -= 12.0;
+			let num1312 = 16.0f32;
+			let num1313 = 8.0f32;
+			vector175 = normalize(vector175);
+			vector175.x *= num1312;
+			vector175.y *= num1312;
+			self.velocity.x = (self.velocity.x * (num1313 - 1.0) + vector175.x) / num1313;
+			self.velocity.y = (self.velocity.y * (num1313 - 1.0) + vector175.y) / num1313;
+			if self.velocity.x < 0.0 {
+				self.direction = -1;
+			} else {
+				self.direction = 1;
+			}
+			self.sprite_direction = self.direction;
+			self.ai[1] += 1.0;
+			if world.net_mode != 1 && self.ai[1] > 10.0 {
+				self.velocity = vector175;
+				if self.velocity.x < 0.0 {
+					self.direction = -1;
+				} else {
+					self.direction = 1;
+				}
+				self.ai[0] = 3.2;
+				self.ai[1] = 0.0;
+				self.ai[1] = self.direction as f32;
+			}
+		} else if self.ai[0] == 3.2 {
+			self.collide_x = false;
+			self.collide_y = false;
+			self.no_tile_collide = true;
+			self.ai[2] += 1.0 / 30.0;
+			self.velocity.x = (16.0 + self.ai[2]) * self.ai[1];
+			let player = player_center(world);
+			let center = self.center();
+			if (self.ai[1] > 0.0 && center.x > player.x + 260.0)
+				|| (self.ai[1] < 0.0 && center.x < player.x - 260.0)
+			{
+				if world.net_mode != 1
+					&& !solid_collision(&world.tiles, self.position, self.width, self.height)
+				{
+					self.ai[0] = 0.0;
+					self.ai[1] = 0.0;
+					self.ai[2] = 0.0;
+					self.ai[3] = 0.0;
+				} else if world.net_mode != 1 && (center.x - player.x).abs() > 800.0 {
+					self.ai[0] = 1.0;
+					self.ai[1] = 0.0;
+					self.ai[2] = 0.0;
+					self.ai[3] = 0.0;
+				}
+			}
+			self.rotation = (self.rotation * 4.0 + self.velocity.x * 0.07) / 5.0;
+		} else if self.ai[0] == 4.0 {
+			let center = self.center();
+			let flag98 = f64::from(center.y / 16.0) < world.world_surface;
+			self.target_closest(world);
+			if world.net_mode != 1 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				for num1314 in 0..1000 {
+					let player = player_center(world);
+					let mut num1315 = player.x as i32 / 16;
+					let mut num1316 = player.y as i32 / 16;
+					let num1317 = 30 + num1314 / 50;
+					let num1318 = 20 + num1314 / 75;
+					num1315 += world.rng.next_range(-num1317, num1317 + 1);
+					num1316 += world.rng.next_range(-num1318, num1318 + 1);
+					if solid_tile_at(world, num1315, num1316) {
+						continue;
+					}
+					let mut flag99 = false;
+					let mut num1319 = 50;
+					while num1319 > 0 {
+						num1319 -= 1;
+						if !world.tiles.in_world(num1315, num1316, 5) {
+							flag99 = true;
+							break;
+						}
+						let Some(tile2) = world.tiles.get(num1315, num1316) else {
+							flag99 = true;
+							break;
+						};
+						// shortcut: TRTL has no liquid type, so every liquid is
+						// treated as lava.
+						if tile2.liquid > 0 {
+							flag99 = true;
+							break;
+						}
+						let Some(tile3) = world.tiles.get(num1315, num1316 - 1) else {
+							flag99 = true;
+							break;
+						};
+						if tile3.liquid > 0 {
+							flag99 = true;
+							break;
+						}
+						if solid_tile_at(world, num1315, num1316)
+							|| (flag98 && f64::from(num1316) > world.world_surface)
+						{
+							break;
+						}
+						num1316 += 1;
+					}
+					if num1319 > 0
+						&& !flag99
+						&& distance(
+							Vec2::new((num1315 * 16 + 8) as f32, (num1316 * 16 + 8) as f32),
+							player,
+						) < 600.0
+					{
+						self.ai[0] = 4.1;
+						self.ai[1] = num1315 as f32;
+						self.ai[2] = num1316 as f32;
+						break;
+					}
+				}
+			}
+		} else if self.ai[0] == 4.1 {
+			if self.velocity.x < -2.0 {
+				self.direction = -1;
+			} else if self.velocity.x > 2.0 {
+				self.direction = 1;
+			}
+			self.sprite_direction = self.direction;
+			self.rotation = (self.rotation * 9.0 + self.velocity.x * 0.1) / 10.0;
+			self.no_tile_collide = true;
+			let num1320 = self.ai[1] as i32;
+			let num1321 = self.ai[2] as i32;
+			let x4 = (num1320 * 16 + 8) as f32;
+			let y4 = (num1321 * 16 - 20) as f32;
+			let center = self.center();
+			let mut v5 = Vec2::new(x4 - center.x, y4 - center.y);
+			let mut num1322 = 6.0 + vector_length(v5) / 150.0;
+			if num1322 > 10.0 {
+				num1322 = 10.0;
+			}
+			let num1323 = 10.0f32;
+			if vector_length(v5) < 10.0 {
+				self.ai[0] = 4.2;
+			}
+			v5 = if v5.x == 0.0 && v5.y == 0.0 {
+				Vec2::ZERO
+			} else {
+				normalize(v5)
+			};
+			v5.x *= num1322;
+			v5.y *= num1322;
+			self.velocity.x = (self.velocity.x * (num1323 - 1.0) + v5.x) / num1323;
+			self.velocity.y = (self.velocity.y * (num1323 - 1.0) + v5.y) / num1323;
+			if vector_length(self.velocity) > num1322 {
+				self.velocity = normalize(self.velocity);
+				self.velocity.x *= num1322;
+				self.velocity.y *= num1322;
+			}
+		} else {
+			if self.ai[0] != 4.2 {
+				return;
+			}
+			self.rotation = (self.rotation * 9.0 + self.velocity.x * 0.1) / 10.0;
+			self.no_tile_collide = true;
+			let num1324 = self.ai[1] as i32;
+			let num1325 = self.ai[2] as i32;
+			let x5 = (num1324 * 16 + 8) as f32;
+			let y5 = (num1325 * 16 - 20) as f32;
+			let center = self.center();
+			let mut vector176 = Vec2::new(x5 - center.x, y5 - center.y);
+			let num1326 = 4.0f32;
+			let num1327 = 2.0f32;
+			if world.net_mode != 1 && vector_length(vector176) < 4.0 {
+				let mut num1328 = 70;
+				if world.expert_mode {
+					num1328 = (f64::from(num1328) * 0.75) as i32;
+				}
+				self.ai[3] += 1.0;
+				if self.ai[3] == num1328 as f32 {
+					let who_am_i = world.current_npc;
+					let _ = world.spawn_npc(
+						who_am_i,
+						npc::MOTHRON_EGG,
+						num1324 * 16 + 8,
+						num1325 * 16,
+					);
+				} else if self.ai[3] == (num1328 * 2) as f32 {
+					self.ai[0] = 0.0;
+					self.ai[1] = 0.0;
+					self.ai[2] = 0.0;
+					self.ai[3] = 0.0;
+					if count_npcs(world, npc::MOTHRON_EGG)
+						+ count_npcs(world, npc::MOTHRON_SPAWN)
+						< num1302
+						&& world.rng.next_below(3) != 0
+					{
+						self.ai[0] = 4.0;
+					} else if solid_collision(
+						&world.tiles,
+						self.position,
+						self.width,
+						self.height,
+					) {
+						self.ai[0] = 1.0;
+					}
+				}
+			}
+			if vector_length(vector176) > num1326 {
+				vector176 = normalize(vector176);
+				vector176.x *= num1326;
+				vector176.y *= num1326;
+			}
+			self.velocity.x = (self.velocity.x * (num1327 - 1.0) + vector176.x) / num1327;
+			self.velocity.y = (self.velocity.y * (num1327 - 1.0) + vector176.y) / num1327;
+			if vector_length(self.velocity) > num1326 {
+				self.velocity = normalize(self.velocity);
+				self.velocity.x *= num1326;
+				self.velocity.y *= num1326;
+			}
+		}
+	}
+
 	/// The inline `aiStyle == 91` block of `NPC.AI` for the Granite Flyer
 	/// (`NPCID.GraniteFlyer`, `type 483`).
 	///
@@ -14230,6 +14728,15 @@ fn distance(a: Vec2, b: Vec2) -> f32 {
 	let dx = a.x - b.x;
 	let dy = a.y - b.y;
 	(dx * dx + dy * dy).sqrt()
+}
+
+/// `NPC.CountNPCS(type)` over the live `Main.npc` slice.
+fn count_npcs(world: &World, npc_type: i16) -> i32 {
+	world
+		.npcs
+		.iter()
+		.filter(|npc| npc.active && npc.npc_type == npc_type)
+		.count() as i32
 }
 
 /// `Framing.GetTileSafely(x, y).nactive()` plus the
