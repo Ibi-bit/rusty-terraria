@@ -13,7 +13,8 @@
 //! 83`, `aiStyle 23`), Bird (`NPC type 74`, `aiStyle 24`), the dry idle branch
 //! of the town-NPC AI shared by the Merchant (`NPC type 17`, `aiStyle 7`),
 //! Unicorn (`NPC type 86`, `aiStyle 26`) and King Slime (`NPC type 50`,
-//! `aiStyle 15`) and Giant Tortoise (`NPC type 153`, `aiStyle 39`) AIs.
+//! `aiStyle 15`) and Giant Tortoise (`NPC type 153`, `aiStyle 39`) and Dungeon
+//! Spirit (`NPC type 288`, `aiStyle 56`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -22,7 +23,7 @@
 //! orphaned hand, `aiStyle == 13` anchored plant, the inline `aiStyle == 14`
 //! flyer, the inline `aiStyle == 18` dry fall, the inline `aiStyle == 21`
 //! bouncer, the inline `aiStyle == 22` flyer, `AI_026_Unicorns` and the inline
-//! `aiStyle == 39` walker: gravity,
+//! `aiStyle == 39` walker and the inline `aiStyle == 56` homing: gravity,
 //! steering, `Collision.TileCollision`, the slime jump thresholds and the
 //! small-hit path of `NPC.StrikeNPC`.
 //!
@@ -631,6 +632,12 @@ impl Npc {
 		Self::from_stats(npc::SKELETRON_HAND, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.DungeonSpirit` (`type 288`, `aiStyle 56`).
+	#[must_use]
+	pub fn dungeon_spirit(position: Vec2) -> Self {
+		Self::from_stats(npc::DUNGEON_SPIRIT, position)
+	}
+
 	/// `NPC.StrikeNPC`'s damage and knockback for one incoming hit.
 	///
 	/// `damage` is the pre-defense hit damage (the projectile's `damage`) and
@@ -740,6 +747,7 @@ impl Npc {
 			24 => self.ai_024_bird(world),
 			25 => self.ai_025_mimic(world),
 			26 => self.ai_026_unicorn(world),
+			56 => self.ai_056_dungeon_spirit(world),
 			_ => {}
 		}
 
@@ -3806,6 +3814,28 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 56` branch (`NPC type 288`, Dungeon Spirit):
+	/// unconditional homing at 12 px/tick with a 100/101 velocity smoothing.
+	/// `SetDefaults` sets `noGravity` and `noTileCollide`, so the generic
+	/// epilogue applies no gravity and moves the NPC without tile collision.
+	/// The trailing `Dust.NewDust` runs between `position += netOffset` and
+	/// `position -= netOffset`, which the single-player `netOffset` of zero
+	/// cancels; dust itself is not simulated.
+	fn ai_056_dungeon_spirit(&mut self, world: &World) {
+		self.target_closest(world);
+
+		let mut num886 = player_center(world).x - self.center().x;
+		let mut num887 = player_center(world).y - self.center().y;
+		let mut num888 = f64::from(num886 * num886 + num887 * num887).sqrt() as f32;
+		num888 = 12.0 / num888;
+		num886 *= num888;
+		num887 *= num888;
+		self.velocity.x = (self.velocity.x * 100.0 + num886) / 101.0;
+		self.velocity.y = (self.velocity.y * 100.0 + num887) / 101.0;
+		self.rotation =
+			(f64::from(num887).atan2(f64::from(num886)) as f32) - 1.57;
+	}
+
 	/// `NPC.Center`.
 	fn center(&self) -> Vec2 {
 		Vec2::new(
@@ -6084,6 +6114,37 @@ mod tests {
 		assert_eq!(npc.ai_style, 23);
 		assert_eq!((npc.width, npc.height), (40, 40));
 		assert_eq!((npc.life, npc.life_max), (200, 200));
+	}
+
+	#[test]
+	fn dungeon_spirit_defaults() {
+		let npc = Npc::dungeon_spirit(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::DUNGEON_SPIRIT);
+		assert_eq!(npc.ai_style, 56);
+		assert_eq!((npc.width, npc.height), (20, 20));
+		assert_eq!((npc.life, npc.life_max), (200, 200));
+		assert!(npc.no_gravity && npc.no_tile_collide);
+	}
+
+	#[test]
+	fn dungeon_spirit_homes_at_12_px_per_tick_with_smoothing() {
+		let mut world = open_world();
+		let mut npc = Npc::dungeon_spirit(Vec2::new(200.0, 100.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.ai, [0.0; 4]);
+
+		// `AI_056` pulls the velocity 1/101 of the way toward the 12 px/tick
+		// aim direction each tick; from rest that is aim/101.
+		let dx = 10.0f32 - 210.0;
+		let dy = 21.0f32 - 110.0;
+		let aim = 12.0 / (f64::from(dx * dx + dy * dy)).sqrt() as f32;
+		assert!((npc.velocity.x - dx * aim / 101.0).abs() < 1e-6);
+		assert!((npc.velocity.y - dy * aim / 101.0).abs() < 1e-6);
+		let expected_rotation =
+			(f64::from(dy * aim).atan2(f64::from(dx * aim)) as f32) - 1.57;
+		assert!((npc.rotation - expected_rotation).abs() < 1e-6);
 	}
 
 	#[test]
