@@ -21,7 +21,7 @@ Decompile `TerrariaServer.exe` directly with ILSpy 11.2.0.10050, pinned in `vers
 ./scripts/acquire-oracle.sh
 ```
 
-Output: `~/terraria-oracle/src/TerrariaServer1461`.
+Output: `~/terraria-oracle/src/TerrariaServer1.4.6.1`.
 
 - 1559 `.cs` files, including `Main`, `WorldGen`, `Player`, `NPC`, `Projectile`.
 - `Properties/AssemblyInfo.cs` says `AssemblyVersion("1.4.6.1")`, matching the install.
@@ -38,13 +38,15 @@ The decompiled output is raw and does not compile as-is. `patches/0001-server-he
 
 `TerrariaServer.exe` is a separate 1.4.6.1 assembly containing the shared simulation: worldgen, tiles, NPCs, projectiles, items, liquids, lighting data, and the world update loop. It does not contain the client rendering/input layer, so it starts without FNA, SDL, or a window.
 
-Player physics is client-side for movement; recorded player input will be applied to the server harness as a separate patch. Worldgen, NPC AI, projectiles, and tile simulation can be verified first.
+Player physics is client-side in the real game, but the server assembly contains the same `Player.Update` path. The harness feeds recorded control bits into it; fall, walk and jump are now verified against it. Worldgen, NPC AI, projectiles, and tile simulation are verified the same way.
 
 ## Rebuild risk
 
 The build targets `net40` and runs under Mono. `scripts/build-oracle.sh` passes the install location as `TerrariaDir`; no host path is stored in the project.
 
 If a future game update changes native dependencies, the fallback is to retarget the harness to `net8.0` and replace the remaining FNA type references with stubs. Do not change simulation code to make it compile without recording the change as a harness patch.
+
+`-entities` additionally exports item, NPC and projectile defaults to TSV for `scripts/gen-entity-tables.py`; the TSV stays outside the repository.
 
 ## Privacy
 
