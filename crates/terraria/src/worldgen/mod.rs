@@ -1,11 +1,13 @@
-//! World generation state and the first six passes (`Terrain`, `Dunes`,
-//! `OceanSand`, `SandPatches`, `Tunnels`, `MountainCaves`).
+//! World generation state and the first seven passes (`Terrain`, `Dunes`,
+//! `OceanSand`, `SandPatches`, `Tunnels`, `MountainCaves`,
+//! `DirtWallBackgrounds`).
 //!
 //! The oracle starts every pass with `Main.rand = new UnifiedRandom(seed)`, so
 //! each pass owns a fresh RNG stream. `Reset` runs before the pass list and
 //! computes the values those passes read from the same seed; only that RNG
 //! prefix is ported here.
 
+pub mod dirt_walls;
 pub mod dunes;
 pub mod mountain_caves;
 pub mod ocean_sand;
@@ -149,6 +151,23 @@ pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_and_mountain_caves
 		generate_terrain_dunes_ocean_sand_sand_patches_and_tunnels(seed, width, height);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	mountain_caves::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-6 (`Terrain`, `Dunes`, `OceanSand`, `SandPatches`, `Tunnels`,
+/// `MountainCaves`, `DirtWallBackgrounds`), each on its own `Main.rand` stream.
+#[must_use]
+pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_and_dirt_walls(
+	seed: i32,
+	width: i32,
+	height: i32,
+) -> World {
+	let mut world =
+		generate_terrain_dunes_ocean_sand_sand_patches_tunnels_and_mountain_caves(
+			seed, width, height,
+		);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	dirt_walls::apply_pass(&mut world, &mut rng);
 	world
 }
 
