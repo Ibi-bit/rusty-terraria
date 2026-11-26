@@ -4,7 +4,7 @@
 //! `SmallHoles`, `DirtLayerCaves`, `RockLayerCaves`, `SurfaceCaves`,
 //! `WavyCaves`, `IceBiome`, `Grass`, `Jungle`, `MudCavesToJungleGrass`,
 //! `DesertBiome`, `GlowingMushroomPatches`, `Marble`, `Granite`,
-//! `FloatingIslands`, `DirtToMud`, `Silt`).
+//! `FloatingIslands`, `DirtToMud`, `Silt`, `OresAndShinies`).
 //!
 //! The oracle starts every pass with `Main.rand = new UnifiedRandom(seed)`, so
 //! each pass owns a fresh RNG stream. `Reset` runs before the pass list and
@@ -28,6 +28,7 @@ pub mod mountain_caves;
 pub mod mud_caves_to_jungle_grass;
 pub mod mushroom;
 pub mod ocean_sand;
+pub mod ores;
 pub mod reset;
 pub mod rock_layer_caves;
 pub mod rocks_in_dirt;
@@ -94,6 +95,14 @@ pub struct GenVars {
 	/// array always has `GenVars.maxMushroomBiomes` (50) entries.
 	pub num_mushroom_biomes: i32,
 	pub mushroom_biomes_position: Vec<(i32, i32)>,
+	/// `GenVars.copper`/`iron`/`silver`/`gold`, the ore tiers `OresAndShinies`
+	/// places.
+	pub copper: u16,
+	pub iron: u16,
+	pub silver: u16,
+	pub gold: u16,
+	/// `WorldGen.crimson`, choosing crimstone (`204`) or ebonstone (`22`).
+	pub crimson: bool,
 	/// `GenVars.numIslandHouses` and its parallel arrays (300 entries).
 	pub num_island_houses: i32,
 	pub sky_island_house_count: i32,
@@ -147,6 +156,11 @@ impl World {
 				snow_min_x: vec![0; height as usize],
 				snow_max_x: vec![0; height as usize],
 				dungeon_side_right: reset.dungeon_side_right,
+				copper: reset.copper,
+				iron: reset.iron,
+				silver: reset.silver,
+				gold: reset.gold,
+				crimson: reset.crimson,
 				desert_hive_high: height,
 				desert_hive_low: 0,
 				desert_hive_left: width,
@@ -569,6 +583,22 @@ pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dir
 	);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	silt::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-26 (`Terrain` through `OresAndShinies`), each on its own
+/// `Main.rand` stream.
+#[must_use]
+pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_jungle_mud_caves_to_jungle_grass_desert_glowing_mushroom_patches_marble_granite_floating_islands_dirt_to_mud_silt_and_ores(
+	seed: i32,
+	width: i32,
+	height: i32,
+) -> World {
+	let mut world = generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_ice_biome_grass_jungle_mud_caves_to_jungle_grass_desert_glowing_mushroom_patches_marble_granite_floating_islands_dirt_to_mud_and_silt(
+		seed, width, height,
+	);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	ores::apply_pass(&mut world, &mut rng);
 	world
 }
 
