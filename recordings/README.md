@@ -1,0 +1,26 @@
+# Recordings
+
+Each scenario is a 100-tick input script or a harness flag. Dumps are written
+outside the repository and are never committed; only the scripts are.
+
+| Scenario | Command |
+|---|---|
+| World generation | `scripts/run-oracle.sh /tmp/dumps/worldgen` |
+| Fall and land | `scripts/run-oracle.sh /tmp/dumps/fall recordings/fall.csv` |
+| Walk, turn, jump | `scripts/run-oracle.sh /tmp/dumps/walk recordings/walk-left.csv` |
+| Blue Slime AI | `scripts/run-oracle.sh /tmp/dumps/npc --npc` |
+| Wooden arrow | `scripts/run-oracle.sh /tmp/dumps/projectile --projectile` |
+
+`scripts/verify-recordings.sh` runs every scenario twice and diffs the dumps.
+
+## Input format
+
+Six columns, one row per tick, applied before that tick:
+
+```
+tick,left,right,jump,up,down
+0,1,0,0,0,0
+```
+
+Lines starting with `#` are ignored. Missing ticks hold the last frame; with
+no file the player walks left.

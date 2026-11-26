@@ -22,5 +22,7 @@ run_pair() {
 }
 
 run_pair worldgen ""
+run_pair fall "$root/recordings/fall.csv"
 run_pair player "$root/recordings/walk-left.csv"
 run_pair npc "--npc"
+run_pair projectile "--projectile"
