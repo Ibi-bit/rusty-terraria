@@ -29,6 +29,14 @@ fn main() -> ExitCode {
                 dump.tile_hash,
                 dump.liquid_hash
             );
+            if let Some(player) = dump.players.first() {
+                println!(
+                    "player0 pos=({}, {}) vel=({}, {}) life={} dead={}",
+                    player.position[0], player.position[1],
+                    player.velocity[0], player.velocity[1],
+                    player.life, player.dead
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {

@@ -47,6 +47,8 @@ Steam, audio, and rendering code still compiles but is not exercised headlessly.
 4. Starts the server state without sockets.
 5. Writes tick 0, then runs 100 ticks of `Main.Update` and writes each tick.
 
+`-player` switches to the player-physics loop: one god-mode player at the spawn point, stepping `Player.Update(0)` once per tick. Without `-input` it walks left; with `-input` it applies the CSV frame for each tick.
+
 Each dump is a self-contained v1 file under `$ORACLE_DUMP_DIR`:
 
 ```
@@ -71,7 +73,8 @@ Expected: no output. The tile hash is printed before the tick loop and must also
 
 ## Remaining work
 
-- Recorded player input (`0002-recorded-input`): load a script into `PlayerInput` and apply it per tick. Until then the world has no players and no projectiles.
+- More input scenarios: jump heights, slopes, platforms, liquids, and item use.
+- NPC spawning needs an active player and a running `Main.Update` loop; the player loop currently steps `Player.Update` only.
 - Per-phase RNG state is not yet in the dump header; only the restored global `Main.rand` is. Add the `_rngs` streams before AI tests depend on them.
 - Wall-clock reads still exist in presentation code. Dumps are stable over 100 ticks, but longer runs and time-of-day paths need verification.
 - The `netMode`/`gameMode` fields are writer invariants only; they are not validated by the decoder.

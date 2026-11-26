@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the headless oracle and write one dump per tick.
-# Usage: scripts/run-oracle.sh [dump-dir]
+# Usage: scripts/run-oracle.sh [dump-dir] [input.csv] [ticks]
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -14,12 +14,21 @@ exe="$oracle/src/TerrariaServer$TERRARIA_VERSION/bin/Debug/net40/TerrariaServer.
 command -v mono >/dev/null 2>&1 || die "mono not found"
 
 dumps="${1:-$oracle/dumps/smoke}"
+input="${2:-}"
+ticks="${3:-100}"
 mkdir -p "$dumps"
 rm -f "$dumps"/tick-*.bin
 
 (
 	cd "$(dirname "$exe")"
-	ORACLE_DUMP_DIR="$dumps" mono TerrariaServer.exe -nogns -oracle
+	args=(-nogns -oracle -ticks "$ticks")
+	if [ -n "$input" ]; then
+		case "$input" in
+		/*) args+=(-player -input "$input") ;;
+		*) args+=(-player -input "$PWD/$input") ;;
+		esac
+	fi
+	ORACLE_DUMP_DIR="$dumps" mono TerrariaServer.exe "${args[@]}"
 )
 
 count=$(find "$dumps" -name 'tick-*.bin' | wc -l)

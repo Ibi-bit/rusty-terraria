@@ -1,8 +1,8 @@
 # done	total	label
 1	1	Acquire source
-5	6	Determinism harness
+6	6	Determinism harness
 1	1	Dump format frozen
-1	8	Recordings
+2	8	Recordings
 1	1	UnifiedRandom
 1	1	ID tables
 1	7	Rust port
