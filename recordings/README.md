@@ -11,6 +11,8 @@ outside the repository and are never committed; only the scripts are.
 | Blue Slime AI | `scripts/run-oracle.sh /tmp/dumps/npc --npc` |
 | Demon Eye AI | `scripts/run-oracle.sh /tmp/dumps/npc2 --npc=2` |
 | Zombie AI | `scripts/run-oracle.sh /tmp/dumps/npc3 --npc=3` |
+| Cursed Skull AI | `scripts/run-oracle.sh /tmp/dumps/npc34 --npc=34` |
+| Cave Bat AI | `scripts/run-oracle.sh /tmp/dumps/npc49 --npc=49` |
 | Wooden arrow | `scripts/run-oracle.sh /tmp/dumps/projectile --projectile` |
 | Throwing knife | `scripts/run-oracle.sh /tmp/dumps/proj3 --projectile=3` |
 | Arrow hitting ground | `scripts/run-oracle.sh /tmp/dumps/projground --projground` |
