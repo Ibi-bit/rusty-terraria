@@ -121,6 +121,9 @@ pub struct World {
 	pub net_mode: u8,
 	/// `Main.slimeRain`.
 	pub slime_rain: bool,
+	/// `Main.pumpkinMoon`; the Headless Horseman only chases players during
+	/// the Pumpkin Moon, otherwise it is encouraged to despawn.
+	pub pumpkin_moon: bool,
 	/// `Main.player[target].ZoneGraveyard`; the single tracked player.
 	pub player_zone_graveyard: bool,
 	/// `Main.player[target].ZoneSnow`; Deerclops keeps chasing a player in the
@@ -180,6 +183,7 @@ impl World {
 			underworld_layer: 0.0,
 			net_mode: 0,
 			slime_rain: false,
+			pumpkin_moon: false,
 			player_zone_graveyard: false,
 			player_zone_snow: false,
 			player_active_buffs: 0,
@@ -810,6 +814,13 @@ impl Npc {
 	#[must_use]
 	pub fn unicorn(position: Vec2) -> Self {
 		Self::from_stats(npc::UNICORN, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.HeadlessHorseman` (`type 315`,
+	/// `aiStyle 26`).
+	#[must_use]
+	pub fn headless_horseman(position: Vec2) -> Self {
+		Self::from_stats(npc::HEADLESS_HORSEMAN, position)
 	}
 
 	/// `NPC.SetDefaults` for `NPCID.KingSlime` (`type 50`, `aiStyle 15`).
@@ -4584,15 +4595,20 @@ impl Npc {
 		}
 	}
 
-	/// The inline `aiStyle == 26` block of `NPC.AI`, restricted to
-	/// `NPCID.Unicorn` (`type 86`).
+	/// The inline `aiStyle == 26` block of `NPC.AI`: `NPCID.Unicorn`
+	/// (`type 86`) and `NPCID.HeadlessHorseman` (`type 315`).
 	///
-	/// The stuck counter in `ai[3]` drives the walk: below 30 the Unicorn
-	/// targets the player, and at 30 and above it stops and turns. The
-	/// type-specific projectile, dust and charger variants (315, 410, 423,
-	/// 546, 155, 329) are not ported; the recorded Unicorn never becomes one
-	/// of them.
-	fn ai_026_unicorn(&mut self, world: &World) {
+	/// The stuck counter in `ai[3]` drives the walk: below 30 the NPC targets
+	/// the player, and at 30 and above it stops and turns. Outside the Pumpkin
+	/// Moon the Headless Horseman is encouraged to despawn instead of
+	/// retargeting, which leaves its `direction` untouched until the stuck
+	/// counter reaches 30.
+	///
+	/// shortcut: the `frame`-driven walk dust and `Lighting.AddLight` in the
+	/// type-315 block are presentation only, and the `Main.rand.Next(3)` draw
+	/// in that dust block is not replayed. The 410/423/546/155/329 variants of
+	/// this style are not ported; no other type uses them here.
+	fn ai_026_unicorn(&mut self, world: &mut World) {
 		let num = 30i32;
 		let num2 = 10i32;
 		let mut flag2 = false;
@@ -4605,7 +4621,38 @@ impl Npc {
 			self.ai[3] += 1.0;
 		}
 
-		// The 315/410/423/546/155/329 type blocks are not ported.
+		if self.npc_type == npc::HEADLESS_HORSEMAN {
+			// `localAI[0]++ >= 480f`: the comparison uses the pre-increment
+			// value, and the reset discards the increment.
+			let fire = self.local_ai[0] >= 480.0;
+			self.local_ai[0] += 1.0;
+			if fire {
+				self.local_ai[0] = 0.0;
+				let target = self.target;
+				if world.net_mode != 1 && target != 255 {
+					// `GetAttackDamage_ForProjectiles(40f, 30f)`.
+					let damage = if world.expert_mode { 30 } else { 40 };
+					let center = Vec2::new(
+						self.position.x + (self.width / 2) as f32,
+						self.position.y + (self.height / 2) as f32,
+					);
+					let offset = next_vector2_circular(world, 40.0, 40.0);
+					let spawn = Vec2::new(center.x + offset.x, center.y + offset.y);
+					let velocity = Vec2::new(
+						self.velocity.x,
+						next_float_direction(world) * 3.0,
+					);
+					world.spawned_projectiles.push(SpawnedProjectile {
+						position: spawn,
+						velocity,
+						projectile_type: 1001,
+						damage,
+						knock_back: 0.0,
+						ai: [target as f32, 0.0],
+					});
+				}
+			}
+		}
 
 		let mut flag3 = false;
 		if self.position.x == self.old_position.x || self.ai[3] >= num as f32 || flag2 {
@@ -4632,7 +4679,13 @@ impl Npc {
 		}
 
 		if self.ai[3] < num as f32 {
-			self.target_closest(world);
+			if (self.npc_type == npc::HEADLESS_HORSEMAN || self.npc_type == npc::HELLHOUND)
+				&& !world.pumpkin_moon
+			{
+				// `EncourageDespawn(10)` only shortens `timeLeft`.
+			} else {
+				self.target_closest(world);
+			}
 		} else {
 			if self.velocity.x == 0.0 {
 				if self.velocity.y == 0.0 {
@@ -4658,6 +4711,34 @@ impl Npc {
 			|| (self.velocity.x <= 0.0 && self.direction < 0)
 			|| (self.velocity.x >= 0.0 && self.direction > 0)
 		{
+			// The Headless Horseman applies its own damping/acceleration first,
+			// then falls through to the shared block below, so on a free run
+			// its horizontal acceleration is 0.14 per tick, not 0.07.
+			if self.npc_type == npc::HEADLESS_HORSEMAN {
+				if self.velocity.x > 0.0 && self.direction < 0 {
+					self.velocity.x *= 0.95;
+				}
+				if self.velocity.x < 0.0 && self.direction > 0 {
+					self.velocity.x *= 0.95;
+				}
+				if self.velocity.x < -num11 || self.velocity.x > num11 {
+					if self.velocity.y == 0.0 {
+						self.velocity.x *= 0.8;
+						self.velocity.y *= 0.8;
+					}
+				} else if self.velocity.x < num11 && self.direction == 1 {
+					self.velocity.x += 0.07;
+					if self.velocity.x > num11 {
+						self.velocity.x = num11;
+					}
+				} else if self.velocity.x > -num11 && self.direction == -1 {
+					self.velocity.x -= 0.07;
+					if self.velocity.x < -num11 {
+						self.velocity.x = -num11;
+					}
+				}
+			}
+
 			if self.velocity.x < -num11 || self.velocity.x > num11 {
 				if self.velocity.y == 0.0 {
 					self.velocity.x *= 0.8;
@@ -13661,9 +13742,23 @@ fn randomize_insanity_shadow_for(
 }
 
 /// `Main.rand.NextFloatDirection`.
-/// `Main.rand.NextFloatDirection`.
 fn next_float_direction(world: &mut World) -> f32 {
 	world.rng.next_double() as f32 * 2.0 - 1.0
+}
+
+/// `Utils.NextVector2Circular`: a random point in the ellipse, drawn as a
+/// `NextFloat` angle, then a `NextFloat` radius.
+fn next_vector2_circular(world: &mut World, half_width: f32, half_height: f32) -> Vec2 {
+	let rotation = std::f32::consts::PI * 2.0 * (world.rng.next_double() as f32);
+	let unit = Vec2::new(
+		f64::from(rotation).cos() as f32,
+		f64::from(rotation).sin() as f32,
+	);
+	let radius = world.rng.next_double() as f32;
+	Vec2::new(
+		unit.x * half_width * radius,
+		unit.y * half_height * radius,
+	)
 }
 
 
@@ -16925,6 +17020,92 @@ mod tests {
 		npc.ai_026_gap_jump(&world);
 
 		assert_eq!(npc.velocity.y, 0.0);
+	}
+
+	#[test]
+	fn headless_horseman_defaults() {
+		let npc = Npc::headless_horseman(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::HEADLESS_HORSEMAN);
+		assert_eq!(npc.ai_style, 26);
+		assert_eq!((npc.width, npc.height), (74, 70));
+		assert_eq!((npc.life, npc.life_max), (5000, 5000));
+		assert_eq!(npc.ai, [0.0; 4]);
+	}
+
+	#[test]
+	fn headless_horseman_only_chases_during_the_pumpkin_moon() {
+		let mut world = open_world();
+		let mut npc = Npc::headless_horseman(Vec2::new(100.0, 100.0));
+		npc.ai_026_unicorn(&mut world);
+		assert_eq!(npc.target, 255, "outside the Pumpkin Moon it does not retarget");
+		assert_eq!(npc.direction, 0, "and its facing is untouched");
+		assert_eq!(npc.velocity, Vec2::new(0.0, 0.0));
+
+		let mut world = open_world();
+		world.pumpkin_moon = true;
+		let mut npc = Npc::headless_horseman(Vec2::new(100.0, 100.0));
+		npc.ai_026_unicorn(&mut world);
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+	}
+
+	#[test]
+	fn headless_horseman_accelerates_twice_and_damps_double() {
+		let cases: &[(i32, Vec2, Vec2)] = &[
+			// The type-315 block damps the opposing velocity by 0.95, then
+			// both it and the shared block subtract 0.07.
+			(-1, Vec2::new(3.0, 0.0), Vec2::new(2.71, 0.0)),
+			// Out of range, the type block and the shared block each scale
+			// both axes by 0.8.
+			(1, Vec2::new(10.0, 0.0), Vec2::new(6.4, 0.0)),
+		];
+		for &(direction, velocity, expected) in cases {
+			let mut world = open_world();
+			let mut npc = Npc::headless_horseman(Vec2::new(1000.0, 1000.0));
+			npc.ai[3] = 30.0;
+			npc.direction = direction;
+			npc.velocity = velocity;
+			npc.ai_026_unicorn(&mut world);
+			assert!(
+				(npc.velocity.x - expected.x).abs() < 1e-6,
+				"direction {direction}: expected {}, got {}",
+				expected.x,
+				npc.velocity.x
+			);
+		}
+	}
+
+	#[test]
+	fn headless_horseman_fires_on_the_481st_server_tick() {
+		let mut world = open_world();
+		let mut npc = Npc::headless_horseman(Vec2::new(1000.0, 1000.0));
+		npc.target = 0;
+		npc.velocity = Vec2::new(1.0, 0.0);
+		npc.local_ai[0] = 479.0;
+
+		npc.ai_026_unicorn(&mut world);
+		assert_eq!(npc.local_ai[0], 480.0);
+		assert!(world.spawned_projectiles.is_empty());
+
+		npc.ai_026_unicorn(&mut world);
+		assert_eq!(npc.local_ai[0], 0.0);
+		let projectile = world.spawned_projectiles[0];
+		assert_eq!(projectile.projectile_type, 1001);
+		assert_eq!(projectile.damage, 40);
+		assert_eq!(projectile.velocity.x, 1.0);
+		assert!(projectile.velocity.y.abs() <= 3.0);
+		assert_eq!(projectile.ai, [0.0, 0.0]);
+		assert!(projectile.position.x - 1037.0 <= 40.0);
+		assert!(projectile.position.x - 1037.0 >= -40.0);
+		assert!(projectile.position.y - 1035.0 <= 40.0);
+		assert!(projectile.position.y - 1035.0 >= -40.0);
+
+		// Expert uses the `GetAttackDamage_ForProjectiles(40f, 30f)` arm.
+		world.expert_mode = true;
+		world.spawned_projectiles.clear();
+		npc.local_ai[0] = 480.0;
+		npc.ai_026_unicorn(&mut world);
+		assert_eq!(world.spawned_projectiles[0].damage, 30);
 	}
 
 	#[test]
