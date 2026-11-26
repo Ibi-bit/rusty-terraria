@@ -8,6 +8,7 @@ pub mod ids;
 pub mod math;
 pub mod mining;
 pub mod npc;
+pub mod placement;
 pub mod player;
 pub mod projectile;
 pub mod utilities;
