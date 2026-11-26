@@ -3,4 +3,5 @@
 //! The port is verified against dumps from the C# oracle. Simulation code must
 //! not read the clock, the filesystem, or any other nondeterministic source.
 
+pub mod ids;
 pub mod utilities;
