@@ -1,8 +1,8 @@
 //! Projectile physics, ported from `Projectile.Update`, `AI_001`, the generic
 //! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang`, the
 //! `aiStyle == 4` body for type 7, the `aiStyle == 5` body for type 12, the
-//! `aiStyle == 8` body for type 15 and the `aiStyle == 14` body for type 50,
-//! plus the `aiStyle == 17` body for type 43.
+//! `aiStyle == 8` body for type 15, the `aiStyle == 14` body for type 50, the
+//! `aiStyle == 17` body for type 43 and the `aiStyle == 36` body for type 181.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
 //! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4),
@@ -41,6 +41,8 @@ pub struct ProjectileBody {
     ai_style: i32,
     /// `Projectile.extraUpdates`: additional sub-updates per `Update` call.
     extra_updates: i32,
+    /// `Projectile.penetrate`; the bee bounces for as many hits as it has left.
+    penetrate: i32,
     /// `Projectile.tileCollide`.
     tile_collide: bool,
     /// Center of `Main.player[owner]`, used by the returning hatchet. The
@@ -67,6 +69,7 @@ impl ProjectileBody {
             alpha: 0,
             ai_style: 1,
             extra_updates: 0,
+            penetrate: 1,
             tile_collide: true,
             owner_center: Vec2::ZERO,
             owner: 255,
@@ -89,6 +92,7 @@ impl ProjectileBody {
             alpha: 0,
             ai_style: stats.ai_style,
             extra_updates: 0,
+            penetrate: 4,
             tile_collide: true,
             owner_center: Vec2::ZERO,
             owner: 255,
@@ -112,6 +116,7 @@ impl ProjectileBody {
             ai_style: stats.ai_style,
             // `SetDefaults` sets `extraUpdates = 1`, so `Update` runs twice per tick.
             extra_updates: 1,
+            penetrate: -1,
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
             owner: 255,
@@ -135,6 +140,7 @@ impl ProjectileBody {
             alpha: 100,
             ai_style: stats.ai_style,
             extra_updates: 0,
+            penetrate: 1,
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
             owner: 255,
@@ -157,6 +163,7 @@ impl ProjectileBody {
             alpha: 255,
             ai_style: stats.ai_style,
             extra_updates: 0,
+            penetrate: -1,
             tile_collide: true,
             owner_center: Vec2::ZERO,
             owner: 255,
@@ -182,6 +189,7 @@ impl ProjectileBody {
             alpha: 0,
             ai_style: stats.ai_style,
             extra_updates: 0,
+            penetrate: -1,
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
             owner,
@@ -208,6 +216,7 @@ impl ProjectileBody {
             alpha: 75,
             ai_style: stats.ai_style,
             extra_updates: 0,
+            penetrate: -1,
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
             owner: 255,
@@ -229,6 +238,33 @@ impl ProjectileBody {
             alpha: 50,
             ai_style: stats.ai_style,
             extra_updates: 0,
+            penetrate: -1,
+            tile_collide: stats.tile_collide,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the Bee (type 181, aiStyle 36).
+    ///
+    /// `SetDefaults` sets `alpha = 255` and `extraUpdates = 3`, so the first
+    /// two ticks run four sub-updates each while the bee fades in.
+    #[must_use]
+    pub fn bee(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(181).expect("projectile 181 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 3,
+            penetrate: stats.penetrate,
             tile_collide: stats.tile_collide,
             owner_center: Vec2::ZERO,
             owner: 255,
@@ -249,6 +285,29 @@ impl ProjectileBody {
                     break;
                 }
                 self.step_ai_003(world);
+            }
+            return;
+        }
+
+        // aiStyle 36 has its own sub-update loop because the bee's alpha fade
+        // changes `extraUpdates`; `Update` captures the count before the loop.
+        if self.ai_style == 36 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                if !self.active {
+                    break;
+                }
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                self.step_ai_036(world);
             }
             return;
         }
@@ -460,6 +519,86 @@ impl ProjectileBody {
         if self.time_left <= 0 {
             self.active = false;
         }
+    }
+
+    /// `aiStyle == 36` for the Bee (type 181): fade in, home along the current
+    /// velocity, then bounce off tiles while penetrations remain.
+    fn step_ai_036(&mut self, world: &TileGrid) {
+        // The C# body first kills a wet bee. Liquids are not modelled here.
+        //
+        // shortcut: `WetCollision` for the water death is omitted; the recorded
+        // bee flies through dry air, so `wet` is always false.
+        if self.alpha > 0 {
+            self.alpha -= 50;
+        } else {
+            self.extra_updates = 0;
+        }
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+
+        // Rotation, `frameCounter` and `spriteDirection` are presentation only
+        // for type 181 and are not dumped.
+        self.ai0 += 1.0;
+        if self.ai0 > 30.0 {
+            self.ai0 = 30.0;
+            // shortcut: the NPC homing scan is not ported. The recorded run has
+            // only two town NPCs, which `CanBeChasedBy` rejects, so `flag17`
+            // stays false and the bee aims straight ahead.
+        }
+
+        // `num281 = position + width / 2 + velocity * 100`, with the integer
+        // `width / 2` used by the C# expression.
+        let center_x = self.position.x + self.width as f32 * 0.5;
+        let center_y = self.position.y + self.height as f32 * 0.5;
+        let target_x = self.position.x + (self.width / 2) as f32 + self.velocity.x * 100.0;
+        let target_y = self.position.y + (self.height / 2) as f32 + self.velocity.y * 100.0;
+        let mut dx = target_x - center_x;
+        let mut dy = target_y - center_y;
+        let distance = (dx * dx + dy * dy).sqrt();
+        // Type 181 keeps the default `num288 = 6f`, `num289 = 0.1f`.
+        let scale = 6.0 / distance;
+        dx *= scale;
+        dy *= scale;
+        self.steer(dx, dy, 0.1, true);
+
+        // HandleMovement's direct `Collision.TileCollision` path: the bee's
+        // speed is below the 8 px sub-step threshold.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+
+        if self.velocity != last_velocity {
+            if self.penetrate > 0 {
+                // The type 181 rebound: reverse only the axes the tile blocked,
+                // spending one penetration per hit.
+                self.penetrate -= 1;
+                if self.velocity.x != last_velocity.x {
+                    self.velocity.x = -last_velocity.x;
+                }
+                if self.velocity.y != last_velocity.y {
+                    self.velocity.y = -last_velocity.y;
+                }
+            } else {
+                // The style-36 type falls to HandleMovement's final else: move
+                // into the tile, kill, then UpdatePosition moves once more.
+                //
+                // shortcut: the position snap from `Collision.SlopeCollision`
+                // is not ported; a recorded hit will need it.
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.active = false;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+        }
+
+        // UpdatePosition.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        self.finish_lifetime();
     }
 
     /// The shared `AI_003` steering step. `twice` is the outbound branch's
@@ -1523,6 +1662,110 @@ mod tests {
     fn glowstick_despawns_when_lifetime_ends() {
         let world = grid(100, 100, &[]);
         let mut body = ProjectileBody::glowstick(Vec2::new(100.0, 100.0), Vec2::ZERO);
+        body.time_left = 1;
+        body.step(&world);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.active);
+    }
+
+    #[test]
+    fn bee_uses_oracle_defaults() {
+        let body = ProjectileBody::bee(Vec2::ZERO, Vec2::ZERO);
+        assert_eq!(body.width, 8);
+        assert_eq!(body.height, 8);
+        assert_eq!(body.time_left, 600);
+        assert_eq!(body.ai_style, 36);
+        assert_eq!(body.alpha, 255);
+        assert_eq!(body.extra_updates, 3);
+        assert_eq!(body.penetrate, 3);
+        assert!(body.tile_collide);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn bee_runs_four_sub_updates_while_fading() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::bee(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+
+        body.step(&world);
+        assert_eq!(body.alpha, 55);
+        assert_eq!(body.extra_updates, 3);
+        assert_eq!(body.time_left, 596);
+        assert_eq!(body.ai0, 4.0);
+        assert_vec_close(body.velocity, Vec2::new(4.4, -2.4));
+        assert_vec_close(body.position, Vec2::new(117.0, 91.0));
+
+        body.step(&world);
+        assert_eq!(body.alpha, 0);
+        assert_eq!(body.extra_updates, 0);
+        assert_eq!(body.time_left, 592);
+        assert_eq!(body.ai0, 8.0);
+        assert_vec_close(body.velocity, Vec2::new(4.8, -2.8));
+        assert!((body.position.x - 135.6).abs() < 1e-3);
+        assert!((body.position.y - 80.4).abs() < 1e-3);
+
+        // The alpha fade is finished, so later ticks run one sub-update.
+        body.step(&world);
+        assert_eq!(body.time_left, 591);
+        assert_eq!(body.ai0, 9.0);
+        assert_vec_close(body.velocity, Vec2::new(4.9, -2.9));
+    }
+
+    #[test]
+    fn bee_clamps_homing_counter_at_30() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::bee(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        body.ai0 = 29.0;
+        body.step(&world);
+        assert_eq!(body.ai0, 30.0);
+    }
+
+    #[test]
+    fn bee_bounces_and_spends_a_penetration() {
+        let world = grid(20, 50, &[(10, 6), (10, 7)]);
+        let mut body = ProjectileBody::bee(Vec2::new(150.0, 100.0), Vec2::new(10.0, 3.0));
+        body.alpha = 0;
+        body.extra_updates = 0;
+        body.step_ai_036(&world);
+        // Steering trims 0.1 from each axis; the wall blocks X, so only X is
+        // mirrored and one penetration is spent.
+        assert_eq!(body.penetrate, 2);
+        assert!(body.active);
+        assert!((body.velocity.x + 9.9).abs() < 1e-5);
+        assert!((body.velocity.y - 2.9).abs() < 1e-5);
+        assert!((body.position.x - 140.1).abs() < 1e-4);
+        assert!((body.position.y - 102.9).abs() < 1e-4);
+    }
+
+    #[test]
+    fn bee_without_penetration_dies_on_a_tile() {
+        let world = grid(20, 50, &[(10, 6), (10, 7)]);
+        let mut body = ProjectileBody::bee(Vec2::new(150.0, 100.0), Vec2::new(10.0, 3.0));
+        body.alpha = 0;
+        body.extra_updates = 0;
+        body.penetrate = 0;
+        body.step_ai_036(&world);
+        // HandleMovement's final else moves once before Kill, and
+        // UpdatePosition adds the resolved velocity once more.
+        assert!(!body.active);
+        assert_eq!(body.time_left, 600);
+        assert!((body.position.x - 154.0).abs() < 1e-4);
+        assert!((body.position.y - 105.8).abs() < 1e-4);
+    }
+
+    #[test]
+    fn bee_despawns_at_world_edge() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::bee(Vec2::new(0.0, 50.0), Vec2::new(4.0, -2.0));
+        body.step(&world);
+        assert!(!body.active);
+        assert_eq!(body.time_left, 600);
+    }
+
+    #[test]
+    fn bee_despawns_when_lifetime_ends() {
+        let world = grid(1000, 1000, &[]);
+        let mut body = ProjectileBody::bee(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
         body.time_left = 1;
         body.step(&world);
         assert_eq!(body.time_left, 0);
