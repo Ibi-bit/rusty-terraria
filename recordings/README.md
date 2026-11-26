@@ -19,6 +19,7 @@ outside the repository and are never committed; only the scripts are.
 | Wooden arrow | `scripts/run-oracle.sh /tmp/dumps/projectile --projectile` |
 | Throwing knife | `scripts/run-oracle.sh /tmp/dumps/proj3 --projectile=3` |
 | Arrow hitting ground | `scripts/run-oracle.sh /tmp/dumps/projground --projground` |
+| Block placement | `scripts/run-oracle.sh /tmp/dumps/place --place` |
 | Pickaxe mining | `scripts/run-oracle.sh /tmp/dumps/mine --mine` |
 
 `scripts/verify-recordings.sh` runs every scenario twice and diffs the dumps.

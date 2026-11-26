@@ -212,8 +212,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/OracleHarness.cs	2026-11-26 16:09:14.849813312 +0000
-@@ -0,0 +1,462 @@
++++ sv/OracleHarness.cs	2026-11-26 16:36:37.888284201 +0000
+@@ -0,0 +1,501 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -309,6 +309,11 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +				RunMine(game, dumpDir, ticks);
 +				Environment.Exit(0);
 +			}
++			if (Program.LaunchParameters.ContainsKey("-place"))
++			{
++				RunPlace(game, dumpDir, ticks);
++				Environment.Exit(0);
++			}
 +			if (Program.LaunchParameters.ContainsKey("-projectile"))
 +			{
 +				RunProjectile(game, dumpDir, ticks, projectileType);
@@ -358,6 +363,40 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			Main.blockInput = false;
 +			Main.ActivePlayerFileData = new PlayerFileData();
 +			Main.ActivePlayerFileData.Player = player;
++		}
++
++		private static void RunPlace(Main game, string dumpDir, int ticks)
++		{
++			SetupPlayer();
++			Main.myPlayer = 0;
++			Player player = Main.player[0];
++			int tx = Main.spawnTileX + 1;
++			int ty = Main.spawnTileY;
++			while (ty < Main.maxTilesY - 60)
++			{
++				if (Main.tile[tx, ty].active() && Main.tileSolid[Main.tile[tx, ty].type] && !Main.tile[tx, ty - 1].active())
++					break;
++				ty++;
++			}
++			int py = ty - 1;
++			player.position = new Vector2((tx - 3) * 16, ty * 16 - player.height);
++			player.velocity = Vector2.Zero;
++			player.selectedItemState.Select(0);
++			player.inventory[0] = new Item();
++			player.inventory[0].SetDefaults(2);
++			Main.screenPosition = Vector2.Zero;
++			Main.mouseX = (int)(tx * 16 + 8 - Main.screenPosition.X);
++			Main.mouseY = (int)(py * 16 + 8 - Main.screenPosition.Y);
++			Console.WriteLine("oracle: place target=" + tx + "," + py + " below=" + Main.tile[tx, ty].type);
++			Dump(0, dumpDir, 1);
++			for (int tick = 1; tick <= ticks; tick++)
++			{
++				WorldGen.PlaceTile(tx, py, 0, true);
++				game.OracleTick();
++				Dump((ulong)tick, dumpDir, 1);
++			}
++			Console.WriteLine("oracle: place end type=" + Main.tile[tx, py].type + " active=" + Main.tile[tx, py].active());
++			Environment.Exit(0);
 +		}
 +
 +		private static void RunMine(Main game, string dumpDir, int ticks)
@@ -800,7 +839,7 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria/WorldGen.cs sv/Terraria/WorldGen.cs
 --- svp/Terraria/WorldGen.cs	2026-11-26 14:46:22.224041735 +0000
-+++ sv/Terraria/WorldGen.cs	2026-11-26 14:50:44.797668564 +0000
++++ sv/Terraria/WorldGen.cs	2026-11-26 16:23:23.392516106 +0000
 @@ -6842,6 +6842,10 @@
  
  		public static void saveToonWhilePlayingCallBack(object threadContext)
@@ -812,6 +851,92 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			Player.SavePlayer(Main.ActivePlayerFileData, skipMapSave: false, canBeSkipped: true);
  		}
  
+@@ -11251,6 +11255,7 @@
+ 			GenVars.dungeonGenVars.Clear();
+ 			GenVars.CurrentDungeon = 0;
+ 			GenVars.jungleHut = (ushort)genRand.Next(5);
++			Console.WriteLine("dbg jungleHut=" + GenVars.jungleHut);
+ 			GenVars.shellStartXLeft = 0;
+ 			GenVars.shellStartYLeft = 0;
+ 			GenVars.shellStartXRight = 0;
+@@ -11307,12 +11312,14 @@
+ 			{
+ 				GenVars.crimsonLeft = true;
+ 			}
++			Console.WriteLine("dbg crimsonLeft=" + GenVars.crimsonLeft);
+ 			GenVars.numOceanCaveTreasure = 0;
+ 			GenVars.skipDesertTileCheck = false;
+ 			growGrassUnderground = false;
+ 			Liquid.ReInit();
+ 			SetupStatueList();
+ 			RandomizeWeather();
++			Console.WriteLine("dbg clouds=" + Main.numClouds + " wind=" + Main.windSpeedCurrent.ToString("R"));
+ 			Main.cloudAlpha = 0f;
+ 			Main.maxRaining = 0f;
+ 			Main.raining = false;
+@@ -11343,6 +11350,7 @@
+ 				list.RemoveAt(index);
+ 			}
+ 			GenVars.hellChestItem = list2.ToArray();
++			Console.WriteLine("dbg hell=" + string.Join(",", list2));
+ 			int num = 86400;
+ 			Main.slimeRainTime = -genRand.Next(num * 2, num * 3);
+ 			if (skyblockWorldGen)
+@@ -11350,6 +11358,7 @@
+ 				Main.slimeRainTime = 0.0;
+ 			}
+ 			Main.cloudBGActive = -genRand.Next(8640, 86400);
++			Console.WriteLine("dbg slime=" + Main.slimeRainTime.ToString("R") + " cloud=" + Main.cloudBGActive.ToString("R"));
+ 			SavedOreTiers.Copper = 7;
+ 			SavedOreTiers.Iron = 6;
+ 			SavedOreTiers.Silver = 9;
+@@ -11390,6 +11399,7 @@
+ 				GenVars.ebonStone = 203;
+ 			}
+ 			crimson = genRand.Next(2) == 0;
++			Console.WriteLine("dbg copper=" + GenVars.copper + " iron=" + GenVars.iron + " silver=" + GenVars.silver + " gold=" + GenVars.gold + " crimson=" + crimson);
+ 			generatingRandomEvil = true;
+ 			if (WorldGenParam_Evil == 0)
+ 			{
+@@ -11422,10 +11432,14 @@
+ 				GenVars.jungleHut = 45;
+ 			}
+ 			Main.ActiveWorldFileData.WorldId = genRand.Next(int.MaxValue);
++			Console.WriteLine("dbg worldId=" + Main.ActiveWorldFileData.WorldId);
+ 			RandomizeTreeStyle();
++			Console.WriteLine("dbg treeX0=" + Main.treeX[0] + " treeStyle0=" + Main.treeStyle[0] + " treeStyle1=" + Main.treeStyle[1]);
+ 			RandomizeCaveBackgrounds();
++			Console.WriteLine("dbg caveX0=" + Main.caveBackX[0] + " caveStyle0=" + Main.caveBackStyle[0] + " caveStyle1=" + Main.caveBackStyle[1] + " ice=" + Main.iceBackStyle + " hell=" + Main.hellBackStyle + " jungle=" + Main.jungleBackStyle);
+ 			RandomizeBackgrounds(genRand);
+ 			RandomizeMoonState(genRand);
++			Console.WriteLine("dbg bg1=" + treeBG1 + " bg2=" + treeBG2 + " bg3=" + treeBG3 + " bg4=" + treeBG4 + " corrupt=" + corruptBG + " snow=" + snowBG + " moon=" + Main.moonType);
+ 			TreeTops.CopyExistingWorldInfoForWorldGeneration();
+ 			GenerateWorld_SetupDungeonGenVars(0, clearOld: true);
+ 			int num2 = (GenVars.CurrentDungeonGenVars.dungeonSide = ((genRand.Next(2) == 0) ? DungeonSide.Left : DungeonSide.Right));
+@@ -11463,6 +11477,7 @@
+ 				}
+ 			}
+ 			int num7 = genRand.Next(Main.maxTilesX);
++			Console.WriteLine("dbg sideLeft=" + (num2 <= DungeonSide.Left) + " jungleOriginX=" + GenVars.jungleOriginX);
+ 			if (drunkWorldGen && (!dontStarveWorldGen || remixWorldGen))
+ 			{
+ 				num2 = (GenVars.CurrentDungeonGenVars.dungeonSide = ((num2 == DungeonSide.Left) ? DungeonSide.Right : DungeonSide.Left));
+@@ -11494,6 +11509,7 @@
+ 			num8 += (int)((double)genRand.Next(20, 40) * num9);
+ 			num8 += (int)((double)genRand.Next(20, 40) * num9);
+ 			int num11 = num7 + num8;
++			Console.WriteLine("dbg num7=" + num7 + " num8L=" + (num7 - num8) + " num8R=" + (num7 + num8) + " afterfirst=" + num8);
+ 			if (num10 < 0)
+ 			{
+ 				num10 = 0;
+@@ -11518,6 +11534,7 @@
+ 				GenVars.leftBeachEnd += GenVars.beachSandJungleExtraWidth;
+ 			}
+ 			GenVars.rightBeachStart = Main.maxTilesX - genRand.Next(GenVars.beachSandRandomCenter - GenVars.beachSandRandomWidthRange, GenVars.beachSandRandomCenter + GenVars.beachSandRandomWidthRange);
++			Console.WriteLine("dbg rawlb=" + GenVars.leftBeachEnd + " rawrb=" + GenVars.rightBeachStart);
+ 			if (tenthAnniversaryWorldGen && !remixWorldGen)
+ 			{
+ 				GenVars.rightBeachStart = Main.maxTilesX - (GenVars.beachSandRandomCenter + GenVars.beachSandRandomWidthRange);
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Audio/SoundPlayer.cs sv/Terraria.Audio/SoundPlayer.cs
 --- svp/Terraria.Audio/SoundPlayer.cs	2026-11-26 14:46:17.156948202 +0000
 +++ sv/Terraria.Audio/SoundPlayer.cs	2026-11-26 14:23:25.746262580 +0000
