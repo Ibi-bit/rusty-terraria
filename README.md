@@ -43,6 +43,36 @@ These 24 tasks are the **foundation**, not the full game. 100% here means a dete
 
 Updated from [progress.tsv](progress.tsv): `scripts/progress.sh --write`, checked with `--check`.
 
+## Agent token usage
+
+Model traffic for this port, from the local OpenCode database. It includes main agents, subagents, and every worktree sharing this project.
+
+<!-- tokens:start -->
+| Category | Tokens | Share |
+|---|---:|---:|
+| Input | 11,609,235 | 2.6% |
+| Output | 1,052,552 | 0.2% |
+| Reasoning | 1,496,816 | 0.3% |
+| Cache read | 428,878,208 | 96.8% |
+| Cache write | 9,262 | 0.0% |
+| **Total** | **443,046,073** | **100%** |
+
+| Metric | Value |
+|---|---:|
+| Uncached tokens | 14,158,603 (3.2%) |
+| Cache hit rate | 97.4% |
+| Active generation | 7h 50m |
+| Output rate | 37.3 tok/s |
+| Generated rate | 90.3 tok/s |
+| Sessions / subagents / steps | 57 / 6 / 4,120 |
+| DCP saved (project / all time) | 1,012,826 / 60,924,184 |
+| Recorded cost | $0.00 |
+
+As of 2026-11-26 17:16 UTC.
+<!-- tokens:end -->
+
+Updated from the local OpenCode DB and DCP state: `scripts/token-stats.py --write`, checked with `--check`. The pre-commit hook refreshes both blocks.
+
 ## Quickstart
 
 ```bash
@@ -51,7 +81,7 @@ Updated from [progress.tsv](progress.tsv): `scripts/progress.sh --write`, checke
 ./scripts/agents-tui.py              # live dashboard of running agents (click to inspect)
 ```
 
-Requires `git`, `gh`, `cargo`, and OpenCode 2.4.2 or newer. The model is pinned in [versions.lock](versions.lock). The dashboard needs Python 3 (standard library only).
+Requires `git`, `gh`, `cargo`, and OpenCode 2.4.2 or newer. The model is pinned in [versions.lock](versions.lock). The dashboard and token stats need Python 3 (standard library only).
 
 ## Layout
 
