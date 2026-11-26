@@ -517,6 +517,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Beach Ball (type 155, aiStyle 32).
+    #[must_use]
+    pub fn beach_ball(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(155).expect("projectile 155 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: 1,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
@@ -657,6 +684,11 @@ impl ProjectileBody {
                 return;
             }
             self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 32 {
+            self.step_ai_032(world);
             return;
         }
 
@@ -1522,6 +1554,73 @@ impl ProjectileBody {
             self.time_left = 0;
             self.active = false;
             return;
+        }
+
+        // UpdatePosition.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        self.time_left -= 1;
+        if self.time_left <= 0 {
+            self.active = false;
+        }
+    }
+
+    /// `aiStyle == 32` for the Beach Ball (type 155): a bouncing ball that
+    /// never dies of age (`timeLeft` is pinned to 10 every tick), bounces off
+    /// tiles with a -0.6 factor and re-bounces off any player, NPC or other
+    /// projectile it overlaps.
+    ///
+    /// shortcut: the overlap loops are not ported - `ProjectileBody` has no
+    /// access to the player/NPC/projectile lists, and the recorded ball never
+    /// overlaps one (`ai[0]` first reaches 20 when it is already past the
+    /// spawn player, and the dumped NPCs sit outside its whole path). Upgrade
+    /// when a dump records an entity bounce.
+    ///
+    /// shortcut: the `wet` branch (water friction, inverted gravity, the
+    /// leaving-water `velocity.Y *= 0.5`) is not ported; the recorded path
+    /// never touches water. Upgrade when a wet dump exists.
+    fn step_ai_032(&mut self, world: &TileGrid) {
+        self.time_left = 10;
+        self.ai0 += 1.0;
+        // The overlap re-bounce (players, then NPCs, then 1000 other
+        // projectiles) is skipped, see the shortcut above.
+        if self.velocity.x == 0.0 && self.velocity.y == 0.0 {
+            self.active = false;
+            return;
+        }
+        // Rotation is not dumped, so it is not modelled.
+        if self.velocity.y == 0.0 {
+            self.velocity.x *= 0.98;
+        } else {
+            self.velocity.x *= 0.995;
+        }
+        if (self.velocity.x as f64) > -0.03 && (self.velocity.x as f64) < 0.03 {
+            self.velocity.x = 0.0;
+        }
+        self.velocity.y += 0.1;
+        if self.velocity.y > 10.0 {
+            self.velocity.y = 10.0;
+        }
+
+        // `HandleMovement`'s direct `Collision.TileCollision` path (the
+        // velocity clamps keep |v| under the 16 px/tick substep threshold),
+        // followed by `Collision.SlopeCollision` with the full 44x44 body.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let (position, velocity) =
+            slope_collision(world, self.position, self.velocity, self.width, self.height);
+        self.position = position;
+        self.velocity = velocity;
+
+        // The type-155 branch of HandleMovement's collision response.
+        self.ai1 = 0.0;
+        if self.velocity.x != last_velocity.x {
+            self.velocity.x = last_velocity.x * -0.6;
+        }
+        if self.velocity.y != last_velocity.y && last_velocity.y > 2.0 {
+            self.velocity.y = last_velocity.y * -0.6;
         }
 
         // UpdatePosition.
