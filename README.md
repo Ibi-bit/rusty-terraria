@@ -16,6 +16,22 @@ Private, agent-driven port of Terraria **1.4.6.1** from C# to Rust, checked tick
 
 The installed game is 1.4.6.1. tModLoader's setup is pinned to 1.4.4.9 and refuses it, so the oracle is produced by decompiling `Terraria.exe` directly with ILSpy. Details in [docs/ORACLE.md](docs/ORACLE.md).
 
+## Progress
+
+<!-- progress:start -->
+| Stage | Progress |
+|---|---|
+| Acquire source | `██████████` 1/1 |
+| Determinism harness | `░░░░░░░░░░` 0/6 |
+| Dump format frozen | `░░░░░░░░░░` 0/1 |
+| Recordings | `░░░░░░░░░░` 0/8 |
+| Rust port | `░░░░░░░░░░` 0/7 |
+
+**Overall `█░░░░░░░░░░░░░░░░░░░` 4% (1/23 tasks)**
+<!-- progress:end -->
+
+Updated from [progress.tsv](progress.tsv): `scripts/progress.sh --write`, checked with `--check`.
+
 ## Quickstart
 
 ```bash
