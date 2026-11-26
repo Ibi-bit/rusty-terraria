@@ -1,10 +1,11 @@
-//! World generation state and the first generation pass (`Terrain`).
+//! World generation state and the first two passes (`Terrain`, `Dunes`).
 //!
 //! The oracle starts every pass with `Main.rand = new UnifiedRandom(seed)`, so
 //! each pass owns a fresh RNG stream. `Reset` runs before the pass list and
-//! computes the beach bounds from the same seed; only that RNG prefix is
-//! ported here, because `TerrainPass` is the only pass implemented so far.
+//! computes the values those passes read from the same seed; only that RNG
+//! prefix is ported here.
 
+pub mod dunes;
 pub mod reset;
 pub mod terrain;
 
@@ -23,6 +24,9 @@ pub struct GenVars {
 	pub lava_line: i32,
 	pub left_beach_end: i32,
 	pub right_beach_start: i32,
+	pub jungle_origin_x: i32,
+	pub snow_origin_left: i32,
+	pub snow_origin_right: i32,
 	pub remix_mushroom_layer_low: i32,
 	pub remix_mushroom_layer_high: i32,
 	pub remix_surface_layer_low: i32,
@@ -44,12 +48,15 @@ impl World {
 	/// default) and applies the Reset RNG prefix that `TerrainPass` reads.
 	#[must_use]
 	pub fn new(width: i32, height: i32, seed: i32) -> Self {
-		let (left_beach_end, right_beach_start) = reset::beach_bounds(seed, width);
+		let reset = reset::reset_values(seed, width);
 		Self {
 			tiles: TileGrid::new(width, height),
 			gen: GenVars {
-				left_beach_end,
-				right_beach_start,
+				left_beach_end: reset.left_beach_end,
+				right_beach_start: reset.right_beach_start,
+				jungle_origin_x: reset.jungle_origin_x,
+				snow_origin_left: reset.snow_origin_left,
+				snow_origin_right: reset.snow_origin_right,
 				..GenVars::default()
 			},
 			seed,
@@ -64,6 +71,16 @@ pub fn generate_terrain(seed: i32, width: i32, height: i32) -> World {
 	let mut world = World::new(width, height, seed);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	terrain::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs pass 0 (`Terrain`) and pass 1 (`Dunes`). Each pass starts its own
+/// `Main.rand` stream, matching `WorldGenerator.RunPass`.
+#[must_use]
+pub fn generate_terrain_and_dunes(seed: i32, width: i32, height: i32) -> World {
+	let mut world = generate_terrain(seed, width, height);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	dunes::apply_pass(&mut world, &mut rng);
 	world
 }
 
