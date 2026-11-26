@@ -11,3 +11,4 @@ pub mod player;
 pub mod projectile;
 pub mod utilities;
 pub mod world;
+pub mod worldgen;

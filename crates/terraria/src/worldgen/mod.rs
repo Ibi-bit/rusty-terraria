@@ -1,0 +1,110 @@
+//! World generation state and the first generation pass (`Terrain`).
+//!
+//! The oracle starts every pass with `Main.rand = new UnifiedRandom(seed)`, so
+//! each pass owns a fresh RNG stream. `Reset` runs before the pass list and
+//! computes the beach bounds from the same seed; only that RNG prefix is
+//! ported here, because `TerrainPass` is the only pass implemented so far.
+
+pub mod reset;
+pub mod terrain;
+
+use crate::world::TileGrid;
+
+/// `GenVars` values written by `Reset` and `TerrainPass`.
+#[derive(Clone, Debug, Default)]
+pub struct GenVars {
+	pub world_surface_low: f64,
+	pub world_surface: f64,
+	pub world_surface_high: f64,
+	pub rock_layer_low: f64,
+	pub rock_layer: f64,
+	pub rock_layer_high: f64,
+	pub water_line: i32,
+	pub lava_line: i32,
+	pub left_beach_end: i32,
+	pub right_beach_start: i32,
+	pub remix_mushroom_layer_low: i32,
+	pub remix_mushroom_layer_high: i32,
+	pub remix_surface_layer_low: i32,
+	pub remix_surface_layer_high: i32,
+}
+
+/// Worldgen state for the implemented passes.
+///
+/// Tiles are `Main.tile[x, y]`; the RNG is per pass, not part of the durable
+/// world, and is passed separately to each pass.
+pub struct World {
+	pub tiles: TileGrid,
+	pub gen: GenVars,
+	pub seed: i32,
+}
+
+impl World {
+	/// Creates a cleared world (`clearWorld`: every tile is the `Tile`
+	/// default) and applies the Reset RNG prefix that `TerrainPass` reads.
+	#[must_use]
+	pub fn new(width: i32, height: i32, seed: i32) -> Self {
+		let (left_beach_end, right_beach_start) = reset::beach_bounds(seed, width);
+		Self {
+			tiles: TileGrid::new(width, height),
+			gen: GenVars {
+				left_beach_end,
+				right_beach_start,
+				..GenVars::default()
+			},
+			seed,
+		}
+	}
+}
+
+/// Runs `clearWorld` + `Reset` (`WorldGen.GenerateWorld`) and then the
+/// `Terrain` pass, which is pass 0.
+#[must_use]
+pub fn generate_terrain(seed: i32, width: i32, height: i32) -> World {
+	let mut world = World::new(width, height, seed);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	terrain::apply_pass(&mut world, &mut rng);
+	world
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{generate_terrain, reset};
+
+	#[test]
+	fn beach_bounds_match_oracle() {
+		// Values printed by the oracle at the start of `TerrainPass.ApplyPass`.
+		assert_eq!(reset::beach_bounds(89_534_530, 4200), (353, 3827));
+		assert_eq!(reset::beach_bounds(1_144_809_147, 4200), (324, 3855));
+		// Right-side dungeon, to cover the other beach-extra branch.
+		assert_eq!(reset::beach_bounds(2_065_822_687, 4200), (378, 3866));
+		// Medium and large widths cover the other tree/cave background branches.
+		assert_eq!(reset::beach_bounds(89_534_530, 6400), (343, 6052));
+		assert_eq!(reset::beach_bounds(89_534_530, 8400), (375, 8048));
+	}
+
+	#[test]
+	fn oracle_1_seed_matches_oracle() {
+		// `TranslateSeed("oracle-1") == 1144809147`; hash recorded from the
+		// oracle with that seed forced, since `-worldgen-stop` ignores `-seed`.
+		assert_eq!(
+			generate_terrain(1_144_809_147, 4200, 1200)
+				.tiles
+				.tile_hash(),
+			0x010b_21ac_f303_1089
+		);
+	}
+
+	#[test]
+	fn larger_worlds_use_the_non_small_branch() {
+		// Oracle pass-0 hashes for the same seed at the other world sizes.
+		assert_eq!(
+			generate_terrain(89_534_530, 6400, 1800).tiles.tile_hash(),
+			0xd43d_a3a0_89a0_0153
+		);
+		assert_eq!(
+			generate_terrain(89_534_530, 8400, 2400).tiles.tile_hash(),
+			0x9a9f_7bb7_0506_b508
+		);
+	}
+}
