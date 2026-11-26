@@ -906,6 +906,10 @@ impl Npc {
 		npc
 	}
 
+	pub fn big_mimic_corruption(position: Vec2) -> Self {
+		Self::from_stats(npc::BIG_MIMIC_CORRUPTION, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -1350,6 +1354,7 @@ impl Npc {
 			79 => self.ai_079_moon_lord_head(world),
 			80 => self.ai_080_martian_probe(world),
 			85 => self.ai_085_stardust_cell(world),
+			87 => self.ai_087_big_mimic(world),
 			91 => self.ai_091_granite_flyer(world),
 			102 => self.ai_102_sand_elemental(world),
 			103 => self.ai_103_sand_shark(world),
@@ -10840,6 +10845,293 @@ impl Npc {
 		// `altTexture = 0`; nothing else is simulated.
 	}
 
+	fn ai_087_big_mimic(&mut self, world: &mut World) {
+		self.no_tile_collide = false;
+		self.no_gravity = false;
+
+		if self.ai[0] != 7.0 && world.player_dead {
+			self.target_closest(world);
+			if world.player_dead {
+				self.ai[0] = 7.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+		}
+
+		if self.ai[0] == 0.0 {
+			self.target_closest(world);
+			let player = player_center(world);
+			let center = self.center();
+			let vector = Vec2::new(player.x - center.x, player.y - center.y);
+			if world.net_mode != 1
+				&& (self.velocity.x != 0.0
+					|| self.velocity.y > 100.0
+					|| self.just_hit
+					|| vector_length(vector) < 80.0)
+			{
+				self.ai[0] = 1.0;
+				self.ai[1] = 0.0;
+			}
+		} else if self.ai[0] == 1.0 {
+			self.ai[1] += 1.0;
+			if world.net_mode != 1 && self.ai[1] > 36.0 {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+			}
+		} else if self.ai[0] == 2.0 {
+			let player = player_center(world);
+			let center = self.center();
+			let vector = Vec2::new(player.x - center.x, player.y - center.y);
+			if world.net_mode != 1 && vector_length(vector) > 600.0 {
+				self.ai[0] = 5.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+			if self.velocity.y == 0.0 {
+				self.target_closest(world);
+				self.velocity.x *= 0.85;
+				self.ai[1] += 1.0;
+				let life_ratio = self.life as f32 / self.life_max as f32;
+				let num1299 = 15.0 + 30.0 * life_ratio;
+				let mut num1300 = 3.0 + 4.0 * (1.0 - life_ratio);
+				let mut num1301 = 4.0;
+				if !can_hit(
+					&world.tiles,
+					self.center(),
+					1,
+					1,
+					player_center(world),
+					1,
+					1,
+				) {
+					num1301 += 2.0;
+				}
+				if world.net_mode != 1 && self.ai[1] > num1299 {
+					self.ai[3] += 1.0;
+					if self.ai[3] >= 3.0 {
+						self.ai[3] = 0.0;
+						num1301 *= 2.0;
+						num1300 /= 2.0;
+					}
+					self.ai[1] = 0.0;
+					self.velocity.y -= num1301;
+					self.velocity.x = num1300 * self.direction as f32;
+				}
+			} else {
+				self.velocity.x *= 0.99;
+				if self.direction < 0 && self.velocity.x > -1.0 {
+					self.velocity.x = -1.0;
+				}
+				if self.direction > 0 && self.velocity.x < 1.0 {
+					self.velocity.x = 1.0;
+				}
+			}
+			self.ai[2] += 1.0;
+			if self.ai[2] > 210.0 && self.velocity.y == 0.0 && world.net_mode != 1 {
+				match world.rng.next_below(3) {
+					0 => self.ai[0] = 3.0,
+					1 => {
+						self.ai[0] = 4.0;
+						self.no_tile_collide = true;
+						self.velocity.y = -8.0;
+					}
+					2 => self.ai[0] = 6.0,
+					_ => self.ai[0] = 2.0,
+				}
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+		} else if self.ai[0] == 3.0 {
+			self.velocity.x *= 0.85;
+			self.ai[1] += 1.0;
+			if world.net_mode != 1 && self.ai[1] >= 180.0 {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+			}
+		} else if self.ai[0] == 4.0 {
+			self.no_tile_collide = true;
+			self.no_gravity = true;
+			if self.velocity.x < 0.0 {
+				self.direction = -1;
+			} else {
+				self.direction = 1;
+			}
+			self.sprite_direction = self.direction;
+			self.target_closest(world);
+			let player = player_center(world);
+			let center = self.center();
+			let mut vector = Vec2::new(player.x - center.x, player.y - 350.0 - center.y);
+			if self.ai[2] == 1.0 {
+				self.ai[1] += 1.0;
+				let player = player_center(world);
+				let center = self.center();
+				vector = normalize(Vec2::new(player.x - center.x, player.y - center.y));
+				vector = multiply(vector, 8.0);
+				self.velocity.x = (self.velocity.x * 4.0 + vector.x) / 5.0;
+				self.velocity.y = (self.velocity.y * 4.0 + vector.y) / 5.0;
+				if world.net_mode != 1 && self.ai[1] > 6.0 {
+					self.ai[1] = 0.0;
+					self.ai[0] = 4.1;
+					self.ai[2] = 0.0;
+					self.velocity = vector;
+				}
+			} else if (center.x - player.x).abs() < 40.0 && center.y < player.y - 300.0 {
+				if world.net_mode != 1 {
+					self.ai[1] = 0.0;
+					self.ai[2] = 1.0;
+				}
+			} else {
+				vector = normalize(vector);
+				vector = multiply(vector, 12.0);
+				self.velocity.x = (self.velocity.x * 5.0 + vector.x) / 6.0;
+				self.velocity.y = (self.velocity.y * 5.0 + vector.y) / 6.0;
+			}
+		} else if self.ai[0] == 4.1 {
+			if self.ai[2] == 0.0
+				&& can_hit(
+					&world.tiles,
+					self.center(),
+					1,
+					1,
+					player_center(world),
+					1,
+					1,
+				)
+				&& !solid_collision(&world.tiles, self.position, self.width, self.height)
+			{
+				self.ai[2] = 1.0;
+			}
+			if self.position.y + self.height as f32 >= world.player_position.y
+				|| self.velocity.y <= 0.0
+			{
+				self.ai[1] += 1.0;
+				if world.net_mode != 1 && self.ai[1] > 10.0 {
+					self.ai[0] = 2.0;
+					self.ai[1] = 0.0;
+					self.ai[2] = 0.0;
+					self.ai[3] = 0.0;
+					if solid_collision(&world.tiles, self.position, self.width, self.height) {
+						self.ai[0] = 5.0;
+					}
+				}
+			} else if self.ai[2] == 0.0 {
+				self.no_tile_collide = true;
+				self.no_gravity = true;
+			}
+			self.velocity.y += 0.2;
+			if self.velocity.y > 16.0 {
+				self.velocity.y = 16.0;
+			}
+		} else if self.ai[0] == 5.0 {
+			if self.velocity.x > 0.0 {
+				self.direction = 1;
+			} else {
+				self.direction = -1;
+			}
+			self.sprite_direction = self.direction;
+			self.no_tile_collide = true;
+			self.no_gravity = true;
+			let player = player_center(world);
+			let center = self.center();
+			let mut vector = Vec2::new(player.x - center.x, player.y - 4.0 - center.y);
+			if world.net_mode != 1
+				&& vector_length(vector) < 200.0
+				&& !solid_collision(&world.tiles, self.position, self.width, self.height)
+			{
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+			if vector_length(vector) > 10.0 {
+				vector = normalize(vector);
+				vector = multiply(vector, 10.0);
+			}
+			self.velocity.x = (self.velocity.x * 4.0 + vector.x) / 5.0;
+			self.velocity.y = (self.velocity.y * 4.0 + vector.y) / 5.0;
+		} else if self.ai[0] == 6.0 {
+			if self.velocity.y == 0.0 {
+				self.target_closest(world);
+				self.velocity.x *= 0.8;
+				self.ai[1] += 1.0;
+				if self.ai[1] > 5.0 {
+					self.ai[1] = 0.0;
+					self.velocity.y -= 4.0;
+					let player_bottom = world.player_position.y + world.player_height as f32;
+					let center_y = self.center().y;
+					if player_bottom < center_y {
+						self.velocity.y -= 1.25;
+					}
+					if player_bottom < center_y - 40.0 {
+						self.velocity.y -= 1.5;
+					}
+					if player_bottom < center_y - 80.0 {
+						self.velocity.y -= 1.75;
+					}
+					if player_bottom < center_y - 120.0 {
+						self.velocity.y -= 2.0;
+					}
+					if player_bottom < center_y - 160.0 {
+						self.velocity.y -= 2.25;
+					}
+					if player_bottom < center_y - 200.0 {
+						self.velocity.y -= 2.5;
+					}
+					if !can_hit(
+						&world.tiles,
+						self.center(),
+						1,
+						1,
+						player_center(world),
+						1,
+						1,
+					) {
+						self.velocity.y -= 2.0;
+					}
+					self.velocity.x = 12.0 * self.direction as f32;
+					self.ai[2] += 1.0;
+				}
+			} else {
+				self.velocity.x *= 0.98;
+				if self.direction < 0 && self.velocity.x > -8.0 {
+					self.velocity.x = -8.0;
+				}
+				if self.direction > 0 && self.velocity.x < 8.0 {
+					self.velocity.x = 8.0;
+				}
+			}
+			if world.net_mode != 1 && self.ai[2] >= 3.0 && self.velocity.y == 0.0 {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+			}
+		} else if self.ai[0] == 7.0 {
+			self.life = self.life_max;
+			self.no_tile_collide = true;
+			self.alpha += 7.0;
+			if self.alpha > 255.0 {
+				self.alpha = 255.0;
+			}
+			self.velocity.x *= 0.98;
+		} else {
+			// Type 473 never selects state 8; only the tenth-anniversary
+			// type-476 branch does.
+			if self.ai[0] != 8.0 {
+				return;
+			}
+			self.velocity.x *= 0.85;
+			self.ai[1] += 1.0;
+			if world.net_mode != 1 && self.ai[1] >= 180.0 {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+			}
+		}
+	}
+
 	/// `NPC.Center`.
 	fn center(&self) -> Vec2 {
 		Vec2::new(
@@ -19422,4 +19714,207 @@ mod tests {
 		assert!(spawn.velocity.x < 0.0);
 		assert!(spawn.velocity.y < 0.0);
 	}
+
+	#[test]
+	fn big_mimic_corruption_defaults() {
+		let npc = Npc::big_mimic_corruption(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::BIG_MIMIC_CORRUPTION);
+		assert_eq!(npc.ai_style, 87);
+		assert_eq!((npc.width, npc.height), (28, 44));
+		assert_eq!((npc.life, npc.life_max), (3500, 3500));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(!npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
+	fn big_mimic_activates_when_the_player_is_close() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(100.0, 100.0);
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 1.0);
+		assert_eq!(npc.ai[1], 0.0);
+		assert_eq!(npc.target, 0);
+	}
+
+	#[test]
+	fn big_mimic_activates_when_it_is_hit_from_far_away() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(1000.0, 100.0));
+		npc.just_hit = true;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 1.0);
+		assert_eq!(npc.ai[1], 0.0);
+	}
+
+	#[test]
+	fn big_mimic_wind_up_moves_to_ground_chase_after_36() {
+		let mut world = open_world();
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 1.0;
+		npc.ai[1] = 35.0;
+		npc.update(&mut world);
+		assert_eq!(npc.ai[0], 1.0);
+		assert_eq!(npc.ai[1], 36.0);
+
+		npc.update(&mut world);
+		assert_eq!(npc.ai[0], 2.0);
+		assert_eq!(npc.ai[1], 0.0);
+	}
+
+	#[test]
+	fn big_mimic_ground_chase_jumps_after_the_life_scaled_timer() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(200.0, 0.0);
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 2.0;
+		npc.ai[1] = 45.0;
+		npc.direction = 1;
+		npc.update(&mut world);
+
+		// life/lifeMax == 1: timer 45, speed 3, jump 4.
+		assert_eq!(npc.ai[1], 0.0);
+		assert_eq!(npc.ai[3], 1.0);
+		assert_eq!(npc.velocity.x, 3.0);
+		assert!((npc.velocity.y - -3.925).abs() < 1e-4, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn big_mimic_ground_chase_third_jump_doubles_height_halves_speed() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(200.0, 0.0);
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 2.0;
+		npc.ai[1] = 45.0;
+		npc.ai[3] = 2.0;
+		npc.direction = 1;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[3], 0.0);
+		assert_eq!(npc.velocity.x, 1.5);
+		assert!((npc.velocity.y - -7.925).abs() < 1e-4, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn big_mimic_ground_chase_picks_a_new_state_after_210_ticks() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 2.0;
+		npc.ai[2] = 210.0;
+		npc.update(&mut world);
+
+		assert!(
+			matches!(npc.ai[0], 2.0 | 3.0 | 4.0 | 6.0),
+			"unexpected state {}",
+			npc.ai[0]
+		);
+		assert_eq!(npc.ai[1], 0.0);
+		assert_eq!(npc.ai[2], 0.0);
+		assert_eq!(npc.ai[3], 0.0);
+	}
+
+	#[test]
+	fn big_mimic_parry_returns_to_chase_after_180_ticks() {
+		let mut world = open_world();
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 3.0;
+		npc.ai[1] = 179.0;
+		npc.velocity.x = 10.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 2.0);
+		assert_eq!(npc.ai[1], 0.0);
+		assert_eq!(npc.velocity.x, 8.5);
+	}
+
+	#[test]
+	fn big_mimic_leap_arms_the_overhead_dive() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(110.0, 500.0);
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 4.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], 1.0);
+		assert_eq!(npc.ai[1], 0.0);
+		assert!(npc.no_tile_collide);
+		assert!(npc.no_gravity);
+		assert_eq!(npc.velocity.x, 0.0);
+		assert_eq!(npc.velocity.y, 0.0);
+	}
+
+	#[test]
+	fn big_mimic_dive_falls_when_it_is_not_above_the_player() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(110.0, 500.0);
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 4.1;
+		npc.ai[2] = 1.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[1], 1.0);
+		assert!((npc.velocity.y - 0.275).abs() < 1e-4, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn big_mimic_reapproach_homes_and_switches_back_to_chase() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(104.0, 101.0);
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 5.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[0], 2.0);
+		assert_eq!(npc.ai[1], 0.0);
+		assert!((npc.velocity.x - 0.0).abs() < 1e-6);
+		assert!((npc.velocity.y - -0.8).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn big_mimic_dash_jumps_higher_for_a_player_far_above() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(200.0, 0.0);
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 6.0;
+		npc.ai[1] = 5.0;
+		npc.direction = 1;
+		npc.update(&mut world);
+
+		// 4 + 1.25 + 1.5 base lift, then gravity.
+		assert!((npc.velocity.y - -6.675).abs() < 1e-4, "{}", npc.velocity.y);
+		assert_eq!(npc.velocity.x, 12.0);
+		assert_eq!(npc.ai[2], 1.0);
+	}
+
+	#[test]
+	fn big_mimic_dash_clamps_air_speed_to_eight() {
+		let mut world = open_world();
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 6.0;
+		npc.velocity = Vec2::new(0.0, -1.0);
+		npc.direction = -1;
+		npc.update(&mut world);
+
+		assert_eq!(npc.velocity.x, -8.0);
+	}
+
+	#[test]
+	fn big_mimic_dead_player_fades_and_restores_life() {
+		let mut world = open_world();
+		world.player_dead = true;
+		let mut npc = Npc::big_mimic_corruption(Vec2::new(100.0, 100.0));
+		npc.life = 100;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai, [7.0, 0.0, 0.0, 0.0]);
+		assert_eq!(npc.life, 3500);
+		assert_eq!(npc.alpha, 7.0);
+		assert!(npc.no_tile_collide);
+	}
+
 }
