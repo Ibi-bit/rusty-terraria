@@ -910,6 +910,15 @@ impl Npc {
 		Self::from_stats(npc::BIG_MIMIC_CORRUPTION, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.Flocko` (`type 352`, `aiStyle 63`).
+	#[must_use]
+	pub fn flocko(position: Vec2) -> Self {
+		let mut npc = Self::from_stats(npc::FLOCKO, position);
+		// `SetDefaults` sets `value = 500f`; no ported AI reads it.
+		npc.value = 500.0;
+		npc
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
 	#[must_use]
 	pub fn pixie(position: Vec2) -> Self {
@@ -1349,6 +1358,7 @@ impl Npc {
 			60 => self.ai_060_ice_queen(world),
 			61 => self.ai_061_santa_nk1(world),
 			62 => self.ai_062_elf_copter(world),
+			63 => self.ai_063_flocko(world),
 			77 => self.ai_077_moon_lord_core(world),
 			78 => self.ai_078_moon_lord_hands(world),
 			79 => self.ai_079_moon_lord_head(world),
@@ -11130,6 +11140,53 @@ impl Npc {
 				self.ai[1] = 0.0;
 			}
 		}
+	}
+
+	/// The inline `aiStyle == 63` block of `NPC.AI` for Flocko
+	/// (`NPCID.Flocko`, `type 352`).
+	fn ai_063_flocko(&mut self, world: &mut World) {
+		self.target_closest(world);
+		let num1017 = 11.0f32;
+		let center = self.center();
+		let vector121 = Vec2::new(
+			center.x + (self.direction * 20) as f32,
+			center.y + 6.0,
+		);
+		let mut num1018 =
+			world.player_position.x + world.player_width as f32 * 0.5 - vector121.x;
+		let mut num1019 = player_center(world).y - vector121.y;
+		let num1020 = (num1018 * num1018 + num1019 * num1019).sqrt();
+		let num1021 = num1017 / num1020;
+		num1018 *= num1021;
+		num1019 *= num1021;
+		if world.day_time {
+			num1018 = -num1018;
+			num1019 = -num1019;
+		}
+		self.ai[0] -= 1.0;
+		if num1020 < 200.0 || self.ai[0] > 0.0 {
+			if num1020 < 200.0 {
+				self.ai[0] = 20.0;
+			}
+			if self.velocity.x < 0.0 {
+				self.direction = -1;
+			} else {
+				self.direction = 1;
+			}
+			self.rotation += self.direction as f32 * 0.3;
+			return;
+		}
+		self.velocity.x = (self.velocity.x * 50.0 + num1018) / 51.0;
+		self.velocity.y = (self.velocity.y * 50.0 + num1019) / 51.0;
+		if num1020 < 350.0 {
+			self.velocity.x = (self.velocity.x * 10.0 + num1018) / 11.0;
+			self.velocity.y = (self.velocity.y * 10.0 + num1019) / 11.0;
+		}
+		if num1020 < 300.0 {
+			self.velocity.x = (self.velocity.x * 7.0 + num1018) / 8.0;
+			self.velocity.y = (self.velocity.y * 7.0 + num1019) / 8.0;
+		}
+		self.rotation = self.velocity.x * 0.15;
 	}
 
 	/// `NPC.Center`.
