@@ -13,6 +13,7 @@ pub mod dirt_in_rocks;
 pub mod dirt_layer_caves;
 pub mod dirt_walls;
 pub mod dunes;
+pub mod ice_biome;
 pub mod mountain_caves;
 pub mod ocean_sand;
 pub mod reset;
@@ -23,6 +24,7 @@ pub mod small_holes;
 pub mod surface_caves;
 pub mod terrain;
 pub mod tunnels;
+pub mod wavy_caves;
 
 use crate::world::TileGrid;
 
@@ -42,6 +44,12 @@ pub struct GenVars {
 	pub jungle_origin_x: i32,
 	pub snow_origin_left: i32,
 	pub snow_origin_right: i32,
+	pub snow_min_x: Vec<i32>,
+	pub snow_max_x: Vec<i32>,
+	pub snow_top: i32,
+	pub snow_bottom: i32,
+	/// `CurrentDungeonGenVars.dungeonSide == DungeonSide.Right`.
+	pub dungeon_side_right: bool,
 	pub remix_mushroom_layer_low: i32,
 	pub remix_mushroom_layer_high: i32,
 	pub remix_surface_layer_low: i32,
@@ -80,6 +88,9 @@ impl World {
 				jungle_origin_x: reset.jungle_origin_x,
 				snow_origin_left: reset.snow_origin_left,
 				snow_origin_right: reset.snow_origin_right,
+				snow_min_x: vec![0; height as usize],
+				snow_max_x: vec![0; height as usize],
+				dungeon_side_right: reset.dungeon_side_right,
 				..GenVars::default()
 			},
 			main_world_surface: 0.0,
@@ -287,6 +298,8 @@ pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dir
 /// `MountainCaves`, `DirtWallBackgrounds`, `RocksInDirt`, `DirtInRocks`,
 /// `Clay`, `SmallHoles`, `DirtLayerCaves`, `RockLayerCaves`, `SurfaceCaves`),
 /// each on its own `Main.rand` stream.
+/// Runs passes 0-13 (`Terrain` through `SurfaceCaves`), each on its own
+/// `Main.rand` stream.
 #[must_use]
 pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_and_surface_caves(
 	seed: i32,
@@ -298,6 +311,38 @@ pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dir
 	);
 	let mut rng = crate::utilities::UnifiedRandom::new(seed);
 	surface_caves::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-14 (`Terrain` through `WavyCaves`), each on its own
+/// `Main.rand` stream.
+#[must_use]
+pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_and_wavy_caves(
+	seed: i32,
+	width: i32,
+	height: i32,
+) -> World {
+	let mut world = generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_and_surface_caves(
+		seed, width, height,
+	);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	wavy_caves::apply_pass(&mut world, &mut rng);
+	world
+}
+
+/// Runs passes 0-15 (`Terrain` through `IceBiome`), each on its own
+/// `Main.rand` stream.
+#[must_use]
+pub fn generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_wavy_caves_and_ice_biome(
+	seed: i32,
+	width: i32,
+	height: i32,
+) -> World {
+	let mut world = generate_terrain_dunes_ocean_sand_sand_patches_tunnels_mountain_caves_dirt_walls_rocks_in_dirt_dirt_in_rocks_clay_small_holes_dirt_layer_caves_rock_layer_caves_surface_caves_and_wavy_caves(
+		seed, width, height,
+	);
+	let mut rng = crate::utilities::UnifiedRandom::new(seed);
+	ice_biome::apply_pass(&mut world, &mut rng);
 	world
 }
 
