@@ -3,13 +3,15 @@
 //! Cthulhu (`NPC type 4`, `aiStyle 4`), Eater of Souls (`NPC type 6`,
 //! `aiStyle 5`), Servant of Cthulhu (`NPC type 5`, `aiStyle 5`), Devourer
 //! head/body/tail (`NPC types 7/8/9`, `aiStyle 6`), Fire Imp (`NPC type 24`,
-//! `aiStyle 8`), Cursed Skull (`NPC type 34`, `aiStyle 10`), Cave Bat (`NPC
-//! type 49`, `aiStyle 14`) and Vulture (`NPC type 61`, `aiStyle 17`) AIs.
+//! `aiStyle 8`), Cursed Skull (`NPC type 34`, `aiStyle 10`), Man Eater (`NPC
+//! type 43`, `aiStyle 13`), Cave Bat (`NPC type 49`, `aiStyle 14`) and
+//! Vulture (`NPC type 61`, `aiStyle 17`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
 //! `AI_003_Fighters`, `AI_005_EaterOfSouls`, `AI_006_Worms`, the inline
-//! `aiStyle == 4` boss and the inline `aiStyle == 14` flyer: gravity, steering,
+//! `aiStyle == 4` boss, the inline `aiStyle == 13` anchored plant and the
+//! inline `aiStyle == 14` flyer: gravity, steering,
 //! `Collision.TileCollision` and the slime jump thresholds.
 //!
 //! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
@@ -54,6 +56,8 @@ pub struct World {
 	pub player_dead: bool,
 	/// `Main.expertMode`; scales the type-6 steering step.
 	pub expert_mode: bool,
+	/// `Main.getGoodWorld`; stretches the Man Eater's anchor range.
+	pub get_good_world: bool,
 	/// The live `Main.npc` slice. New worm segments append here and update on
 	/// the same tick, as `Main.UpdateWorld_NPCs` does.
 	pub npcs: Vec<Npc>,
@@ -82,6 +86,7 @@ impl World {
 			player_zone_graveyard: false,
 			player_dead: false,
 			expert_mode: false,
+			get_good_world: false,
 			npcs: Vec::new(),
 			// The recorded `"UpdateNPCs"` phase produced `ai[2] == 11`; seed 0
 			// reproduces that first `Next(8, 13)` draw. Per-phase RNG state is
@@ -423,6 +428,15 @@ impl Npc {
 		Self::from_stats(npc::FIRE_IMP, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.ManEater` (`type 43`, `aiStyle 13`).
+	#[must_use]
+	pub fn man_eater(position: Vec2) -> Self {
+		let mut npc = Self::from_stats(npc::MAN_EATER, position);
+		// `SetDefaults` sets `value = 350f`; no ported AI reads it.
+		npc.value = 350.0;
+		npc
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.CaveBat` (`type 49`, `aiStyle 14`).
 	#[must_use]
 	pub fn cave_bat(position: Vec2) -> Self {
@@ -515,6 +529,7 @@ impl Npc {
 			6 => self.ai_006_worms(world),
 			8 => self.ai_008_fire_imp(world),
 			10 => self.ai_010_cursed_skull(world),
+			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
 			17 => self.ai_017_vulture(world),
 			_ => {}
@@ -1499,6 +1514,114 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 13` block of `NPC.AI`, restricted to
+	/// `NPCID.ManEater` (`type 43`).
+	///
+	/// `ai[0]`/`ai[1]` are the integer anchor tile. An anchor outside the world
+	/// returns without touching any state; an inactive anchor tile kills the
+	/// NPC. Otherwise it steers toward the player centre offset by the anchor
+	/// point, clamping that offset to the type-43 range.
+	///
+	/// shortcut: the type 101/175/259/260 variants and their projectile
+	/// attacks, `HitEffect` gore/dust and the `FixExploitManEaters` tile guard
+	/// are not ported; the recorded Man Eater has an out-of-world anchor and
+	/// only takes the early return.
+	fn ai_013_man_eater(&mut self, world: &World) {
+		let tile_x = self.ai[0] as i32;
+		let tile_y = self.ai[1] as i32;
+		if !world.tiles.in_world(tile_x, tile_y, 5) {
+			return;
+		}
+		let anchored = world
+			.tiles
+			.get(tile_x, tile_y)
+			.is_some_and(|tile| tile.active);
+		if !anchored {
+			// `HitEffect()` only spawns visuals.
+			self.life = -1;
+			self.active = false;
+			return;
+		}
+
+		// `FixExploitManEaters.ProtectSpot` only guards the anchor tile from
+		// explosions; it changes no simulation state.
+		self.target_closest(world);
+
+		let num219 = 0.035f32;
+		let mut num220 = if world.get_good_world { 350.0f32 } else { 250.0f32 };
+
+		self.ai[2] += 1.0;
+		if self.ai[2] > 300.0 {
+			// C# widens to double for the multiply and truncates the cast back.
+			num220 = ((f64::from(num220) * 1.3) as i32) as f32;
+			if self.ai[2] > 450.0 {
+				self.ai[2] = 0.0;
+			}
+		}
+
+		let anchor_x = (tile_x * 16 + 8) as f32;
+		let anchor_y = (tile_y * 16 + 8) as f32;
+
+		let player_center_x = world.player_position.x + world.player_width as f32 / 2.0;
+		let player_center_y = world.player_position.y + world.player_height as f32 / 2.0;
+		let mut num221 = player_center_x - (self.width / 2) as f32 - anchor_x;
+		let mut num222 = player_center_y - (self.height / 2) as f32 - anchor_y;
+		let mut num223 = f64::from(num221 * num221 + num222 * num222).sqrt() as f32;
+		if num223 > num220 {
+			num223 = num220 / num223;
+			num221 *= num223;
+			num222 *= num223;
+		}
+
+		if self.position.x < anchor_x + num221 {
+			self.velocity.x += num219;
+			if self.velocity.x < 0.0 && num221 > 0.0 {
+				self.velocity.x += num219 * 1.5;
+			}
+		} else if self.position.x > anchor_x + num221 {
+			self.velocity.x -= num219;
+			if self.velocity.x > 0.0 && num221 < 0.0 {
+				self.velocity.x -= num219 * 1.5;
+			}
+		}
+		if self.position.y < anchor_y + num222 {
+			self.velocity.y += num219;
+			if self.velocity.y < 0.0 && num222 > 0.0 {
+				self.velocity.y += num219 * 1.5;
+			}
+		} else if self.position.y > anchor_y + num222 {
+			self.velocity.y -= num219;
+			if self.velocity.y > 0.0 && num222 < 0.0 {
+				self.velocity.y -= num219 * 1.5;
+			}
+		}
+
+		// Type 43's non-good-world clamp.
+		self.velocity.x = self.velocity.x.clamp(-3.0, 3.0);
+		self.velocity.y = self.velocity.y.clamp(-3.0, 3.0);
+
+		if self.collide_x {
+			self.velocity.x = self.old_velocity.x * -0.7;
+			if self.velocity.x > 0.0 && self.velocity.x < 2.0 {
+				self.velocity.x = 2.0;
+			}
+			if self.velocity.x < 0.0 && self.velocity.x > -2.0 {
+				self.velocity.x = -2.0;
+			}
+		}
+		if self.collide_y {
+			self.velocity.y = self.old_velocity.y * -0.7;
+			if self.velocity.y > 0.0 && self.velocity.y < 2.0 {
+				self.velocity.y = 2.0;
+			}
+			if self.velocity.y < 0.0 && self.velocity.y > -2.0 {
+				self.velocity.y = -2.0;
+			}
+		}
+		// `Main.netMode == 1` then returns here; the type-101/260 projectile
+		// attacks return for every other type, including 43.
+	}
+
 	/// The inline `aiStyle == 4` Eye of Cthulhu, restricted to the daytime
 	/// despawn course.
 	///
@@ -2269,6 +2392,217 @@ mod tests {
 
 		assert_eq!(blocked.position, open.position);
 		assert_eq!(blocked.velocity, open.velocity);
+	}
+
+	/// World with tile `(10, 10)` active, the anchor the Man Eater tests use.
+	fn man_eater_world(player_position: Vec2, get_good_world: bool) -> World {
+		let mut world = World::new(grid(200, 100, |x, y| x == 10 && y == 10));
+		world.world_surface = 337.0;
+		world.day_time = true;
+		world.net_mode = 2;
+		world.player_position = player_position;
+		world.player_width = 20;
+		world.player_height = 42;
+		world.get_good_world = get_good_world;
+		world
+	}
+
+	#[test]
+	fn man_eater_defaults() {
+		let npc = Npc::man_eater(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::MAN_EATER);
+		assert_eq!(npc.ai_style, 13);
+		assert_eq!((npc.width, npc.height), (30, 30));
+		assert_eq!((npc.life, npc.life_max), (110, 110));
+		assert_eq!(npc.value, 350.0);
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn man_eater_out_of_world_anchor_holds_still() {
+		let mut world = open_world();
+		let mut npc = Npc::man_eater(Vec2::new(100.0, 100.0));
+		npc.target = 7;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert_eq!(npc.target, 7, "the AI returns before TargetClosest");
+		assert_eq!(npc.velocity, Vec2::new(0.0, 0.0));
+		assert_eq!(npc.position, Vec2::new(100.0, 100.0));
+		assert_eq!(npc.life, 110);
+		assert!(npc.active);
+	}
+
+	#[test]
+	fn man_eater_inactive_anchor_tile_kills_it() {
+		let mut world = open_world();
+		let mut npc = Npc::man_eater(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 10.0;
+		npc.ai[1] = 10.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.life, -1);
+		assert!(!npc.active);
+		assert_eq!(npc.ai[2], 0.0);
+		assert_eq!(npc.position, Vec2::new(100.0, 100.0));
+	}
+
+	#[test]
+	fn man_eater_clamps_the_player_offset_and_steers_toward_it() {
+		let mut world = man_eater_world(Vec2::new(10_000.0, 10_000.0), false);
+		let mut npc = Npc::man_eater(Vec2::new(168.0, 168.0));
+		npc.ai[0] = 10.0;
+		npc.ai[1] = 10.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], 1.0);
+		assert!((npc.velocity.x - 0.035).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - 0.035).abs() < 1e-6, "{}", npc.velocity.y);
+		assert!((npc.position.x - 168.035).abs() < 1e-5, "{}", npc.position.x);
+		assert!((npc.position.y - 168.035).abs() < 1e-5, "{}", npc.position.y);
+	}
+
+	#[test]
+	fn man_eater_close_target_skips_the_range_clamp() {
+		// Player centre (176, 187); the anchor point is (168, 168), so the
+		// offset is (-7, 4) and stays below the 250 px range.
+		let mut world = man_eater_world(Vec2::new(166.0, 166.0), false);
+		let mut npc = Npc::man_eater(Vec2::new(168.0, 168.0));
+		npc.ai[0] = 10.0;
+		npc.ai[1] = 10.0;
+		npc.update(&mut world);
+
+		assert!((npc.velocity.x - -0.035).abs() < 1e-6, "{}", npc.velocity.x);
+		assert!((npc.velocity.y - 0.035).abs() < 1e-6, "{}", npc.velocity.y);
+	}
+
+	#[test]
+	fn man_eater_reversal_kick_adds_an_extra_half_step() {
+		let mut world = man_eater_world(Vec2::new(10_000.0, 10_000.0), false);
+		let mut npc = Npc::man_eater(Vec2::new(0.0, 0.0));
+		npc.ai[0] = 10.0;
+		npc.ai[1] = 10.0;
+		npc.velocity = Vec2::new(-0.1, -0.1);
+		npc.update(&mut world);
+
+		assert!(
+			(npc.velocity.x - -0.0125).abs() < 1e-6,
+			"{}",
+			npc.velocity.x
+		);
+		assert!(
+			(npc.velocity.y - -0.0125).abs() < 1e-6,
+			"{}",
+			npc.velocity.y
+		);
+	}
+
+	#[test]
+	fn man_eater_reversal_kick_applies_past_the_anchor() {
+		let mut world = man_eater_world(Vec2::new(-10_000.0, -10_000.0), false);
+		let mut npc = Npc::man_eater(Vec2::new(300.0, 300.0));
+		npc.ai[0] = 10.0;
+		npc.ai[1] = 10.0;
+		npc.velocity = Vec2::new(0.1, 0.1);
+		npc.update(&mut world);
+
+		assert!(
+			(npc.velocity.x - 0.0125).abs() < 1e-6,
+			"{}",
+			npc.velocity.x
+		);
+		assert!(
+			(npc.velocity.y - 0.0125).abs() < 1e-6,
+			"{}",
+			npc.velocity.y
+		);
+	}
+
+	#[test]
+	fn man_eater_clamps_velocity_to_three() {
+		let mut world = man_eater_world(Vec2::new(10_000.0, 10_000.0), false);
+		let mut npc = Npc::man_eater(Vec2::new(0.0, 0.0));
+		npc.ai[0] = 10.0;
+		npc.ai[1] = 10.0;
+		npc.velocity = Vec2::new(5.0, -5.0);
+		npc.update(&mut world);
+
+		assert_eq!(npc.velocity.x, 3.0);
+		assert_eq!(npc.velocity.y, -3.0);
+	}
+
+	#[test]
+	fn man_eater_ai2_extension_changes_the_steering_side() {
+		// Player centre (10010, 183) puts the unextended target at x = 418 and
+		// the extended one at x = 493; the NPC sits at 468 between them.
+		let player = Vec2::new(10_000.0, 162.0);
+
+		let mut world = man_eater_world(player, false);
+		let mut npc = Npc::man_eater(Vec2::new(468.0, 168.0));
+		npc.ai = [10.0, 10.0, 299.0, 0.0];
+		npc.update(&mut world);
+		assert_eq!(npc.ai[2], 300.0);
+		assert!((npc.velocity.x - -0.035).abs() < 1e-6, "{}", npc.velocity.x);
+
+		let mut world = man_eater_world(player, false);
+		let mut npc = Npc::man_eater(Vec2::new(468.0, 168.0));
+		npc.ai = [10.0, 10.0, 301.0, 0.0];
+		npc.update(&mut world);
+		assert_eq!(npc.ai[2], 302.0);
+		assert!((npc.velocity.x - 0.035).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn man_eater_good_world_uses_the_longer_range() {
+		let mut world = man_eater_world(Vec2::new(10_000.0, 162.0), true);
+		let mut npc = Npc::man_eater(Vec2::new(468.0, 168.0));
+		npc.ai = [10.0, 10.0, 299.0, 0.0];
+		npc.update(&mut world);
+
+		// 468 is beyond the normal 418 target but inside the 518 good-world one.
+		assert!((npc.velocity.x - 0.035).abs() < 1e-6, "{}", npc.velocity.x);
+	}
+
+	#[test]
+	fn man_eater_ai2_resets_after_450() {
+		let mut world = man_eater_world(Vec2::new(10_000.0, 10_000.0), false);
+		let mut npc = Npc::man_eater(Vec2::new(168.0, 168.0));
+		npc.ai = [10.0, 10.0, 450.0, 0.0];
+		npc.update(&mut world);
+
+		assert_eq!(npc.ai[2], 0.0);
+	}
+
+	#[test]
+	fn man_eater_collision_bounces_off_old_velocity() {
+		let mut world = man_eater_world(Vec2::new(10_000.0, 10_000.0), false);
+		let mut npc = Npc::man_eater(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 10.0;
+		npc.ai[1] = 10.0;
+		npc.collide_x = true;
+		npc.collide_y = true;
+		npc.old_velocity = Vec2::new(-1.0, 1.0);
+		npc.update(&mut world);
+
+		// 0.7 floors up to 2; -0.7 floors down to -2.
+		assert_eq!(npc.velocity.x, 2.0);
+		assert_eq!(npc.velocity.y, -2.0);
+	}
+
+	#[test]
+	fn man_eater_collision_bounces_the_other_way() {
+		let mut world = man_eater_world(Vec2::new(10_000.0, 10_000.0), false);
+		let mut npc = Npc::man_eater(Vec2::new(100.0, 100.0));
+		npc.ai[0] = 10.0;
+		npc.ai[1] = 10.0;
+		npc.collide_x = true;
+		npc.collide_y = true;
+		npc.old_velocity = Vec2::new(1.0, -1.0);
+		npc.update(&mut world);
+
+		assert_eq!(npc.velocity.x, -2.0);
+		assert_eq!(npc.velocity.y, 2.0);
 	}
 
 	#[test]
