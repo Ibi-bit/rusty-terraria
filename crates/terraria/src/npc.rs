@@ -868,6 +868,12 @@ impl Npc {
 		Self::from_stats(npc::STARDUST_CELL_BIG, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.SolarCorite` (`type 418`, `aiStyle 74`).
+	#[must_use]
+	pub fn solar_corite(position: Vec2) -> Self {
+		Self::from_stats(npc::SOLAR_CORITE, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.LostGirl` (`type 195`, `aiStyle 42`).
 	#[must_use]
 	pub fn lost_girl(position: Vec2) -> Self {
@@ -1342,6 +1348,7 @@ impl Npc {
 			35 => self.ai_035_prime_cannon(world),
 			36 => self.ai_036_prime_laser(world),
 			69 => self.ai_069_duke_fishron(world),
+			74 => self.ai_074_solar_corite(world),
 			75 => self.ai_075_martian_saucer_parts(world),
 			76 => self.ai_076_martian_saucer_core(world),
 			37 => self.ai_037_destroyer(world),
@@ -7747,6 +7754,175 @@ impl Npc {
 		self.velocity.y = (self.velocity.y * 100.0 + num887) / 101.0;
 		self.rotation =
 			(f64::from(num887).atan2(f64::from(num886)) as f32) - 1.57;
+	}
+
+	/// The inline `aiStyle == 74` block for the Solar Corite (`type 418`).
+	/// It hovers above the target (`ai[0] == 0`), winds up (`1`), dash-chases
+	/// (`2`), then brakes (`4`).
+	///
+	/// shortcut: the shared `type == 388` Solar Flare Pillar arm, the dust
+	/// spawns and the `flag76` explosion tail are not modelled. The pillar arm
+	/// is type-gated off, `Dust.NewDust` consumes no RNG on a server, and
+	/// `flag76 = false` for 418 makes `ai[0] == 3` unreachable, so the recorded
+	/// NPC never enters the explosion branch.
+	fn ai_074_solar_corite(&mut self, world: &mut World) {
+		self.target_closest_facing(world, false);
+		self.rotation = (f64::from(self.velocity.y).atan2(f64::from(self.velocity.x))) as f32;
+		if self.rotation < -std::f32::consts::PI / 2.0 {
+			self.rotation += std::f32::consts::PI;
+		}
+		if self.rotation > std::f32::consts::PI / 2.0 {
+			self.rotation -= std::f32::consts::PI;
+		}
+		if math_sign(self.velocity.x) != 0 {
+			self.sprite_direction = -math_sign(self.velocity.x);
+		}
+		// `type == 418` overrides the facing.
+		self.sprite_direction = math_sign(self.velocity.x);
+
+		// The `type == 418` constant block.
+		let num1091 = 8.0f32;
+		let num1092 = 175.0f32;
+		let num1093 = 175.0f32;
+		let num1094 = 600.0f32;
+		let num1095 = 80.0f32;
+		let num1096 = 60.0f32;
+		let num1097 = 20.0f32;
+		let num1098 = 0.75f32;
+		let num1099 = 0i32;
+		let num1100 = 9.0f32;
+		let num1101 = 30.0f32;
+		let num1102 = 150.0f32;
+		let num1103 = 60.0f32;
+		let mut num1104 = 4.0f32 / 15.0f32;
+		let num1105 = 7.0f32;
+		// `flag76` stays false for 418.
+
+		num1104 *= num1103;
+
+		// Two `Main.rand.Next(3)` draws per tick; the gated dust puffs are
+		// presentation-only.
+		let num1107 = if self.ai[0] != 2.0 { 1 } else { 2 };
+		for _ in 0..2 {
+			if world.rng.next_below(3) < num1107 {
+				// `Dust.NewDust` at the corite.
+			}
+		}
+
+		let player = player_center(world);
+		if self.ai[0] == 0.0 {
+			let num1111 = num1091;
+			let center18 = self.center();
+			let mut vector128 = Vec2::new(player.x - center18.x, player.y - center18.y);
+			let mut vector129 = Vec2::new(vector128.x, vector128.y - num1092);
+			vector129.x += if vector128.x < 0.0 {
+				num1093
+			} else {
+				0.0 - num1093
+			};
+			let num1112 = vector_length(vector128);
+			let vector128 = multiply(normalize(vector128), num1111);
+			let vector129 = multiply(normalize(vector129), num1111);
+			let mut flag77 = can_hit(&world.tiles, center18, 1, 1, player, 1, 1);
+			if self.ai[3] >= 120.0 {
+				flag77 = true;
+			}
+			let num1113 = 8.0f32;
+			let vector128_rotation =
+				f64::from(vector128.y).atan2(f64::from(vector128.x)) as f32;
+			flag77 = flag77
+				&& vector128_rotation > std::f32::consts::PI / num1113
+				&& vector128_rotation < std::f32::consts::PI - std::f32::consts::PI / num1113;
+			let flag78 = num1112 < num1095;
+			let flag79 = num1112 > num1094;
+			if flag78 | flag79 || !flag77 {
+				self.velocity.x =
+					(self.velocity.x * (num1096 - 1.0) + vector129.x) / num1096;
+				self.velocity.y =
+					(self.velocity.y * (num1096 - 1.0) + vector129.y) / num1096;
+				if !flag77 {
+					if !flag78 && !flag79 {
+						self.ai[3] += 1.0;
+					}
+					if self.ai[3] == 120.0 {
+						// `netUpdate = true` is connection bookkeeping.
+					}
+				}
+			} else {
+				self.ai[0] = 1.0;
+				self.ai[2] = vector128.x;
+				self.ai[3] = vector128.y;
+			}
+		} else if self.ai[0] == 1.0 {
+			let flag80 = vector_length(self.velocity) > 2.0;
+			if !flag80 && self.target >= 0 && !world.player_dead {
+				let center = self.center();
+				let delta = Vec2::new(player.x - center.x, player.y - center.y);
+				let value = if delta == Vec2::ZERO || delta.x.is_nan() || delta.y.is_nan() {
+					Vec2::ZERO
+				} else {
+					normalize(delta)
+				};
+				let value = multiply(value, 0.1);
+				self.velocity = lerp(self.velocity, value, 0.25);
+			}
+			if flag80 {
+				self.velocity = multiply(self.velocity, num1098);
+			}
+			self.ai[1] += 1.0;
+			if self.ai[1] >= num1097 {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+				let mut vector130 = Vec2::new(
+					self.ai[2] + world.rng.next_range(-num1099, num1099 + 1) as f32 * 0.04,
+					self.ai[3] + world.rng.next_range(-num1099, num1099 + 1) as f32 * 0.04,
+				);
+				vector130 = multiply(normalize(vector130), num1100);
+				self.velocity = vector130;
+			}
+		} else if self.ai[0] == 2.0 {
+			let num1115 = num1101;
+			self.ai[1] += 1.0;
+			let flag81 = distance(self.center(), player) > num1102
+				&& self.center().y > player.y;
+			if (self.ai[1] >= num1115 && flag81) || vector_length(self.velocity) < num1105
+			{
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+				self.velocity = Vec2::new(self.velocity.x / 2.0, self.velocity.y / 2.0);
+				// `type == 418` skips the reset's rest phase.
+				self.ai[1] = 45.0;
+				self.ai[0] = 4.0;
+			} else {
+				let center20 = self.center();
+				let mut vector131 = Vec2::new(player.x - center20.x, player.y - center20.y);
+				vector131 = normalize(vector131);
+				if vector131.x.is_nan() || vector131.y.is_nan() {
+					vector131 = Vec2::new(self.direction as f32, 0.0);
+				}
+				let speed = vector_length(self.velocity);
+				let old_velocity = self.velocity;
+				self.velocity.x = (old_velocity.x * (num1103 - 1.0)
+					+ vector131.x * (speed + num1104))
+					/ num1103;
+				self.velocity.y = (old_velocity.y * (num1103 - 1.0)
+					+ vector131.y * (speed + num1104))
+					/ num1103;
+			}
+		} else if self.ai[0] == 4.0 {
+			self.ai[1] -= 3.0;
+			if self.ai[1] <= 0.0 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+			}
+			self.velocity = multiply(self.velocity, 0.95);
+		}
+
+		// `flag76` is false, so the SolidCollision check, the 64-pixel
+		// proximity check and the `ai[0] == 3` explosion tail never run for
+		// 418; the C# `if (ai[0] != 3f) return;` ends the AI here.
 	}
 
 	/// The inline `aiStyle == 75` block for the Martian Saucer's parts
