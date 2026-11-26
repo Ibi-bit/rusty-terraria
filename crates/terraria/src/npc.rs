@@ -3,15 +3,16 @@
 //! Cthulhu (`NPC type 4`, `aiStyle 4`), Eater of Souls (`NPC type 6`,
 //! `aiStyle 5`), Servant of Cthulhu (`NPC type 5`, `aiStyle 5`), Devourer
 //! head/body/tail (`NPC types 7/8/9`, `aiStyle 6`), Fire Imp (`NPC type 24`,
-//! `aiStyle 8`), Cursed Skull (`NPC type 34`, `aiStyle 10`), Man Eater (`NPC
-//! type 43`, `aiStyle 13`), Cave Bat (`NPC type 49`, `aiStyle 14`) and
-//! Vulture (`NPC type 61`, `aiStyle 17`) AIs.
+//! `aiStyle 8`), Burning Sphere (`NPC type 25`, `aiStyle 9`), Cursed Skull
+//! (`NPC type 34`, `aiStyle 10`), Man Eater (`NPC type 43`, `aiStyle 13`),
+//! Cave Bat (`NPC type 49`, `aiStyle 14`) and Vulture (`NPC type 61`,
+//! `aiStyle 17`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
 //! `AI_003_Fighters`, `AI_005_EaterOfSouls`, `AI_006_Worms`, the inline
-//! `aiStyle == 4` boss, the inline `aiStyle == 13` anchored plant and the
-//! inline `aiStyle == 14` flyer: gravity, steering,
+//! `aiStyle == 4` boss, `aiStyle == 9` homing, the inline `aiStyle == 13`
+//! anchored plant and the inline `aiStyle == 14` flyer: gravity, steering,
 //! `Collision.TileCollision` and the slime jump thresholds.
 //!
 //! The recording script calls type 6 "Devourer", but in 1.4.6.1 type 6 is
@@ -428,6 +429,12 @@ impl Npc {
 		Self::from_stats(npc::FIRE_IMP, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.BurningSphere` (`type 25`, `aiStyle 9`).
+	#[must_use]
+	pub fn burning_sphere(position: Vec2) -> Self {
+		Self::from_stats(npc::BURNING_SPHERE, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.ManEater` (`type 43`, `aiStyle 13`).
 	#[must_use]
 	pub fn man_eater(position: Vec2) -> Self {
@@ -528,6 +535,7 @@ impl Npc {
 			5 => self.ai_005_eater_of_souls(world),
 			6 => self.ai_006_worms(world),
 			8 => self.ai_008_fire_imp(world),
+			9 => self.ai_009_burning_sphere(world),
 			10 => self.ai_010_cursed_skull(world),
 			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
@@ -1436,6 +1444,52 @@ impl Npc {
 			&& shoot_x < x + width
 			&& shoot_y >= y
 			&& shoot_y < y + height
+	}
+
+	/// The inline `aiStyle == 9` block of `NPC.AI`, restricted to Burning
+	/// Sphere (`type 25`).
+	///
+	/// The recorded sphere already has `target == 0`, so it keeps its zero
+	/// velocity and drifts through tiles. The `target == 255` branch picks the
+	/// closest player and sets a straight-line velocity, with the good-world
+	/// speed boost when a Wall of Flesh is alive.
+	///
+	/// shortcut: `Water Sphere` (`type 33`), `Chaos Ball` (`types 112/666`),
+	/// the Lunatic Cultist decoys (`type 516`), the good-world
+	/// `dontTakeDamage` latch, `EncourageDespawn`, `netOffset` and the
+	/// dust/light calls are not ported; the recorded NPC reaches none of them.
+	fn ai_009_burning_sphere(&mut self, world: &World) {
+		if self.npc_type != npc::BURNING_SPHERE {
+			return;
+		}
+
+		if self.target == 255 {
+			self.target_closest(world);
+
+			let mut speed = 5.0;
+			if world.get_good_world && self.any_npcs(world, npc::WALLOF_FLESH) {
+				speed = 14.0;
+			}
+
+			let center = self.center();
+			let dx = world.player_position.x + (world.player_width / 2) as f32 - center.x;
+			let dy = world.player_position.y + (world.player_height / 2) as f32 - center.y;
+			let mut distance = ((dx * dx + dy * dy) as f64).sqrt() as f32;
+			if distance <= 0.0 {
+				distance = 1.0;
+			}
+			distance = speed / distance;
+			self.velocity.x = dx * distance;
+			self.velocity.y = dy * distance;
+		}
+	}
+
+	/// `NPC.AnyNPCs`: whether a live NPC of `npc_type` is in the world slice.
+	fn any_npcs(&self, world: &World, npc_type: i16) -> bool {
+		world
+			.npcs
+			.iter()
+			.any(|npc| npc.active && npc.npc_type == npc_type)
 	}
 
 	/// The inline `aiStyle == 10` block of `NPC.AI`, restricted to plain
@@ -3133,6 +3187,85 @@ mod tests {
 		npc.update(&mut world);
 
 		assert_eq!(npc.ai[0], 1.0);
+	}
+
+	#[test]
+	fn burning_sphere_defaults() {
+		let npc = Npc::burning_sphere(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::BURNING_SPHERE);
+		assert_eq!(npc.ai_style, 9);
+		assert_eq!((npc.width, npc.height), (16, 16));
+		assert_eq!((npc.life, npc.life_max), (1, 1));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert_eq!(npc.target, 255);
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+	}
+
+	#[test]
+	fn burning_sphere_acquires_a_target_and_matches_its_speed() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::burning_sphere(Vec2::new(100.0, 100.0));
+		npc.target = 255;
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.direction_y, -1);
+		let speed = (npc.velocity.x * npc.velocity.x
+			+ npc.velocity.y * npc.velocity.y)
+			.sqrt();
+		assert!((speed - 5.0).abs() < 1e-4, "speed {speed}");
+		// No gravity and no drag: the free-movement tail advances by velocity.
+		assert!((npc.position.x - (100.0 + npc.velocity.x)).abs() < 1e-5);
+		assert!((npc.position.y - (100.0 + npc.velocity.y)).abs() < 1e-5);
+	}
+
+	#[test]
+	fn burning_sphere_zero_distance_does_not_divide_by_zero() {
+		let mut world = open_world();
+		// NPC centre (8, 8); player centre (8, 8).
+		world.player_position = Vec2::new(-2.0, -13.0);
+		let mut npc = Npc::burning_sphere(Vec2::new(0.0, 0.0));
+		npc.target = 255;
+		npc.update(&mut world);
+
+		assert_eq!(npc.velocity.x, 0.0);
+		assert_eq!(npc.velocity.y, 0.0);
+	}
+
+	#[test]
+	fn burning_sphere_good_world_with_wall_of_flesh_uses_speed_fourteen() {
+		let mut world = open_world();
+		world.get_good_world = true;
+		let mut wall = Npc::reserved_slot();
+		wall.npc_type = npc::WALLOF_FLESH;
+		world.npcs.push(wall);
+
+		let mut npc = Npc::burning_sphere(Vec2::new(100.0, 100.0));
+		npc.target = 255;
+		npc.update(&mut world);
+
+		let speed = (npc.velocity.x * npc.velocity.x
+			+ npc.velocity.y * npc.velocity.y)
+			.sqrt();
+		assert!((speed - 14.0).abs() < 1e-4, "speed {speed}");
+	}
+
+	#[test]
+	fn burning_sphere_keeps_a_valid_target_and_drifts() {
+		let mut world = open_world();
+		let mut npc = Npc::burning_sphere(Vec2::new(100.0, 100.0));
+		npc.target = 0;
+		npc.velocity = Vec2::new(1.5, -2.0);
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.velocity.x, 1.5);
+		assert_eq!(npc.velocity.y, -2.0);
+		assert_eq!(npc.position.x, 101.5);
+		assert_eq!(npc.position.y, 98.0);
 	}
 
 	#[test]
