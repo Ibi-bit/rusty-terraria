@@ -1,12 +1,13 @@
 //! Projectile physics, ported from `Projectile.Update`, `AI_001`, the generic
 //! `aiStyle == 2` body, the type-182 branch of `AI_003_Boomerang`, the
 //! `aiStyle == 4` body for type 7, the `aiStyle == 5` body for type 12, the
-//! `aiStyle == 8` body for type 15 and the `aiStyle == 17` body for type 43.
+//! `aiStyle == 8` body for type 15 and the `aiStyle == 14` body for type 50,
+//! plus the `aiStyle == 17` body for type 43.
 //!
 //! The wooden arrow (type 1, aiStyle 1), throwing knife (type 3, aiStyle 2),
 //! Possessed Hatchet (type 182, aiStyle 3), magic missile (type 7, aiStyle 4),
-//! Ball O' Fire (type 15, aiStyle 8), Falling Star (type 12, aiStyle 5) and
-//! Tombstone (type 43, aiStyle 17) are
+//! Ball O' Fire (type 15, aiStyle 8), Falling Star (type 12, aiStyle 5),
+//! Glowstick (type 50, aiStyle 14) and Tombstone (type 43, aiStyle 17) are
 //! ported: world-bounds despawn, per-style gravity, terminal fall speed,
 //! lifetime, `Collision.TileCollision` against full solid tiles, and the
 //! hatchet's `extraUpdates` sub-steps. Rotation is not dumped, so it is not
@@ -187,6 +188,32 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Glowstick (type 50, aiStyle 14).
+    ///
+    /// `SetDefaults` sets `timeLeft *= 5`, which the oracle table already
+    /// includes (18000 at 60 ticks/s).
+    #[must_use]
+    pub fn glowstick(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(50).expect("projectile 50 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            // `SetDefaults` sets `alpha = 75`.
+            alpha: 75,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            tile_collide: stats.tile_collide,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+        }
+    }
+
     pub fn falling_star(position: Vec2, velocity: Vec2) -> Self {
         let stats = data::projectile(12).expect("projectile 12 is in the oracle table");
         Self {
@@ -260,6 +287,11 @@ impl ProjectileBody {
 
         if self.ai_style == 8 {
             self.step_ai_008(world);
+            return;
+        }
+
+        if self.ai_style == 14 {
+            self.step_ai_014(world);
             return;
         }
 
@@ -631,6 +663,45 @@ impl ProjectileBody {
         }
     }
 
+    /// `aiStyle == 14` for the Glowstick (type 50): the generic branch of the
+    /// style-14 AI (after a five-tick launch), then the type-50 bounce.
+    fn step_ai_014(&mut self, world: &TileGrid) {
+        self.ai0 += 1.0;
+        if self.ai0 > 5.0 {
+            self.ai0 = 5.0;
+            // Horizontal friction only while the projectile is level.
+            if self.velocity.y == 0.0 && self.velocity.x != 0.0 {
+                self.velocity.x *= 0.97;
+                if self.velocity.x > -0.01 && self.velocity.x < 0.01 {
+                    self.velocity.x = 0.0;
+                }
+            }
+            self.velocity.y += 0.2;
+        }
+        if self.velocity.y > 16.0 {
+            self.velocity.y = 16.0;
+        }
+
+        // HandleMovement's collision pass. The recorded Glowstick never hits a
+        // wall; the type-50 branch bounces X by -0.2 and a fast downward hit by
+        // -0.2 of the pre-collision velocity.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        if self.velocity.x != last_velocity.x {
+            self.velocity.x = last_velocity.x * -0.2;
+        }
+        if self.velocity.y != last_velocity.y && last_velocity.y > 1.5 {
+            self.velocity.y = last_velocity.y * -0.2;
+        }
+
+        // UpdatePosition.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        self.finish_lifetime();
+    }
+
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
     fn finish_lifetime(&mut self) {
         self.time_left -= 1;
@@ -638,7 +709,6 @@ impl ProjectileBody {
             self.active = false;
         }
     }
-
 }
 
 /// `Main.tileSolid` plus top-only platforms (`frameY == 0`).
@@ -1389,6 +1459,70 @@ mod tests {
     fn falling_star_despawns_when_lifetime_ends() {
         let world = grid(100, 100, &[]);
         let mut body = ProjectileBody::falling_star(Vec2::new(100.0, 100.0), Vec2::ZERO);
+        body.time_left = 1;
+        body.step(&world);
+        assert_eq!(body.time_left, 0);
+        assert!(!body.active);
+    }
+
+    #[test]
+    fn glowstick_uses_oracle_defaults() {
+        let body = ProjectileBody::glowstick(Vec2::ZERO, Vec2::ZERO);
+        assert_eq!(body.width, 6);
+        assert_eq!(body.height, 6);
+        assert_eq!(body.time_left, 18_000);
+        assert_eq!(body.ai_style, 14);
+        assert_eq!(body.alpha, 75);
+        assert!(body.tile_collide);
+        assert!(body.active);
+    }
+
+    #[test]
+    fn glowstick_holds_launch_for_five_ticks() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::glowstick(Vec2::new(100.0, 100.0), Vec2::new(4.0, -2.0));
+        for _ in 0..5 {
+            body.step(&world);
+        }
+        assert_eq!(body.velocity, Vec2::new(4.0, -2.0));
+        body.step(&world);
+        assert_eq!(body.velocity, Vec2::new(4.0, -1.8));
+    }
+
+    #[test]
+    fn glowstick_bounces_off_wall() {
+        let world = grid(20, 100, &[(10, 6), (10, 7)]);
+        let mut body = ProjectileBody::glowstick(Vec2::new(150.0, 100.0), Vec2::new(10.0, 0.0));
+        body.step(&world);
+        // The wall resolves X to 4; the type-50 branch mirrors last X by -0.2.
+        assert_eq!(body.velocity, Vec2::new(-2.0, 0.0));
+        assert_eq!(body.position, Vec2::new(148.0, 100.0));
+        assert!(body.active);
+    }
+
+    #[test]
+    fn glowstick_level_friction_can_zero_x() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::glowstick(Vec2::new(100.0, 100.0), Vec2::new(0.005, 0.0));
+        body.ai0 = 5.0;
+        body.step(&world);
+        assert_eq!(body.velocity.x, 0.0);
+        assert!((body.velocity.y - 0.2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn glowstick_clamps_terminal_fall_speed() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::glowstick(Vec2::new(100.0, 100.0), Vec2::new(0.0, 40.0));
+        body.ai0 = 5.0;
+        body.step(&world);
+        assert_eq!(body.velocity.y, 16.0);
+    }
+
+    #[test]
+    fn glowstick_despawns_when_lifetime_ends() {
+        let world = grid(100, 100, &[]);
+        let mut body = ProjectileBody::glowstick(Vec2::new(100.0, 100.0), Vec2::ZERO);
         body.time_left = 1;
         body.step(&world);
         assert_eq!(body.time_left, 0);
