@@ -12,5 +12,6 @@ pub mod placement;
 pub mod player;
 pub mod projectile;
 pub mod utilities;
+pub mod game;
 pub mod world;
 pub mod worldgen;

@@ -1,16 +1,24 @@
-//! Minimal debug viewer: draws a TRTL snapshot as colored tiles.
+//! Debug runtime: a controllable player in a TRTL world.
 //!
-//! This is a map, not a game client. It exists so worldgen and collisions can be
-//! inspected without the C# oracle.
+//! The map viewer became a fixed-step play loop. It draws colored tiles, runs
+//! `PlayerBody` at 60 Hz, follows the player, and lets the mouse mine or place
+//! dirt. It is deliberately not a game client: no assets, NPCs, items, lighting
+//! or save/load.
 
 use std::env;
 use std::fs;
 use std::io::{self, Write};
 
 use macroquad::prelude::*;
-use terraria::world::{Tile, TileGrid};
+use terraria::game::Game;
+use terraria::math::Vec2 as TVec2;
+use terraria::player::{Input, PlayerBody};
+use terraria::world::{tile_traits, Tile, TileGrid};
 
 const TILE_PX: f32 = 16.0;
+const TICK_SECONDS: f32 = 1.0 / 60.0;
+const PICK_POWER: i32 = 40;
+const REACH_TILES: f32 = 12.0;
 
 struct Args {
 	world: String,
@@ -33,9 +41,7 @@ fn parse_args() -> Result<Args, String> {
 			"--player" => {
 				i += 1;
 				let value = args.get(i).ok_or("--player needs x,y")?;
-				let (x, y) = value
-					.split_once(',')
-					.ok_or("--player needs x,y")?;
+				let (x, y) = value.split_once(',').ok_or("--player needs x,y")?;
 				player = Some((
 					x.trim().parse().map_err(|_| "bad player x")?,
 					y.trim().parse().map_err(|_| "bad player y")?,
@@ -68,25 +74,25 @@ fn load(path: &str) -> Result<TileGrid, String> {
 fn tile_color(tile: &Tile, x: i32, y: i32) -> [u8; 4] {
 	let mut color = if tile.active {
 		match tile.tile_type {
-			0 => [121, 85, 58, 255],   // dirt
-			1 => [118, 118, 118, 255], // stone
-			2 => [74, 146, 62, 255],   // grass
-			3 => [62, 121, 52, 255],   // plants
-			4 => [198, 170, 74, 255],  // torch
-			5 => [112, 92, 70, 255],   // tree
-			6 => [86, 122, 70, 255],   // iron ore
-			7 => [126, 106, 78, 255],  // copper
-			8 => [108, 92, 70, 255],   // gold
-			9 => [104, 104, 104, 255], // silver
+			0 => [121, 85, 58, 255],
+			1 => [118, 118, 118, 255],
+			2 => [74, 146, 62, 255],
+			3 => [62, 121, 52, 255],
+			4 => [198, 170, 74, 255],
+			5 => [112, 92, 70, 255],
+			6 => [86, 122, 70, 255],
+			7 => [126, 106, 78, 255],
+			8 => [108, 92, 70, 255],
+			9 => [104, 104, 104, 255],
 			30..=39 => [92, 132, 72, 255],
-			53 => [219, 195, 123, 255], // sand
+			53 => [219, 195, 123, 255],
 			57 => [184, 146, 66, 255],
 			58 => [196, 158, 74, 255],
 			59 => [166, 128, 82, 255],
 			60 => [152, 134, 94, 255],
 			61 => [178, 126, 66, 255],
-			116 => [190, 70, 40, 255], // hellstone
-			117 => [94, 72, 60, 255],  // ash
+			116 => [190, 70, 40, 255],
+			117 => [94, 72, 60, 255],
 			other => {
 				let n = (other as u32).wrapping_mul(2_654_435_761);
 				[
@@ -113,7 +119,6 @@ fn tile_color(tile: &Tile, x: i32, y: i32) -> [u8; 4] {
 			}
 		}
 	} else {
-		// Unlit background. Deep rock is dark; caves read as holes.
 		let n = (x as u32).wrapping_mul(73_856_093) ^ (y as u32).wrapping_mul(19_349_663);
 		[
 			(8 + (n & 7)) as u8,
@@ -138,16 +143,51 @@ fn tile_color(tile: &Tile, x: i32, y: i32) -> [u8; 4] {
 
 fn render_rgba(world: &TileGrid) -> Vec<u8> {
 	let mut pixels = vec![0u8; world.width as usize * world.height as usize * 4];
-	for x in 0..world.width {
-		for y in 0..world.height {
+	for y in 0..world.height {
+		for x in 0..world.width {
 			if let Some(tile) = world.get(x, y) {
 				let color = tile_color(tile, x, y);
-				let offset = (x as usize * world.height as usize + y as usize) * 4;
+				// Image and PPM are row-major; the tile grid is x-major.
+				let offset = (y as usize * world.width as usize + x as usize) * 4;
 				pixels[offset..offset + 4].copy_from_slice(&color);
 			}
 		}
 	}
 	pixels
+}
+
+fn region_rgba(world: &TileGrid, x0: i32, y0: i32, width: i32, height: i32) -> Vec<u8> {
+	let mut pixels = vec![0u8; (width * height * 4) as usize];
+	for row in 0..height {
+		for column in 0..width {
+			let x = x0 + column;
+			let y = y0 + row;
+			let color = world
+				.get(x, y)
+				.map_or([0, 0, 0, 255], |tile| tile_color(tile, x, y));
+			let offset = ((row * width + column) * 4) as usize;
+			pixels[offset..offset + 4].copy_from_slice(&color);
+		}
+	}
+	pixels
+}
+
+fn upload_region(texture: &Texture2D, world: &TileGrid, x: i32, y: i32) {
+	let x0 = (x - 3).max(0);
+	let y0 = (y - 3).max(0);
+	let x1 = (x + 4).min(world.width);
+	let y1 = (y + 4).min(world.height);
+	let width = x1 - x0;
+	let height = y1 - y0;
+	if width <= 0 || height <= 0 {
+		return;
+	}
+	let image = Image {
+		width: width as u16,
+		height: height as u16,
+		bytes: region_rgba(world, x0, y0, width, height),
+	};
+	texture.update_part(&image, x0, y0, width, height);
 }
 
 fn write_ppm(path: &str, width: i32, height: i32, pixels: &[u8]) -> io::Result<()> {
@@ -157,6 +197,21 @@ fn write_ppm(path: &str, width: i32, height: i32, pixels: &[u8]) -> io::Result<(
 		file.write_all(&pixel[..3])?;
 	}
 	Ok(())
+}
+
+fn find_spawn(world: &TileGrid) -> TVec2 {
+	let x = world.width / 2;
+	for y in 0..world.height {
+		if let Some(tile) = world.get(x, y) {
+			if tile.active && tile_traits::is_solid(tile.tile_type) {
+				return TVec2::new(
+					(x * 16 + 8) as f32 - 10.0,
+					(y * 16 - 42) as f32,
+				);
+			}
+		}
+	}
+	TVec2::new((world.width * 8) as f32, 0.0)
 }
 
 fn clamp_view(world: &TileGrid, view: &mut Vec2, scale: f32) {
@@ -176,72 +231,115 @@ fn clamp_view(world: &TileGrid, view: &mut Vec2, scale: f32) {
 	};
 }
 
-async fn run(world: TileGrid, player: Option<(f32, f32)>) {
-	let pixels = render_rgba(&world);
+fn draw_player(game: &Game, view: Vec2, scale: f32) {
+	let player = &game.player;
+	let x = (player.position.x / TILE_PX - view.x) * scale;
+	let y = (player.position.y / TILE_PX - view.y) * scale;
+	let width = player.width as f32 / TILE_PX * scale;
+	let height = player.height as f32 / TILE_PX * scale;
+	draw_rectangle(x, y, width, height, Color::new(0.96, 0.55, 0.18, 1.0));
+	let head = 10.0 / TILE_PX * scale;
+	draw_rectangle(x, y, width, head, Color::new(0.95, 0.82, 0.58, 1.0));
+	let eye_x = if player.direction >= 0 { x + width - 2.0 } else { x + 1.0 };
+	draw_rectangle(eye_x, y + head * 0.35, 1.5, 1.5, BLACK);
+	draw_rectangle_lines(x, y, width, height, 1.0, BLACK);
+}
+
+async fn run(mut game: Game, spawn: TVec2) {
 	let image = Image {
-		width: world.width as u16,
-		height: world.height as u16,
-		bytes: pixels,
+		width: game.world.width as u16,
+		height: game.world.height as u16,
+		bytes: render_rgba(&game.world),
 	};
 	let texture = Texture2D::from_image(&image);
 	texture.set_filter(FilterMode::Nearest);
 
-	let player_tile = player.map(|(x, y)| (x / TILE_PX, y / TILE_PX));
-	let start = player_tile.unwrap_or((world.width as f32 / 2.0, world.height as f32 / 2.0));
 	let mut scale = 6.0_f32;
 	let mut view = vec2(
-		start.0 - screen_width() / (2.0 * scale),
-		start.1 - screen_height() / (2.0 * scale),
+		game.player_center().x / TILE_PX - screen_width() / (2.0 * scale),
+		game.player_center().y / TILE_PX - screen_height() / (2.0 * scale),
 	);
-	let mut last_mouse = mouse_position();
-	clamp_view(&world, &mut view, scale);
+	clamp_view(&game.world, &mut view, scale);
+	let mut accumulator = 0.0_f32;
+	let mut action_cooldown = 0.0_f32;
 
 	loop {
-		let dt = get_frame_time().min(0.1);
+		let dt = get_frame_time().min(0.25);
 		if is_key_pressed(KeyCode::Escape) {
 			break;
 		}
-
-		let pan = 420.0 * dt / scale;
-		if is_key_down(KeyCode::Left) || is_key_down(KeyCode::A) {
-			view.x -= pan;
-		}
-		if is_key_down(KeyCode::Right) || is_key_down(KeyCode::D) {
-			view.x += pan;
-		}
-		if is_key_down(KeyCode::Up) || is_key_down(KeyCode::W) {
-			view.y -= pan;
-		}
-		if is_key_down(KeyCode::Down) || is_key_down(KeyCode::S) {
-			view.y += pan;
+		if is_key_pressed(KeyCode::R) {
+			game.player.position = spawn;
+			game.player.velocity = TVec2::new(0.0, 0.0);
 		}
 
-		let mouse = mouse_position();
-		if is_mouse_button_down(MouseButton::Left) {
-			view.x -= (mouse.0 - last_mouse.0) / scale;
-			view.y -= (mouse.1 - last_mouse.1) / scale;
+		let jump = is_key_down(KeyCode::Space)
+			|| is_key_down(KeyCode::W)
+			|| is_key_down(KeyCode::Up);
+		let input = Input::new(
+			is_key_down(KeyCode::A) || is_key_down(KeyCode::Left),
+			is_key_down(KeyCode::D) || is_key_down(KeyCode::Right),
+			jump,
+			is_key_down(KeyCode::W) || is_key_down(KeyCode::Up),
+			is_key_down(KeyCode::S) || is_key_down(KeyCode::Down),
+		);
+
+		accumulator += dt;
+		let mut steps = 0;
+		while accumulator >= TICK_SECONDS && steps < 8 {
+			game.step(input);
+			accumulator -= TICK_SECONDS;
+			steps += 1;
 		}
-		last_mouse = mouse;
+
+		// Keep the body inside the horizontal bounds and recover from a fall.
+		game.player.position.x = game
+			.player
+			.position
+			.x
+			.clamp(0.0, (game.world.width * 16 - game.player.width) as f32);
+		if game.player.position.y > (game.world.height * 16 + 200) as f32 {
+			game.player.position = spawn;
+			game.player.velocity = TVec2::new(0.0, 0.0);
+		}
+
+		let (mouse_x, mouse_y) = mouse_position();
+		let cursor_x = (view.x + mouse_x / scale).floor() as i32;
+		let cursor_y = (view.y + mouse_y / scale).floor() as i32;
+		let center = game.player_center();
+		let dx = (cursor_x as f32 * 16.0 + 8.0) - center.x;
+		let dy = (cursor_y as f32 * 16.0 + 8.0) - center.y;
+		let reachable = dx.hypot(dy) <= REACH_TILES * 16.0;
+
+		action_cooldown -= dt;
+		if action_cooldown <= 0.0 && reachable {
+			let left = is_mouse_button_down(MouseButton::Left);
+			let right = is_mouse_button_down(MouseButton::Right);
+			if left {
+				game.mine(cursor_x, cursor_y, PICK_POWER);
+				upload_region(&texture, &game.world, cursor_x, cursor_y);
+				action_cooldown = 0.12;
+			} else if right {
+				if game.place(cursor_x, cursor_y, 0) {
+					upload_region(&texture, &game.world, cursor_x, cursor_y);
+				}
+				action_cooldown = 0.12;
+			}
+		}
 
 		let (_, wheel) = mouse_wheel();
-		if wheel != 0.0 && mouse.0 >= 0.0 && mouse.1 >= 0.0 {
-			let world_x = view.x + mouse.0 / scale;
-			let world_y = view.y + mouse.1 / scale;
-			let factor = if wheel > 0.0 { 1.25 } else { 0.8 };
-			scale = (scale * factor).clamp(1.0, 32.0);
-			view.x = world_x - mouse.0 / scale;
-			view.y = world_y - mouse.1 / scale;
+		if wheel != 0.0 {
+			scale = (scale * if wheel > 0.0 { 1.15 } else { 0.87 }).clamp(1.0, 24.0);
 		}
 
-		if is_key_pressed(KeyCode::R) {
-			scale = 6.0;
-			view = vec2(
-				start.0 - screen_width() / (2.0 * scale),
-				start.1 - screen_height() / (2.0 * scale),
-			);
-		}
+		let target_view = vec2(
+			center.x / TILE_PX - screen_width() / (2.0 * scale),
+			center.y / TILE_PX - screen_height() / (2.0 * scale),
+		);
+		let follow = 1.0 - (-12.0 * dt).exp();
+		view += (target_view - view) * follow;
+		clamp_view(&game.world, &mut view, scale);
 
-		clamp_view(&world, &mut view, scale);
 		clear_background(Color::new(0.02, 0.02, 0.04, 1.0));
 		draw_texture_ex(
 			&texture,
@@ -250,26 +348,17 @@ async fn run(world: TileGrid, player: Option<(f32, f32)>) {
 			WHITE,
 			DrawTextureParams {
 				dest_size: Some(vec2(
-					world.width as f32 * scale,
-					world.height as f32 * scale,
+					game.world.width as f32 * scale,
+					game.world.height as f32 * scale,
 				)),
 				..Default::default()
 			},
 		);
+		draw_player(&game, view, scale);
 
-		if let Some((px, py)) = player {
-			let sx = (px / TILE_PX - view.x) * scale;
-			let sy = (py / TILE_PX - view.y) * scale;
-			draw_circle(sx, sy, (scale * 0.8).max(4.0), YELLOW);
-			draw_circle_lines(sx, sy, (scale * 0.8).max(4.0), 1.5, BLACK);
-		}
-
-		let cursor_tile = (
-			(view.x + mouse.0 / scale).floor() as i32,
-			(view.y + mouse.1 / scale).floor() as i32,
-		);
-		let hover = world
-			.get(cursor_tile.0, cursor_tile.1)
+		let hover = game
+			.world
+			.get(cursor_x, cursor_y)
 			.map(|tile| {
 				format!(
 					"tile {} wall {} liquid {} active {}",
@@ -278,18 +367,18 @@ async fn run(world: TileGrid, player: Option<(f32, f32)>) {
 			})
 			.unwrap_or_else(|| "outside world".to_string());
 
-		draw_rectangle(0.0, 0.0, screen_width(), 76.0, Color::new(0.0, 0.0, 0.0, 0.65));
-		draw_text("rusty-terraria debug map", 12.0, 24.0, 22.0, WHITE);
+		draw_rectangle(0.0, 0.0, screen_width(), 92.0, Color::new(0.0, 0.0, 0.0, 0.68));
+		draw_text("rusty-terraria runtime", 12.0, 24.0, 22.0, WHITE);
 		draw_text(
 			&format!(
-				"{}x{}  zoom {:.1}px/tile  view {:.0},{:.0}  {}  {}",
-				world.width,
-				world.height,
+				"tick {}  pos {:.1},{:.1}  vel {:.2},{:.2}  zoom {:.1}  fps {}",
+				game.ticks(),
+				game.player.position.x,
+				game.player.position.y,
+				game.player.velocity.x,
+				game.player.velocity.y,
 				scale,
-				view.x,
-				view.y,
-				cursor_tile.0,
-				cursor_tile.1
+				get_fps()
 			),
 			12.0,
 			47.0,
@@ -297,9 +386,19 @@ async fn run(world: TileGrid, player: Option<(f32, f32)>) {
 			LIGHTGRAY,
 		);
 		draw_text(
-			&format!("{hover}   |   WASD/arrows pan, wheel zoom, drag pan, R reset, Esc quit"),
+			&format!(
+				"{cursor_x},{cursor_y}  {hover}  reach {}",
+				if reachable { "yes" } else { "no" }
+			),
 			12.0,
 			68.0,
+			16.0,
+			GRAY,
+		);
+		draw_text(
+			"A/D or arrows move, Space/W jump, left-click mine, right-click place dirt, R respawn, Esc quit",
+			12.0,
+			87.0,
 			16.0,
 			GRAY,
 		);
@@ -323,7 +422,6 @@ fn main() {
 			std::process::exit(1);
 		}
 	};
-	let player = args.player.or(Some((33_520.0, 3_926.0)));
 
 	if let Some(path) = args.ppm {
 		let pixels = render_rgba(&world);
@@ -335,10 +433,16 @@ fn main() {
 		return;
 	}
 
+	let spawn = args
+		.player
+		.map(|(x, y)| TVec2::new(x, y))
+		.unwrap_or_else(|| find_spawn(&world));
+	let game = Game::new(world, PlayerBody::new(spawn, TVec2::new(0.0, 0.0)));
+
 	let mut conf = Conf::default();
-	conf.window_title = "rusty-terraria debug map".to_string();
+	conf.window_title = "rusty-terraria runtime".to_string();
 	conf.window_width = 1280;
 	conf.window_height = 720;
 	conf.high_dpi = true;
-	macroquad::Window::from_config(conf, run(world, player));
+	macroquad::Window::from_config(conf, run(game, spawn));
 }
