@@ -1,13 +1,15 @@
-//! NPC record and the Blue Slime AI (`NPC type 1`, `aiStyle 1`).
+//! NPC record with the Blue Slime (`NPC type 1`, `aiStyle 1`) and Zombie
+//! (`NPC type 3`, `aiStyle 3`).
 //!
-//! This is the dry, non-ballooned path through `NPC.UpdateNPC` and
-//! `AI_001_Slimes`: gravity from `UpdateNPC_UpdateGravity`, the slime's ground
-//! and airborne steering, `Collision.TileCollision`, and the jump thresholds.
+//! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
+//! `AI_001_Slimes` and the generic fighter branch of `AI_003_Fighters`:
+//! gravity from `UpdateNPC_UpdateGravity`, steering, `Collision.TileCollision`
+//! and the jump thresholds.
 //!
 //! shortcut: body-item selection, paint tint, water/lava, slopes, half bricks,
-//! platforms and all variant slime types are not ported. Add them with their
-//! own subsystems; the recorded surface Blue Slime never reaches those
-//! branches.
+//! platforms, doors and all variant slime/fighter types are not ported. Add
+//! them with their own subsystems; the recorded surface Blue Slime and Zombie
+//! never reach those branches.
 
 use crate::ids::npc;
 use crate::projectile::Vec2;
@@ -72,6 +74,11 @@ pub struct Npc {
 	/// `NPC.oldVelocity`, refreshed by the collision pass and read by next
 	/// tick's steering.
 	old_velocity: Vec2,
+	/// `NPC.oldPosition`, refreshed by the collision pass and read by the
+	/// fighter stuck counter.
+	old_position: Vec2,
+	/// `NPC.scale`; the default 1.0 is the only value the recorded NPCs use.
+	scale: f32,
 	collide_x: bool,
 	collide_y: bool,
 }
@@ -96,6 +103,34 @@ impl Npc {
 			active: true,
 			value: 25.0,
 			old_velocity: Vec2::new(0.0, 0.0),
+			old_position: Vec2::new(0.0, 0.0),
+			scale: 1.0,
+			collide_x: false,
+			collide_y: false,
+		}
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.Zombie`.
+	#[must_use]
+	pub fn zombie(position: Vec2) -> Self {
+		Self {
+			npc_type: npc::ZOMBIE,
+			ai_style: 3,
+			position,
+			velocity: Vec2::new(0.0, 0.0),
+			direction: 0,
+			direction_y: 0,
+			width: 18,
+			height: 40,
+			life: 45,
+			life_max: 45,
+			ai: [0.0; 4],
+			target: 255,
+			active: true,
+			value: 60.0,
+			old_velocity: Vec2::new(0.0, 0.0),
+			old_position: Vec2::new(0.0, 0.0),
+			scale: 1.0,
 			collide_x: false,
 			collide_y: false,
 		}
@@ -117,7 +152,11 @@ impl Npc {
 			return;
 		}
 
-		self.ai_001_slimes(world);
+		match self.ai_style {
+			1 => self.ai_001_slimes(world),
+			3 => self.ai_003_fighters(world),
+			_ => {}
+		}
 
 		self.velocity.y += gravity;
 		if self.velocity.y > max_fall_speed {
@@ -144,6 +183,7 @@ impl Npc {
 		}
 		self.collide_x = self.old_velocity.x != self.velocity.x;
 		self.collide_y = self.old_velocity.y != self.velocity.y;
+		self.old_position = self.position;
 		self.position.x += self.velocity.x;
 		self.position.y += self.velocity.y;
 	}
@@ -296,6 +336,101 @@ impl Npc {
 		}
 	}
 
+	/// The generic surface-fighter branch of `AI_003_Fighters`, restricted to
+	/// plain Zombie (`type == 3`) on dry, un-obstructed ground.
+	///
+	/// shortcut: the per-type blocks, door/tall-gate handling, the ledge-jump
+	/// probe and slope/stair movement are not ported; the recorded surface
+	/// Zombie never reaches them.
+	fn ai_003_fighters(&mut self, world: &mut World) {
+		// Fighters align directionY with the player when their feet match.
+		let player_bottom = world.player_position.y + world.player_height as f32;
+		if player_bottom == self.position.y + self.height as f32 {
+			self.direction_y = -1;
+		}
+
+		// Stuck counter: flags a fighter that is moving against its facing or
+		// blocked long enough that TargetClosest should refresh the facing.
+		let mut flag7 = false;
+		if self.velocity.y == 0.0
+			&& ((self.velocity.x > 0.0 && self.direction < 0)
+				|| (self.velocity.x < 0.0 && self.direction > 0))
+		{
+			flag7 = true;
+		}
+		if self.position.x == self.old_position.x || self.ai[3] >= 60.0 || flag7 {
+			self.ai[3] += 1.0;
+		} else if self.velocity.x.abs() > 0.9 && self.ai[3] > 0.0 {
+			self.ai[3] -= 1.0;
+		}
+		if self.ai[3] > 600.0 {
+			self.ai[3] = 0.0;
+		}
+		if player_overlaps(
+			world.player_position,
+			world.player_width,
+			world.player_height,
+			self.position,
+			self.width,
+			self.height,
+		) {
+			self.ai[3] = 0.0;
+		}
+
+		if self.ai[3] < 60.0 && self.fighter_not_discouraged(world) {
+			self.target_closest(world);
+			if self.direction_y > 0
+				&& world.player_position.y + world.player_height as f32 * 0.5
+					<= self.position.y + self.height as f32
+			{
+				self.direction_y = -1;
+			}
+		} else if self.ai[2].is_nan() || self.ai[2] <= 0.0 {
+			// `EncourageDespawn(10)` only touches network bookkeeping.
+			if self.velocity.x == 0.0 {
+				if self.velocity.y == 0.0 {
+					self.ai[0] += 1.0;
+					if self.ai[0] >= 2.0 {
+						self.direction *= -1;
+						self.ai[0] = 0.0;
+					}
+				}
+			} else {
+				self.ai[0] = 0.0;
+			}
+			if self.direction == 0 {
+				self.direction = 1;
+			}
+		}
+
+		// Final generic fighter walk block: `num108` is 1.0 for Zombie
+		// (`scale == 1.0`).
+		let mut num108 = 1.0;
+		num108 *= 1.0 + (1.0 - self.scale);
+		if self.velocity.x < -num108 || self.velocity.x > num108 {
+			if self.velocity.y == 0.0 {
+				self.velocity.x *= 0.8;
+				self.velocity.y *= 0.8;
+			}
+		} else if self.velocity.x < num108 && self.direction == 1 {
+			self.velocity.x += 0.07;
+			if self.velocity.x > num108 {
+				self.velocity.x = num108;
+			}
+		} else if self.velocity.x > -num108 && self.direction == -1 {
+			self.velocity.x -= 0.07;
+			if self.velocity.x < -num108 {
+				self.velocity.x = -num108;
+			}
+		}
+	}
+
+	/// `DespawnEncouragement_AIStyle3_Fighters_NotDiscouraged` for type 3.
+	/// Eclipses, graveyards, invasions and statue spawns are not modelled.
+	fn fighter_not_discouraged(&self, world: &World) -> bool {
+		!(world.day_time && f64::from(self.position.y) <= world.world_surface * 16.0)
+	}
+
 	/// `TargetClosest` for a single active player, including the facing update
 	/// in `SetTargetTrackingValues`.
 	fn target_closest(&mut self, world: &World) {
@@ -315,6 +450,21 @@ impl Npc {
 			self.direction_y = -1;
 		}
 	}
+}
+
+/// `Rectangle.Intersects` for the player and NPC hitboxes.
+fn player_overlaps(
+	player_position: Vec2,
+	player_width: i32,
+	player_height: i32,
+	npc_position: Vec2,
+	npc_width: i32,
+	npc_height: i32,
+) -> bool {
+	player_position.x + player_width as f32 > npc_position.x
+		&& player_position.x < npc_position.x + npc_width as f32
+		&& player_position.y + player_height as f32 > npc_position.y
+		&& player_position.y < npc_position.y + npc_height as f32
 }
 
 /// `Collision.TileCollision` for full solid tiles. Slopes, half bricks,
@@ -646,6 +796,114 @@ mod tests {
 
 		assert_eq!(npc.position.x, 136.0);
 		assert_eq!(npc.velocity.x, 1.0);
+	}
+
+	#[test]
+	fn zombie_defaults() {
+		let npc = Npc::zombie(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::ZOMBIE);
+		assert_eq!(npc.ai_style, 3);
+		assert_eq!((npc.width, npc.height), (18, 40));
+		assert_eq!((npc.life, npc.life_max), (45, 45));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert_eq!(npc.value, 60.0);
+		assert_eq!(npc.direction, 0);
+	}
+
+	#[test]
+	fn zombie_daytime_walk_starts_and_accelerates() {
+		let mut world = open_world();
+		// Deep enough that the gravity depth scale saturates at 1.
+		let mut npc = Npc::zombie(Vec2::new(100.0, 4000.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.direction, 1, "zero direction defaults to right");
+		assert!((npc.velocity.x - 0.07).abs() < 1e-6);
+		assert!((npc.velocity.y - 0.3).abs() < 1e-6);
+		assert_eq!(npc.ai[0], 1.0);
+		assert_eq!(npc.target, 255, "daylight keeps the fighter untargeted");
+
+		npc.update(&mut world);
+		assert!((npc.velocity.x - 0.14).abs() < 1e-6);
+		assert_eq!(npc.ai[0], 0.0, "moving clears the idle counter");
+	}
+
+	#[test]
+	fn zombie_walk_accelerates_to_one_and_clamps() {
+		let mut world = open_world();
+		let mut npc = Npc::zombie(Vec2::new(100.0, 100.0));
+		npc.direction = 1;
+		npc.velocity.x = 0.98;
+		npc.update(&mut world);
+
+		assert_eq!(npc.velocity.x, 1.0);
+
+		npc.velocity.x = 2.0;
+		npc.velocity.y = 0.0;
+		npc.update(&mut world);
+		assert!((npc.velocity.x - 1.6).abs() < 1e-6, "overspeed bleeds 20%");
+	}
+
+	#[test]
+	fn zombie_idle_flips_direction_after_two_ticks() {
+		let mut world = open_world();
+		let mut npc = Npc::zombie(Vec2::new(100.0, 100.0));
+		npc.direction = 1;
+		npc.ai[0] = 1.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.ai[0], 0.0);
+		assert!((npc.velocity.x - -0.07).abs() < 1e-6);
+	}
+
+	#[test]
+	fn zombie_stuck_counter_tracks_blockage() {
+		let mut world = open_world();
+		let mut npc = Npc::zombie(Vec2::new(100.0, 4000.0));
+		npc.direction = 1;
+		npc.ai[2] = 1.0;
+		npc.old_position = npc.position;
+		npc.update(&mut world);
+		assert_eq!(npc.ai[3], 1.0, "no x movement raises the stuck counter");
+
+		npc.ai[3] = 2.0;
+		npc.velocity.x = 1.0;
+		npc.old_position.x = 0.0;
+		npc.update(&mut world);
+		assert_eq!(npc.ai[3], 1.0, "fast movement lowers the stuck counter");
+	}
+
+	#[test]
+	fn zombie_targets_the_player_at_night() {
+		let mut world = open_world();
+		world.day_time = false;
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::zombie(Vec2::new(100.0, 100.0));
+		npc.update(&mut world);
+
+		assert_eq!(npc.target, 0);
+		assert_eq!(npc.direction, -1);
+		assert_eq!(npc.direction_y, -1);
+		assert!((npc.velocity.x - -0.07).abs() < 1e-6);
+	}
+
+	#[test]
+	fn zombie_lands_on_the_ground_tile() {
+		let tiles = grid(200, 100, |_, y| y == 10);
+		let mut world = World::new(tiles);
+		world.world_surface = 337.0;
+		world.net_mode = 2;
+		world.player_position = Vec2::new(0.0, 0.0);
+		world.player_width = 20;
+		world.player_height = 42;
+
+		let mut npc = Npc::zombie(Vec2::new(100.0, 119.0));
+		npc.velocity.y = 5.0;
+		npc.update(&mut world);
+
+		assert_eq!(npc.position.y, 120.0);
+		assert!((npc.velocity.y - 1.0).abs() < 1e-6);
 	}
 
 	#[test]
