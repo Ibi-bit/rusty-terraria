@@ -7,17 +7,17 @@
 //! (`NPC type 34`, `aiStyle 10`), Man Eater (`NPC type 43`, `aiStyle 13`),
 //! Cave Bat (`NPC type 49`, `aiStyle 14`), Vulture (`NPC type 61`, `aiStyle
 //! 17`), Antlion (`NPC type 69`, `aiStyle 19`), Spike Ball (`NPC type 70`,
-//! `aiStyle 20`), Pixie (`NPC type 75`, `aiStyle 22`), Skeletron Hand (`NPC
-//! type 36`, `aiStyle 12`) and Blue Jellyfish (`NPC type 63`, `aiStyle 18`)
-//! AIs.
+//! `aiStyle 20`), Blazing Wheel (`NPC type 72`, `aiStyle 21`), Pixie (`NPC
+//! type 75`, `aiStyle 22`), Skeletron Hand (`NPC type 36`, `aiStyle 12`) and
+//! Blue Jellyfish (`NPC type 63`, `aiStyle 18`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
 //! `AI_003_Fighters`, `AI_005_EaterOfSouls`, `AI_006_Worms`, the inline
 //! `aiStyle == 4` boss, `aiStyle == 9` homing, the inline `aiStyle == 12`
 //! orphaned hand, `aiStyle == 13` anchored plant, the inline `aiStyle == 14`
-//! flyer, the inline `aiStyle == 18` dry fall and the inline `aiStyle == 22`
-//! flyer: gravity, steering,
+//! flyer, the inline `aiStyle == 18` dry fall, the inline `aiStyle == 21`
+//! bouncer and the inline `aiStyle == 22` flyer: gravity, steering,
 //! `Collision.TileCollision`, the slime jump thresholds and the small-hit path
 //! of `NPC.StrikeNPC`.
 //!
@@ -28,6 +28,8 @@
 //! platforms, doors, the other `aiStyle == 6` types and the deep worm despawn
 //! are not ported. Add them with their own subsystems; the recorded NPCs never
 //! reach those branches.
+
+use std::collections::HashSet;
 
 use crate::ids::npc;
 use crate::projectile::Vec2;
@@ -76,6 +78,9 @@ pub struct World {
 	pub player_zone_crimson: bool,
 	/// Slot currently being updated, i.e. `whoAmI` inside `AI_006_Worms`.
 	current_npc: i32,
+	/// `Tile.halfBrick()` coordinates. The TRTL fixture does not carry the
+	/// tile header bit, so callers supply the half blocks their world uses.
+	pub half_bricks: HashSet<(i32, i32)>,
 }
 
 impl World {
@@ -102,6 +107,7 @@ impl World {
 			player_zone_corrupt: false,
 			player_zone_crimson: false,
 			current_npc: 0,
+			half_bricks: HashSet::new(),
 		}
 	}
 
@@ -527,6 +533,13 @@ impl Npc {
 		// `SetDefaults` sets `value = 100f`; no ported AI reads it.
 		npc.value = 100.0;
 		npc
+
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.BlazingWheel` (`type 72`, `aiStyle 21`).
+	#[must_use]
+	pub fn blazing_wheel(position: Vec2) -> Self {
+		Self::from_stats(npc::BLAZING_WHEEL, position)
 	}
 
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
@@ -639,9 +652,10 @@ impl Npc {
 			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
 			17 => self.ai_017_vulture(world),
+			18 => self.ai_018_jellyfish(world),
 			19 => self.ai_019_antlion(world),
 			20 => self.ai_020_spike_ball(world),
-			18 => self.ai_018_jellyfish(world),
+			21 => self.ai_021_blazing_wheel(world),
 			22 => self.ai_022_pixie(world),
 			_ => {}
 		}
@@ -667,13 +681,34 @@ impl Npc {
 			self.collide_x = false;
 			self.collide_y = false;
 			self.old_velocity = self.velocity;
-			let collision = tile_collision(
-				&world.tiles,
-				self.position,
-				self.velocity,
-				self.width,
-				self.height,
-			);
+			// `Collision_MoveBlazingWheel` tests a 12x12 box centred on the
+			// NPC with `Collision.noSlopeCollision`, which ignores solid-top
+			// tiles; every other ported NPC uses the normal box.
+			let collision = if self.npc_type == npc::BLAZING_WHEEL {
+				let box_position = Vec2::new(
+					self.position.x + (self.width / 2) as f32 - 6.0,
+					self.position.y + (self.height / 2) as f32 - 6.0,
+				);
+				tile_collision(
+					&world.tiles,
+					&world.half_bricks,
+					box_position,
+					self.velocity,
+					12,
+					12,
+					false,
+				)
+			} else {
+				tile_collision(
+					&world.tiles,
+					&world.half_bricks,
+					self.position,
+					self.velocity,
+					self.width,
+					self.height,
+					true,
+				)
+			};
 			self.velocity = collision.velocity;
 			if collision.up {
 				self.velocity.y = 0.01;
@@ -2250,6 +2285,57 @@ impl Npc {
 			self.velocity.y = 10.0;
 		}
 		self.ai[0] = 1.0;
+
+	}
+
+	/// The inline `aiStyle == 21` block of `NPC.AI`, restricted to
+	/// `NPCID.BlazingWheel` (`type 72`).
+	///
+	/// The wheel bounces off tiles at six pixels per tick. `ai[1]` selects
+	/// which axis is watched for a collision and `ai[0] == 2` holds the
+	/// one-tick delay after a hit before the direction flips.
+	///
+	/// shortcut: `rotation` and the `Lighting.AddLight` call are not ported;
+	/// the oracle dump records neither. The type-384 variant uses `aiStyle 72`
+	/// instead.
+	fn ai_021_blazing_wheel(&mut self, world: &World) {
+		if self.ai[0] == 0.0 {
+			self.target_closest(world);
+			self.direction_y = 1;
+			self.ai[0] = 1.0;
+		}
+
+		let num307 = 6;
+		if self.ai[1] == 0.0 {
+			if self.collide_y {
+				self.ai[0] = 2.0;
+			}
+			if !self.collide_y && self.ai[0] == 2.0 {
+				self.direction = -self.direction;
+				self.ai[1] = 1.0;
+				self.ai[0] = 1.0;
+			}
+			if self.collide_x {
+				self.direction_y = -self.direction_y;
+				self.ai[1] = 1.0;
+			}
+		} else {
+			if self.collide_x {
+				self.ai[0] = 2.0;
+			}
+			if !self.collide_x && self.ai[0] == 2.0 {
+				self.direction_y = -self.direction_y;
+				self.ai[1] = 0.0;
+				self.ai[0] = 1.0;
+			}
+			if self.collide_y {
+				self.direction = -self.direction;
+				self.ai[1] = 0.0;
+			}
+		}
+
+		self.velocity.x = (num307 * self.direction) as f32;
+		self.velocity.y = (num307 * self.direction_y) as f32;
 	}
 
 	/// The inline `aiStyle == 22` block of `NPC.AI`, restricted to Pixie
@@ -2468,10 +2554,12 @@ fn player_overlaps(
 /// platforms and actuation need fields the tile record does not carry yet.
 fn tile_collision(
 	world: &TileGrid,
+	half_bricks: &HashSet<(i32, i32)>,
 	position: Vec2,
 	velocity: Vec2,
 	width: i32,
 	height: i32,
+	solid_tops: bool,
 ) -> Collision {
 	let mut result = velocity;
 	let vector = velocity;
@@ -2504,13 +2592,22 @@ fn tile_collision(
 				continue;
 			}
 			let solid_top = tile_traits::SOLID_TOP[tile.tile_type as usize];
-			if !collision_flag(tile) {
+			// `noSlopeCollision` with `fallThrough`/`fall2` never collides
+			// with a solid-top tile.
+			if !solid_tops && solid_top {
+				continue;
+			}
+			if !collision_flag(tile, solid_tops) {
 				continue;
 			}
 
 			let vector4_x = (i * TILE) as f32;
-			let vector4_y = (j * TILE) as f32;
-			let num7 = TILE;
+			let mut vector4_y = (j * TILE) as f32;
+			let mut num7 = TILE;
+			if half_bricks.contains(&(i, j)) {
+				vector4_y += 8.0;
+				num7 -= 8;
+			}
 
 			if !(vector2.x + width as f32 > vector4_x
 				&& vector2.x < vector4_x + 16.0
@@ -2524,6 +2621,9 @@ fn tile_collision(
 				if num6 > vector4_y {
 					num3 = i;
 					num4 = j;
+					if num7 < TILE {
+						num4 += 1;
+					}
 					if num3 != num {
 						result.y = vector4_y - (vector3.y + height as f32);
 						num6 = vector4_y;
@@ -2676,8 +2776,9 @@ fn tile_blocks_sight(tile: &Tile) -> bool {
 
 /// `Main.tileSolid[type]` plus solid-top platforms. The tile record has no
 /// `frameY`, so every solid-top tile is treated as its top frame.
-fn collision_flag(tile: &Tile) -> bool {
-	tile_traits::is_solid(tile.tile_type) || tile_traits::SOLID_TOP[tile.tile_type as usize]
+fn collision_flag(tile: &Tile, solid_tops: bool) -> bool {
+	tile_traits::is_solid(tile.tile_type)
+		|| (solid_tops && tile_traits::SOLID_TOP[tile.tile_type as usize])
 }
 
 struct Collision {
