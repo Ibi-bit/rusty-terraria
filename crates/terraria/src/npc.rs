@@ -6,7 +6,8 @@
 //! `aiStyle 8`), Burning Sphere (`NPC type 25`, `aiStyle 9`), Cursed Skull
 //! (`NPC type 34`, `aiStyle 10`), Man Eater (`NPC type 43`, `aiStyle 13`),
 //! Cave Bat (`NPC type 49`, `aiStyle 14`), Vulture (`NPC type 61`, `aiStyle
-//! 17`) and Pixie (`NPC type 75`, `aiStyle 22`) AIs.
+//! 17`), Antlion (`NPC type 69`, `aiStyle 19`) and Pixie (`NPC type 75`,
+//! `aiStyle 22`) AIs.
 //!
 //! These are the dry, non-ballooned paths through `NPC.UpdateNPC`,
 //! `AI_001_Slimes`, `AI_002_FloatingEye`, the generic fighter branch of
@@ -157,6 +158,8 @@ pub struct Npc {
 	pub velocity: Vec2,
 	pub direction: i32,
 	pub direction_y: i32,
+	/// `NPC.rotation`; the Antlion aims its arrow this way.
+	rotation: f32,
 	pub width: i32,
 	pub height: i32,
 	pub life: i32,
@@ -196,6 +199,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			rotation: 0.0,
 			width: 24,
 			height: 18,
 			life: 25,
@@ -225,6 +229,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			rotation: 0.0,
 			width: 30,
 			height: 32,
 			life: 60,
@@ -254,6 +259,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			rotation: 0.0,
 			width: 18,
 			height: 40,
 			life: 45,
@@ -287,6 +293,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			rotation: 0.0,
 			width: stats.width,
 			height: stats.height,
 			life: stats.life_max,
@@ -347,6 +354,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			rotation: 0.0,
 			width: stats.width,
 			height: stats.height,
 			life: stats.life_max,
@@ -384,6 +392,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			rotation: 0.0,
 			width: 0,
 			height: 0,
 			// Non-zero keeps an active reservation from the `life <= 0`
@@ -415,6 +424,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			rotation: 0.0,
 			width: 26,
 			height: 28,
 			life: 40,
@@ -466,6 +476,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			rotation: 0.0,
 			width: stats.width,
 			height: stats.height,
 			life: stats.life_max,
@@ -490,6 +501,12 @@ impl Npc {
 	#[must_use]
 	pub fn vulture(position: Vec2) -> Self {
 		Self::from_stats(npc::VULTURE, position)
+	}
+
+	/// `NPC.SetDefaults` for `NPCID.Antlion` (`type 69`, `aiStyle 19`).
+	#[must_use]
+	pub fn antlion(position: Vec2) -> Self {
+		Self::from_stats(npc::ANTLION, position)
 	}
 
 	/// `NPC.SetDefaults` for `NPCID.Pixie` (`type 75`, `aiStyle 22`).
@@ -544,6 +561,7 @@ impl Npc {
 			velocity: Vec2::new(0.0, 0.0),
 			direction: 0,
 			direction_y: 0,
+			rotation: 0.0,
 			width: stats.width,
 			height: stats.height,
 			life: stats.life_max,
@@ -594,6 +612,7 @@ impl Npc {
 			13 => self.ai_013_man_eater(world),
 			14 => self.ai_014_bat(world),
 			17 => self.ai_017_vulture(world),
+			19 => self.ai_019_antlion(world),
 			22 => self.ai_022_pixie(world),
 			_ => {}
 		}
@@ -1960,6 +1979,123 @@ impl Npc {
 		}
 	}
 
+	/// The inline `aiStyle == 19` block of `NPC.AI`, restricted to Antlion
+	/// (`type 69`) on the dry path.
+	///
+	/// The Antlion aims at the player while the player is above its centre,
+	/// decays any horizontal velocity, counts down its arrow cooldown and
+	/// anchors itself when a solid tile sits under its feet.
+	///
+	/// shortcut: the arrow `Projectile.NewProjectile` calls, their
+	/// 421/422-tile trigger's rotation maths, the dust draw and the `wet`
+	/// branch are not ported; the recorded Antlion never gets a shot away and
+	/// stays dry. The `ai[0]` cooldown latch itself is kept so a future
+	/// projectile pass sees the same timer.
+	fn ai_019_antlion(&mut self, world: &mut World) {
+		if self.npc_type != npc::ANTLION {
+			return;
+		}
+
+		self.target_closest(world);
+
+		let num286 = 12.0f32;
+		let center = self.center();
+		let player_center = Vec2::new(
+			world.player_position.x + (world.player_width / 2) as f32,
+			world.player_position.y + (world.player_height / 2) as f32,
+		);
+
+		let mut flag28 = false;
+		if self.direction_y < 0 {
+			let mut num287 = player_center.x - center.x;
+			let mut num288 = world.player_position.y - center.y;
+			// C#'s float sum widens to double for `Math.Sqrt`.
+			let mut num289 = f64::from(num287 * num287 + num288 * num288).sqrt() as f32;
+			num289 = num286 / num289;
+			num287 *= num289;
+			num288 *= num289;
+
+			// C#: `Math.Atan2(double, double) + 1.57`, then cast to float.
+			self.rotation = (f64::from(num288).atan2(f64::from(num287)) + 1.57) as f32;
+			// C#: `!(rotation < -1.2) && !(rotation > 1.2)`, which keeps NaN.
+			let rotation = f64::from(self.rotation);
+			flag28 = rotation.is_nan() || (rotation >= -1.2 && rotation <= 1.2);
+			if world.player_dead {
+				flag28 = false;
+			}
+			if self.rotation < -0.8 {
+				self.rotation = -0.8;
+			} else if self.rotation > 0.8 {
+				self.rotation = 0.8;
+			}
+			if self.velocity.x != 0.0 {
+				self.velocity.x *= 0.9;
+				if self.velocity.x > -0.1 || self.velocity.x < 0.1 {
+					self.velocity.x = 0.0;
+				}
+			}
+		}
+
+		if self.ai[0] > 0.0 {
+			self.ai[0] -= 1.0;
+		}
+
+		if world.net_mode != 1 && self.ai[0] == 0.0 {
+			let num290 = (center.x / 16.0) as i32;
+			let num291 = ((self.position.y + self.height as f32 + 8.0) / 16.0) as i32;
+			if flag28 {
+				if Self::firing_distance_check(center, player_center)
+					&& can_hit(
+						&world.tiles,
+						self.position,
+						self.width,
+						self.height,
+						world.player_position,
+						world.player_width,
+						world.player_height,
+					) {
+					self.ai[0] = 200.0;
+				}
+			} else if world
+				.tiles
+				.get(num290, num291)
+				.is_some_and(|tile| {
+					tile.active && (tile.tile_type == 421 || tile.tile_type == 422)
+				})
+			{
+				// The projectile spawn is omitted, but the cooldown still
+				// starts like the C# branch.
+				self.ai[0] = 200.0;
+			}
+		}
+
+		// `try` block around the ground probe: an out-of-world tile throws in
+		// C# and returns from the AI.
+		let num299 = (self.position.x as i32) / 16;
+		let num300 = ((self.position.x + (self.width / 2) as f32) as i32) / 16;
+		let num301 = ((self.position.x + self.width as f32) as i32) / 16;
+		let num302 = ((self.position.y + self.height as f32) as i32) / 16;
+		let (Some(left), Some(middle), Some(right)) = (
+			world.tiles.get(num299, num302),
+			world.tiles.get(num300, num302),
+			world.tiles.get(num301, num302),
+		) else {
+			return;
+		};
+		let flag29 = [left, middle, right].iter().any(|tile| {
+			tile.active && tile_traits::is_solid(tile.tile_type)
+		});
+
+		if flag29 {
+			self.no_gravity = true;
+			self.no_tile_collide = true;
+			self.velocity.y = -0.2;
+			return;
+		}
+		self.no_gravity = false;
+		self.no_tile_collide = false;
+	}
+
 	/// The inline `aiStyle == 22` block of `NPC.AI`, restricted to Pixie
 	/// (`type 75`) on the dry path.
 	///
@@ -2308,6 +2444,78 @@ fn solid_collision(world: &TileGrid, position: Vec2, width: i32, height: i32) ->
 		}
 	}
 	false
+}
+
+/// `Collision.CanHit` between two entities. Slopes and half bricks are absent
+/// from the tile record, so every solid non-solid-top tile blocks.
+fn can_hit(
+	world: &TileGrid,
+	position1: Vec2,
+	width1: i32,
+	height1: i32,
+	position2: Vec2,
+	width2: i32,
+	height2: i32,
+) -> bool {
+	let mut num = (position1.x as i32 + width1 / 2) / 16;
+	let mut num2 = (position1.y as i32 + height1 / 2) / 16;
+	let mut num3 = (position2.x as i32 + width2 / 2) / 16;
+	let mut num4 = (position2.y as i32 + height2 / 2) / 16;
+
+	num = num.clamp(1, world.width - 1);
+	num3 = num3.clamp(1, world.width - 1);
+	num2 = num2.clamp(1, world.height - 40);
+	num4 = num4.clamp(1, world.height - 40);
+
+	loop {
+		let num5 = (num - num3).abs();
+		let num6 = (num2 - num4).abs();
+		if num == num3 && num2 == num4 {
+			return true;
+		}
+		if num5 > num6 {
+			if num >= num3 {
+				num -= 1;
+			} else {
+				num += 1;
+			}
+			let (Some(above), Some(below)) =
+				(world.get(num, num2 - 1), world.get(num, num2 + 1))
+			else {
+				return false;
+			};
+			if tile_blocks_sight(above) && tile_blocks_sight(below) {
+				return false;
+			}
+		} else {
+			if num2 >= num4 {
+				num2 -= 1;
+			} else {
+				num2 += 1;
+			}
+			let (Some(left), Some(right)) =
+				(world.get(num - 1, num2), world.get(num + 1, num2))
+			else {
+				return false;
+			};
+			if tile_blocks_sight(left) && tile_blocks_sight(right) {
+				return false;
+			}
+		}
+		let Some(tile) = world.get(num, num2) else {
+			return false;
+		};
+		if tile_blocks_sight(tile) {
+			return false;
+		}
+	}
+}
+
+/// `Collision.CanHit`'s per-tile test: active, solid, not solid-top.
+fn tile_blocks_sight(tile: &Tile) -> bool {
+	tile.active
+		&& tile_traits::is_solid(tile.tile_type)
+		&& !tile_traits::SOLID_TOP[tile.tile_type as usize]
 }
 
 /// `Main.tileSolid[type]` plus solid-top platforms. The tile record has no
@@ -3241,6 +3449,126 @@ mod tests {
 
 		assert_eq!(npc.velocity, Vec2::new(1.0, 1.0));
 		assert!(npc.no_gravity);
+	}
+
+	#[test]
+	fn antlion_defaults() {
+		let npc = Npc::antlion(Vec2::new(10.0, 20.0));
+		assert_eq!(npc.npc_type, npc::ANTLION);
+		assert_eq!(npc.ai_style, 19);
+		assert_eq!((npc.width, npc.height), (24, 24));
+		assert_eq!((npc.life, npc.life_max), (45, 45));
+		assert_eq!(npc.ai, [0.0; 4]);
+		assert!(!npc.no_gravity);
+		assert!(!npc.no_tile_collide);
+	}
+
+	#[test]
+	fn antlion_on_solid_ground_anchors_and_lifts_away() {
+		let mut world = open_world();
+		for x in [6, 7] {
+			let tile = world.tiles.get_mut(x, 7).unwrap();
+			tile.active = true;
+			tile.tile_type = 1;
+		}
+		let mut npc = Npc::antlion(Vec2::new(100.0, 100.0));
+
+		npc.update(&mut world);
+
+		assert!(npc.no_gravity);
+		assert!(npc.no_tile_collide);
+		assert_eq!(npc.velocity.y, -0.2);
+		assert!((npc.position.y - 99.8).abs() < 1e-5, "{}", npc.position.y);
+	}
+
+	#[test]
+	fn antlion_airborne_steering_decays_horizontal_velocity_to_zero() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(0.0, 0.0);
+		let mut npc = Npc::antlion(Vec2::new(100.0, 100.0));
+		npc.velocity.x = 1.0;
+		npc.ai[0] = 100.0;
+
+		npc.ai_019_antlion(&mut world);
+
+		assert_eq!(npc.direction_y, -1);
+		assert_eq!(npc.velocity.x, 0.0);
+		assert_eq!(npc.ai[0], 99.0);
+	}
+
+	#[test]
+	fn antlion_fires_when_the_sight_line_is_clear() {
+		let mut world = open_world();
+		// Player centre (210, 81) puts `rotation` inside the firing window.
+		world.player_position = Vec2::new(200.0, 60.0);
+		let mut npc = Npc::antlion(Vec2::new(100.0, 100.0));
+
+		npc.ai_019_antlion(&mut world);
+
+		assert_eq!(npc.ai[0], 200.0);
+	}
+
+	#[test]
+	fn antlion_dead_player_disables_the_firing_window() {
+		let mut world = open_world();
+		world.player_position = Vec2::new(200.0, 60.0);
+		world.player_dead = true;
+		let mut npc = Npc::antlion(Vec2::new(100.0, 100.0));
+
+		npc.ai_019_antlion(&mut world);
+
+		assert_eq!(npc.ai[0], 0.0);
+	}
+
+	#[test]
+	fn antlion_arrow_tile_starts_the_cooldown_without_a_firing_window() {
+		let mut world = open_world();
+		// Player below the Antlion makes `directionY >= 0`.
+		world.player_position = Vec2::new(0.0, 200.0);
+		let tile = world.tiles.get_mut(7, 8).unwrap();
+		tile.active = true;
+		tile.tile_type = 421;
+		let mut npc = Npc::antlion(Vec2::new(100.0, 100.0));
+
+		npc.ai_019_antlion(&mut world);
+
+		assert_eq!(npc.direction_y, 1);
+		assert_eq!(npc.ai[0], 200.0);
+	}
+
+	#[test]
+	fn can_hit_stops_at_a_wall_and_passes_in_open_air() {
+		let walled = grid(50, 50, |x, _| x == 10);
+		assert!(!can_hit(
+			&walled,
+			Vec2::new(100.0, 100.0),
+			24,
+			24,
+			Vec2::new(200.0, 100.0),
+			20,
+			42,
+		));
+
+		let open = grid(50, 50, |_, _| false);
+		assert!(can_hit(
+			&open,
+			Vec2::new(100.0, 100.0),
+			24,
+			24,
+			Vec2::new(200.0, 100.0),
+			20,
+			42,
+		));
+		// The vertical step branch walks the same loop when Y dominates.
+		assert!(can_hit(
+			&open,
+			Vec2::new(100.0, 100.0),
+			24,
+			24,
+			Vec2::new(100.0, 0.0),
+			20,
+			42,
+		));
 	}
 
 	#[test]
