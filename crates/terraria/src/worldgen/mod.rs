@@ -71,6 +71,7 @@ pub mod statues;
 pub mod stone_to_ice;
 pub mod surface_caves;
 pub mod surface_chests;
+pub mod surface_ore;
 pub mod surface_water_in_jungle;
 pub mod terrain;
 pub mod tunnels;
@@ -180,6 +181,10 @@ pub struct GenVars {
 	/// by the later treasure pass.
 	pub num_ocean_cave_treasure: usize,
 	pub ocean_cave_treasure: [(i32, i32); 2],
+	/// `GenVars.numOrePatch` and `GenVars.orePatchX` (50 entries), written by
+	/// `SurfaceOreAndStone`.
+	pub num_ore_patch: i32,
+	pub ore_patch_x: Vec<i32>,
 	/// `GenVars.numIslandHouses` and its parallel arrays (300 entries).
 	pub num_island_houses: i32,
 	pub sky_island_house_count: i32,
@@ -259,6 +264,7 @@ impl World {
 				lake_x: vec![0; 50],
 				oasis_position: vec![(0, 0); 20],
 				oasis_width: vec![0; 20],
+				ore_patch_x: vec![0; 50],
 				sky_lake: vec![false; 300],
 				floating_island_house_x: vec![0; 300],
 				floating_island_house_y: vec![0; 300],
