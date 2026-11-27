@@ -170,7 +170,7 @@ fn kill_tile(world: &mut World, x: i32, y: i32) {
 
 /// `WorldGen.PlaceChest(x, y, 21, notNearOtherChests: false, style)` for the
 /// 2x2 chest object. Returns whether the chest was placed.
-fn place_chest(world: &mut World, x: i32, y: i32, style: i32) -> bool {
+pub(crate) fn place_chest(world: &mut World, x: i32, y: i32, style: i32) -> bool {
 	let max_x = world.tiles.width;
 	let max_y = world.tiles.height;
 	// `TileID.Sets.Boulders` on the two tiles below the chest.
