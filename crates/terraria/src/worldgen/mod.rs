@@ -96,6 +96,7 @@ pub mod surface_dirt_walls;
 pub mod surface_ore;
 pub mod surface_water_in_jungle;
 pub mod terrain;
+pub mod tile_cleanup;
 pub mod tunnels;
 pub mod underground_jungle_trees;
 pub mod underworld;
