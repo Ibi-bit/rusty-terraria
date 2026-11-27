@@ -1,7 +1,7 @@
 # Worldgen snapshots
 
 Worldgen is ported pass by pass. The oracle can stop after any pass and export
-the tile grid, so a worker never needs to port all 109 passes at once.
+the tile grid, so a worker never needs to port all 107 passes at once.
 
 ## Generate a snapshot
 
@@ -9,15 +9,21 @@ the tile grid, so a worker never needs to port all 109 passes at once.
 cd /tmp/sv
 TERRARIA_DIR=~/.local/share/Steam/steamapps/common/Terraria \
   mono bin/Debug/net40/TerrariaServer.exe -oracle -nogns \
-  -worldgen-seed oracle-1 -worldgen-stop 1 -tiles /tmp/wg1.trtl
+  -seed oracle-1 -worldgen-seed oracle-1 \
+  -worldgen-stop 1 -tiles /tmp/wg1.trtl
 ```
 
 `-worldgen-seed` is required. Without it the oracle generates a random world
-even though `-seed` is fixed. `CRC32("oracle-1") = 1144809147` drives
-`WorldGen.Reset` and the per-pass RNG.
+even though `-seed` is fixed. Pass `-seed oracle-1` as well; it seeds the
+in-memory RNG that some passes use before the per-pass reseed. `CRC32("oracle-1")
+= 1144809147` drives `WorldGen.Reset` and the per-pass RNG.
 
 `-worldgen-stop N` runs the first N passes and prints the pass name and tile
-hash. `-tiles` writes the 4200x1200 TRTL grid. Snapshots are deterministic:
+hash. `-tiles` writes the 4200x1200 TRTL grid. TRTL v2 records carry the full
+tile state: `frameX`, `frameY`, `slope`, `halfBrick`, `inActive` and
+`liquidType`. The Rust loader still reads v1 snapshots, but passes that branch
+on frames or liquid type (the Dungeon) need a v2 base. Snapshots are
+deterministic:
 
 | Pass | Name | Tile hash |
 |---:|---|---|

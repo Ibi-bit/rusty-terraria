@@ -5,9 +5,11 @@ use std::fmt;
 use super::Tile;
 
 const MAGIC: [u8; 4] = *b"TRTL";
-const VERSION: u16 = 1;
+const VERSION_V1: u16 = 1;
+const VERSION_V2: u16 = 2;
 const HEADER_LEN: usize = 14;
-const RECORD_LEN: usize = 6;
+const RECORD_V1: usize = 6;
+const RECORD_V2: usize = 14;
 
 /// Tiles are stored x-major, `tiles[x * height + y]`, matching `Main.tile[x, y]`
 /// and the oracle's `for x { for y }` hash walk.
@@ -17,8 +19,12 @@ pub struct TileGrid {
     pub height: i32,
     tiles: Vec<Tile>,
     /// `Tile.slope` per cell. TRTL v1 has no frame data, so this defaults to
-    /// zero; a recording can set the slopes it needs with [`Self::set_slope`].
+    /// zero; v2 recordings carry it.
     slopes: Vec<u8>,
+    frame_x: Vec<i16>,
+    frame_y: Vec<i16>,
+    half_brick: Vec<bool>,
+    in_active: Vec<bool>,
 }
 
 impl TileGrid {
@@ -39,6 +45,10 @@ impl TileGrid {
             height,
             tiles: vec![Tile::default(); (width as usize) * (height as usize)],
             slopes: vec![0; (width as usize) * (height as usize)],
+            frame_x: vec![0; (width as usize) * (height as usize)],
+            frame_y: vec![0; (width as usize) * (height as usize)],
+            half_brick: vec![false; (width as usize) * (height as usize)],
+            in_active: vec![false; (width as usize) * (height as usize)],
         }
     }
 
@@ -57,9 +67,11 @@ impl TileGrid {
             return Err(TrtlError::BadMagic);
         }
         let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-        if version != VERSION {
-            return Err(TrtlError::UnsupportedVersion(version));
-        }
+        let record_len = match version {
+            VERSION_V1 => RECORD_V1,
+            VERSION_V2 => RECORD_V2,
+            other => return Err(TrtlError::UnsupportedVersion(other)),
+        };
         let width = i32::from_le_bytes([bytes[6], bytes[7], bytes[8], bytes[9]]);
         let height = i32::from_le_bytes([bytes[10], bytes[11], bytes[12], bytes[13]]);
         if width <= 0 || height <= 0 {
@@ -70,7 +82,7 @@ impl TileGrid {
             .checked_mul(height as usize)
             .ok_or(TrtlError::BadDimensions)?;
         let expected = count
-            .checked_mul(RECORD_LEN)
+            .checked_mul(record_len)
             .and_then(|n| n.checked_add(HEADER_LEN))
             .ok_or(TrtlError::BadDimensions)?;
         if bytes.len() < expected {
@@ -81,25 +93,43 @@ impl TileGrid {
         }
 
         let mut tiles = Vec::with_capacity(count);
-        for record in bytes[HEADER_LEN..].chunks_exact(RECORD_LEN) {
+        let mut slopes = vec![0; count];
+        let mut frame_x = vec![0; count];
+        let mut frame_y = vec![0; count];
+        let mut half_brick = vec![false; count];
+        let mut in_active = vec![false; count];
+        for (i, record) in bytes[HEADER_LEN..].chunks_exact(record_len).enumerate() {
             let active = match record[5] {
                 0 => false,
                 1 => true,
                 other => return Err(TrtlError::InvalidActive(other)),
             };
-            tiles.push(Tile {
+            let mut tile = Tile {
                 active,
                 tile_type: u16::from_le_bytes([record[0], record[1]]),
                 wall: u16::from_le_bytes([record[2], record[3]]),
                 liquid: record[4],
                 liquid_type: 0,
-            });
+            };
+            if version == VERSION_V2 {
+                frame_x[i] = i16::from_le_bytes([record[6], record[7]]);
+                frame_y[i] = i16::from_le_bytes([record[8], record[9]]);
+                slopes[i] = record[10];
+                half_brick[i] = record[11] != 0;
+                in_active[i] = record[12] != 0;
+                tile.liquid_type = record[13];
+            }
+            tiles.push(tile);
         }
         Ok(Self {
             width,
             height,
             tiles,
-            slopes: vec![0; count],
+            slopes,
+            frame_x,
+            frame_y,
+            half_brick,
+            in_active,
         })
     }
 
@@ -115,11 +145,56 @@ impl TileGrid {
         self.index(x, y).map_or(0, |i| self.slopes[i])
     }
 
-    /// Records `Tile.slope` at `(x, y)`. TRTL v1 omits frame data, so replay
-    /// tests supply the slopes a recording needs.
+    /// Records `Tile.slope` at `(x, y)`.
     pub fn set_slope(&mut self, x: i32, y: i32, slope: u8) {
         if let Some(i) = self.index(x, y) {
             self.slopes[i] = slope;
+        }
+    }
+
+    /// Returns `Tile.frameX` at `(x, y)`, or zero outside the world.
+    #[must_use]
+    pub fn frame_x(&self, x: i32, y: i32) -> i16 {
+        self.index(x, y).map_or(0, |i| self.frame_x[i])
+    }
+
+    /// Returns `Tile.frameY` at `(x, y)`, or zero outside the world.
+    #[must_use]
+    pub fn frame_y(&self, x: i32, y: i32) -> i16 {
+        self.index(x, y).map_or(0, |i| self.frame_y[i])
+    }
+
+    /// Returns `Tile.halfBrick()` at `(x, y)`.
+    #[must_use]
+    pub fn half_brick(&self, x: i32, y: i32) -> bool {
+        self.index(x, y).is_some_and(|i| self.half_brick[i])
+    }
+
+    /// Returns `Tile.inActive()` at `(x, y)`.
+    #[must_use]
+    pub fn in_active(&self, x: i32, y: i32) -> bool {
+        self.index(x, y).is_some_and(|i| self.in_active[i])
+    }
+
+    /// Records the frame coordinates at `(x, y)`.
+    pub fn set_frame(&mut self, x: i32, y: i32, frame_x: i16, frame_y: i16) {
+        if let Some(i) = self.index(x, y) {
+            self.frame_x[i] = frame_x;
+            self.frame_y[i] = frame_y;
+        }
+    }
+
+    /// Records `Tile.halfBrick()` at `(x, y)`.
+    pub fn set_half_brick(&mut self, x: i32, y: i32, half_brick: bool) {
+        if let Some(i) = self.index(x, y) {
+            self.half_brick[i] = half_brick;
+        }
+    }
+
+    /// Records `Tile.inActive()` at `(x, y)`.
+    pub fn set_in_active(&mut self, x: i32, y: i32, in_active: bool) {
+        if let Some(i) = self.index(x, y) {
+            self.in_active[i] = in_active;
         }
     }
 
@@ -197,7 +272,7 @@ mod tests {
     fn trtl(width: i32, height: i32, records: &[(u16, u16, u8, u8)]) -> Vec<u8> {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&MAGIC);
-        bytes.extend_from_slice(&VERSION.to_le_bytes());
+        bytes.extend_from_slice(&VERSION_V1.to_le_bytes());
         bytes.extend_from_slice(&width.to_le_bytes());
         bytes.extend_from_slice(&height.to_le_bytes());
         for &(tile_type, wall, liquid, active) in records {
@@ -207,6 +282,57 @@ mod tests {
             bytes.push(active);
         }
         bytes
+    }
+
+    /// Records are `(type, wall, liquid, active, frameX, frameY, slope, halfBrick, inActive, liquidType)`.
+    fn trtl_v2(
+        width: i32,
+        height: i32,
+        records: &[(u16, u16, u8, u8, i16, i16, u8, u8, u8, u8)],
+    ) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&MAGIC);
+        bytes.extend_from_slice(&VERSION_V2.to_le_bytes());
+        bytes.extend_from_slice(&width.to_le_bytes());
+        bytes.extend_from_slice(&height.to_le_bytes());
+        for &(tile_type, wall, liquid, active, frame_x, frame_y, slope, half, inactive, liquid_type) in
+            records
+        {
+            bytes.extend_from_slice(&tile_type.to_le_bytes());
+            bytes.extend_from_slice(&wall.to_le_bytes());
+            bytes.push(liquid);
+            bytes.push(active);
+            bytes.extend_from_slice(&frame_x.to_le_bytes());
+            bytes.extend_from_slice(&frame_y.to_le_bytes());
+            bytes.push(slope);
+            bytes.push(half);
+            bytes.push(inactive);
+            bytes.push(liquid_type);
+        }
+        bytes
+    }
+
+    #[test]
+    fn trtl_v2_carries_frame_slope_and_liquid_type() {
+        let bytes = trtl_v2(
+            2,
+            1,
+            &[
+                (19, 7, 40, 1, 18, -36, 2, 1, 0, 1),
+                (0, 0, 0, 0, 0, 0, 0, 0, 1, 3),
+            ],
+        );
+        let grid = TileGrid::from_trtl(&bytes).unwrap();
+
+        assert_eq!(grid.frame_x(0, 0), 18);
+        assert_eq!(grid.frame_y(0, 0), -36);
+        assert_eq!(grid.slope(0, 0), 2);
+        assert!(grid.half_brick(0, 0));
+        assert!(!grid.in_active(0, 0));
+        assert_eq!(grid.get(0, 0).unwrap().liquid_type, 1);
+        assert!(grid.in_active(1, 0));
+        assert_eq!(grid.get(1, 0).unwrap().liquid_type, 3);
+        assert!(!grid.half_brick(1, 0));
     }
 
     #[test]
@@ -240,6 +366,10 @@ mod tests {
                 },
             ],
             slopes: vec![0; 4],
+            frame_x: vec![0; 4],
+            frame_y: vec![0; 4],
+            half_brick: vec![false; 4],
+            in_active: vec![false; 4],
         };
 
         assert_eq!(grid.get(0, 0).unwrap().tile_type, 1);
@@ -265,6 +395,10 @@ mod tests {
             height: 1,
             tiles: vec![Tile::default()],
             slopes: vec![0],
+            frame_x: vec![0],
+            frame_y: vec![0],
+            half_brick: vec![false],
+            in_active: vec![false],
         };
 
         // 0x80 << 25 is bit 32, which the oracle's `uint` cast drops.
@@ -307,10 +441,10 @@ mod tests {
         ));
 
         let mut bytes = good.clone();
-        bytes[4] = 2;
+        bytes[4] = 3;
         assert!(matches!(
             TileGrid::from_trtl(&bytes),
-            Err(TrtlError::UnsupportedVersion(2))
+            Err(TrtlError::UnsupportedVersion(3))
         ));
 
         assert!(matches!(

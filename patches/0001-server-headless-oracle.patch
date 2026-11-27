@@ -1,6 +1,6 @@
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/BuildShims.cs sv/BuildShims.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/BuildShims.cs sv-v2/BuildShims.cs
 --- svp/BuildShims.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/BuildShims.cs	2026-11-26 14:23:27.091823213 +0000
++++ sv-v2/BuildShims.cs	2026-11-27 00:06:23.249834028 +0000
 @@ -0,0 +1,13 @@
 +namespace System {
 +	internal static class MathF {
@@ -15,9 +15,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +	}
 +}
 +
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/DumpWriter.cs sv/DumpWriter.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/DumpWriter.cs sv-v2/DumpWriter.cs
 --- svp/DumpWriter.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/DumpWriter.cs	2026-11-26 14:58:49.471535461 +0000
++++ sv-v2/DumpWriter.cs	2026-11-27 00:06:23.249866508 +0000
 @@ -0,0 +1,169 @@
 +using System;
 +using System.IO;
@@ -188,10 +188,10 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +		}
 +	}
 +}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv/OracleHarness.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv-v2/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv/OracleHarness.cs	2026-11-26 17:23:36.617804942 +0000
-@@ -0,0 +1,506 @@
++++ sv-v2/OracleHarness.cs	2026-11-27 00:06:23.268738509 +0000
+@@ -0,0 +1,512 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -653,7 +653,7 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			using (BinaryWriter writer = new BinaryWriter(stream))
 +			{
 +				writer.Write(new byte[4] { 84, 82, 84, 76 });
-+				writer.Write((ushort)1);
++				writer.Write((ushort)2);
 +				writer.Write(Main.maxTilesX);
 +				writer.Write(Main.maxTilesY);
 +				for (int x = 0; x < Main.maxTilesX; x++)
@@ -665,6 +665,12 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +						writer.Write(tile != null ? tile.wall : (ushort)0);
 +						writer.Write(tile != null ? tile.liquid : (byte)0);
 +						writer.Write(tile != null && tile.active() ? (byte)1 : (byte)0);
++						writer.Write(tile != null ? tile.frameX : (short)0);
++						writer.Write(tile != null ? tile.frameY : (short)0);
++						writer.Write(tile != null ? tile.slope() : (byte)0);
++						writer.Write(tile != null && tile.halfBrick() ? (byte)1 : (byte)0);
++						writer.Write(tile != null && tile.inActive() ? (byte)1 : (byte)0);
++						writer.Write(tile != null ? tile.liquidType() : (byte)0);
 +					}
 +				}
 +			}
@@ -698,9 +704,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +		}
 +	}
 +}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/ServerAutoFinder.cs sv/ServerAutoFinder.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/ServerAutoFinder.cs sv-v2/ServerAutoFinder.cs
 --- svp/ServerAutoFinder.cs	2026-11-26 14:46:14.038890472 +0000
-+++ sv/ServerAutoFinder.cs	2026-11-26 14:23:25.731949083 +0000
++++ sv-v2/ServerAutoFinder.cs	2026-11-27 00:06:23.249976443 +0000
 @@ -251,7 +251,7 @@
  			int mediumFriendAvatar = SteamFriends.GetMediumFriendAvatar(friendId);
  			uint num = default;
@@ -728,9 +734,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  		}
  		if (broadcastThread != null)
  		{
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria/Main.cs sv/Terraria/Main.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria/Main.cs sv-v2/Terraria/Main.cs
 --- svp/Terraria/Main.cs	2026-11-26 14:46:23.191059545 +0000
-+++ sv/Terraria/Main.cs	2026-11-26 14:43:51.593095776 +0000
++++ sv-v2/Terraria/Main.cs	2026-11-27 00:06:23.251106601 +0000
 @@ -424,7 +424,7 @@
  
  		public static GameTime gameTimeCache = new GameTime();
@@ -793,9 +799,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			TilesRenderer.ClearCachedTileDraws(solidLayer: false);
  			TilesRenderer.ClearCachedTileDraws(solidLayer: true);
  		}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria/Program.cs sv/Terraria/Program.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria/Program.cs sv-v2/Terraria/Program.cs
 --- svp/Terraria/Program.cs	2026-11-26 14:46:13.916888210 +0000
-+++ sv/Terraria/Program.cs	2026-11-26 14:40:22.681499624 +0000
++++ sv-v2/Terraria/Program.cs	2026-11-27 00:06:23.252699017 +0000
 @@ -225,6 +225,11 @@
  					SocialAPI.Initialize();
  					Main.OnTickForThirdPartySoftwareOnly += GNS_Socket.Update;
@@ -820,9 +826,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			}
  			catch
  			{
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria/WorldGen.cs sv/Terraria/WorldGen.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria/WorldGen.cs sv-v2/Terraria/WorldGen.cs
 --- svp/Terraria/WorldGen.cs	2026-11-26 14:46:22.224041735 +0000
-+++ sv/Terraria/WorldGen.cs	2026-11-26 16:54:48.877282156 +0000
++++ sv-v2/Terraria/WorldGen.cs	2026-11-27 00:06:23.254106638 +0000
 @@ -6842,6 +6842,10 @@
  
  		public static void saveToonWhilePlayingCallBack(object threadContext)
@@ -936,9 +942,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  						dunesBiome.Place(origin, GenVars.structures);
  						if (genRand.NextDouble() <= num)
  						{
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Audio/SoundPlayer.cs sv/Terraria.Audio/SoundPlayer.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Audio/SoundPlayer.cs sv-v2/Terraria.Audio/SoundPlayer.cs
 --- svp/Terraria.Audio/SoundPlayer.cs	2026-11-26 14:46:17.156948202 +0000
-+++ sv/Terraria.Audio/SoundPlayer.cs	2026-11-26 14:23:25.746262580 +0000
++++ sv-v2/Terraria.Audio/SoundPlayer.cs	2026-11-27 00:06:23.255483625 +0000
 @@ -73,7 +73,7 @@
  		public void PauseAll()
  		{
@@ -993,9 +999,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
  				if (item.Value.Style == style)
  				{
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Achievements/AchievementsHelper.cs sv/Terraria.GameContent.Achievements/AchievementsHelper.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Achievements/AchievementsHelper.cs sv-v2/Terraria.GameContent.Achievements/AchievementsHelper.cs
 --- svp/Terraria.GameContent.Achievements/AchievementsHelper.cs	2026-11-26 14:46:16.277931940 +0000
-+++ sv/Terraria.GameContent.Achievements/AchievementsHelper.cs	2026-11-26 14:53:19.626199248 +0000
++++ sv-v2/Terraria.GameContent.Achievements/AchievementsHelper.cs	2026-11-27 00:06:23.255514009 +0000
 @@ -419,6 +419,10 @@
  
  		public static void HandleRunning(float pixelsMoved)
@@ -1007,9 +1013,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			((CustomFloatCondition)Main.Achievements.GetCondition("MARATHON_MEDALIST", "Move")).Value += pixelsMoved;
  		}
  
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs sv/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs sv-v2/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs
 --- svp/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs	2026-11-26 14:46:18.204967576 +0000
-+++ sv/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs	2026-11-26 14:23:26.012401324 +0000
++++ sv-v2/Terraria.GameContent.Creative/CreativeItemSacrificesCatalog.cs	2026-11-27 00:06:23.255538672 +0000
 @@ -25,7 +25,7 @@
  					continue;
  				}
@@ -1019,9 +1025,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  				{
  					int value = 0;
  					bool flag = false;
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs sv/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs sv-v2/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs
 --- svp/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs	2026-11-26 14:46:16.622938324 +0000
-+++ sv/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs	2026-11-26 14:23:26.102537689 +0000
++++ sv-v2/Terraria.GameContent.Generation.Dungeon.LayoutProviders/DualDungeonLayoutProvider.cs	2026-11-27 00:06:23.255580460 +0000
 @@ -65,7 +65,7 @@
  						return new RoomEntry
  						{
@@ -1116,9 +1122,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			return (ConnectionPointQuality)Math.Max((int)hallwayConnectionPoint, (int)hallwayConnectionPoint2);
  		}
  	}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs sv/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs sv-v2/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs
 --- svp/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs	2026-11-26 14:46:16.435934864 +0000
-+++ sv/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs	2026-11-26 14:23:26.120580913 +0000
++++ sv-v2/Terraria.GameContent.Generation.Dungeon.Rooms/BiomeDungeonRoom.cs	2026-11-27 00:06:23.255641117 +0000
 @@ -56,7 +56,7 @@
  			//IL_001d: Unknown result type (might be due to invalid IL or missing references)
  			//IL_0022: Unknown result type (might be due to invalid IL or missing references)
@@ -1128,9 +1134,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			int num = ((!((otherRoomPos - connectionPoint).SafeNormalize(Vector2D.UnitX).X < 0.0)) ? 1 : (-1));
  			while (IsInsideRoom(connectionPoint.ToPoint()))
  			{
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs sv/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs sv-v2/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs
 --- svp/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs	2026-11-26 14:46:16.436934882 +0000
-+++ sv/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs	2026-11-26 14:23:26.111965345 +0000
++++ sv-v2/Terraria.GameContent.Generation.Dungeon.Rooms/DungeonRoom.cs	2026-11-27 00:06:23.255670670 +0000
 @@ -220,7 +220,7 @@
  				}
  				return result;
@@ -1140,9 +1146,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			Vector2D val2 = (otherRoomPos - connectionPoint).SafeNormalize(Vector2D.UnitX);
  			if (-0.5 < val2.Y && val2.Y < 0.7 && WorldGen.genRand.Next(2) == 0)
  			{
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs sv/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs sv-v2/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs
 --- svp/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs	2026-11-26 14:46:16.512936289 +0000
-+++ sv/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs	2026-11-26 14:23:26.118032659 +0000
++++ sv-v2/Terraria.GameContent.Generation.Dungeon.Rooms/GenShapeDungeonRoom.cs	2026-11-27 00:06:23.255701369 +0000
 @@ -170,7 +170,7 @@
  			Vector2D val = new Vector2D((double)i, (double)j);
  			if (Processed)
@@ -1152,9 +1158,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			}
  			InnerBounds.SetBounds((int)val.X, (int)val.Y, (int)val.X, (int)val.Y);
  			OuterBounds.SetBounds((int)val.X, (int)val.Y, (int)val.X, (int)val.Y);
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs sv/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs sv-v2/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs
 --- svp/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs	2026-11-26 14:46:16.411934420 +0000
-+++ sv/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs	2026-11-26 14:23:26.116252272 +0000
++++ sv-v2/Terraria.GameContent.Generation.Dungeon.Rooms/RegularDungeonRoom.cs	2026-11-27 00:06:23.255723960 +0000
 @@ -59,7 +59,7 @@
  			int totalBoundsSize = num + num2;
  			InnerBounds.SetBounds(point.X, point.Y, point.X, point.Y);
@@ -1164,9 +1170,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			_innerBoundsSize = num;
  			InnerBounds.CalculateHitbox();
  			OuterBounds.CalculateHitbox();
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.RGB/DebugKeyboard.cs sv/Terraria.GameContent.RGB/DebugKeyboard.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.RGB/DebugKeyboard.cs sv-v2/Terraria.GameContent.RGB/DebugKeyboard.cs
 --- svp/Terraria.GameContent.RGB/DebugKeyboard.cs	2026-11-26 14:46:16.339933088 +0000
-+++ sv/Terraria.GameContent.RGB/DebugKeyboard.cs	2026-11-26 14:23:26.293454002 +0000
++++ sv-v2/Terraria.GameContent.RGB/DebugKeyboard.cs	2026-11-27 00:06:23.255745227 +0000
 @@ -42,10 +42,10 @@
  
  		public override void DebugDraw(IDebugDrawer drawer, Vector2 position, float scale)
@@ -1181,9 +1187,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			}
  		}
  	}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Skies/AmbientSky.cs sv/Terraria.GameContent.Skies/AmbientSky.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.Skies/AmbientSky.cs sv-v2/Terraria.GameContent.Skies/AmbientSky.cs
 --- svp/Terraria.GameContent.Skies/AmbientSky.cs	2026-11-26 14:46:17.073946668 +0000
-+++ sv/Terraria.GameContent.Skies/AmbientSky.cs	2026-11-26 14:23:25.909859015 +0000
++++ sv-v2/Terraria.GameContent.Skies/AmbientSky.cs	2026-11-27 00:06:23.255789738 +0000
 @@ -1384,7 +1384,7 @@
  			{
  				SkyManager.Instance.Deactivate("Ambience");
@@ -1202,9 +1208,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
  				item.Value.Draw(spriteBatch, 3f, minDepth, maxDepth);
  			}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs sv/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs sv-v2/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs
 --- svp/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs	2026-11-26 14:46:16.568937325 +0000
-+++ sv/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs	2026-11-26 14:23:26.370184529 +0000
++++ sv-v2/Terraria.GameContent.UI.Chat/GlyphTagHandler.cs	2026-11-27 00:06:23.255833413 +0000
 @@ -100,7 +100,7 @@
  				if (controllerForGamepadIndex.m_InputHandle != 0L)
  				{
@@ -1214,9 +1220,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  					{
  					case 0:
  					case 7:
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Graphics/Camera.cs sv/Terraria.Graphics/Camera.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Graphics/Camera.cs sv-v2/Terraria.Graphics/Camera.cs
 --- svp/Terraria.Graphics/Camera.cs	2026-11-26 14:46:15.551918501 +0000
-+++ sv/Terraria.Graphics/Camera.cs	2026-11-26 14:51:19.713626629 +0000
++++ sv-v2/Terraria.Graphics/Camera.cs	2026-11-27 00:06:23.255852425 +0000
 @@ -11,7 +11,7 @@
  
  		public Vector2 ScaledPosition => UnscaledPosition + GameViewMatrix.Translation;
@@ -1226,9 +1232,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  
  		public float BiggerScaledAxis
  		{
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Map/PingMapLayer.cs sv/Terraria.Map/PingMapLayer.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Map/PingMapLayer.cs sv-v2/Terraria.Map/PingMapLayer.cs
 --- svp/Terraria.Map/PingMapLayer.cs	2026-11-26 14:46:15.171911464 +0000
-+++ sv/Terraria.Map/PingMapLayer.cs	2026-11-26 14:23:26.745655965 +0000
++++ sv-v2/Terraria.Map/PingMapLayer.cs	2026-11-27 00:06:23.255867806 +0000
 @@ -38,7 +38,7 @@
  			//IL_0091: Unknown result type (might be due to invalid IL or missing references)
  			SpriteFrame frame = new SpriteFrame(1, 5);
@@ -1238,9 +1244,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
  				Ping value = item.Value;
  				double totalSeconds = (now - value.Time).TotalSeconds;
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/TerrariaServer.csproj sv/TerrariaServer.csproj
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/TerrariaServer.csproj sv-v2/TerrariaServer.csproj
 --- svp/TerrariaServer.csproj	2026-11-26 14:46:27.349135982 +0000
-+++ sv/TerrariaServer.csproj	2026-11-26 14:23:38.112294505 +0000
++++ sv-v2/TerrariaServer.csproj	2026-11-27 00:06:23.255892860 +0000
 @@ -5,6 +5,7 @@
      <OutputType>Exe</OutputType>
      <UseWindowsForms>True</UseWindowsForms>
@@ -1291,9 +1297,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
    </ItemGroup>
  </Project>
 \ No newline at end of file
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social/SocialAPI.cs sv/Terraria.Social/SocialAPI.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social/SocialAPI.cs sv-v2/Terraria.Social/SocialAPI.cs
 --- svp/Terraria.Social/SocialAPI.cs	2026-11-26 14:46:15.119910502 +0000
-+++ sv/Terraria.Social/SocialAPI.cs	2026-11-26 14:23:26.859737956 +0000
++++ sv-v2/Terraria.Social/SocialAPI.cs	2026-11-27 00:06:23.255916770 +0000
 @@ -93,7 +93,7 @@
  
  		private static void LoadDiscord()
@@ -1303,9 +1309,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
  				_ = Environment.Is64BitProcess;
  			}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Base/AWorkshopEntry.cs sv/Terraria.Social.Base/AWorkshopEntry.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Base/AWorkshopEntry.cs sv-v2/Terraria.Social.Base/AWorkshopEntry.cs
 --- svp/Terraria.Social.Base/AWorkshopEntry.cs	2026-11-26 14:46:14.724903184 +0000
-+++ sv/Terraria.Social.Base/AWorkshopEntry.cs	2026-11-26 14:23:26.807914724 +0000
++++ sv-v2/Terraria.Social.Base/AWorkshopEntry.cs	2026-11-27 00:06:23.255935179 +0000
 @@ -38,7 +38,7 @@
  		public static string ReadHeader(string jsonText)
  		{
@@ -1315,9 +1321,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
  				return null;
  			}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/AchievementsSocialModule.cs sv/Terraria.Social.Steam/AchievementsSocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/AchievementsSocialModule.cs sv-v2/Terraria.Social.Steam/AchievementsSocialModule.cs
 --- svp/Terraria.Social.Steam/AchievementsSocialModule.cs	2026-11-26 14:46:15.150911076 +0000
-+++ sv/Terraria.Social.Steam/AchievementsSocialModule.cs	2026-11-26 14:23:26.821793828 +0000
++++ sv-v2/Terraria.Social.Steam/AchievementsSocialModule.cs	2026-11-27 00:06:23.255958496 +0000
 @@ -20,7 +20,7 @@
  
  		public override void Initialize()
@@ -1354,9 +1360,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
  				_floatStatCache.Add(name, value);
  			}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/CloudSocialModule.cs sv/Terraria.Social.Steam/CloudSocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/CloudSocialModule.cs sv-v2/Terraria.Social.Steam/CloudSocialModule.cs
 --- svp/Terraria.Social.Steam/CloudSocialModule.cs	2026-11-26 14:46:15.177911576 +0000
-+++ sv/Terraria.Social.Steam/CloudSocialModule.cs	2026-11-26 14:23:26.820887319 +0000
++++ sv-v2/Terraria.Social.Steam/CloudSocialModule.cs	2026-11-27 00:06:23.255973143 +0000
 @@ -31,7 +31,7 @@
  				int num = default;
  				for (int i = 0; i < fileCount; i++)
@@ -1366,9 +1372,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  				}
  				return list;
  			}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/CoreSocialModule.cs sv/Terraria.Social.Steam/CoreSocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/CoreSocialModule.cs sv-v2/Terraria.Social.Steam/CoreSocialModule.cs
 --- svp/Terraria.Social.Steam/CoreSocialModule.cs	2026-11-26 14:46:14.704902813 +0000
-+++ sv/Terraria.Social.Steam/CoreSocialModule.cs	2026-11-26 14:23:26.818328350 +0000
++++ sv-v2/Terraria.Social.Steam/CoreSocialModule.cs	2026-11-27 00:06:23.255987252 +0000
 @@ -48,7 +48,7 @@
  			Main.OnTickForThirdPartySoftwareOnly += Pulse;
  			if (Platform.IsOSX && !Main.dedServ)
@@ -1378,9 +1384,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			}
  		}
  
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/Lobby.cs sv/Terraria.Social.Steam/Lobby.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/Lobby.cs sv-v2/Terraria.Social.Steam/Lobby.cs
 --- svp/Terraria.Social.Steam/Lobby.cs	2026-11-26 14:46:14.724903184 +0000
-+++ sv/Terraria.Social.Steam/Lobby.cs	2026-11-26 14:23:26.826945325 +0000
++++ sv-v2/Terraria.Social.Steam/Lobby.cs	2026-11-27 00:06:23.256017236 +0000
 @@ -23,11 +23,11 @@
  
  		private CallResult<LobbyEnter_t> _lobbyEnter;
@@ -1447,9 +1453,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			byte[] array = new byte[lobbyChatEntry];
  			Array.Copy(_messageBuffer, array, lobbyChatEntry);
  			return array;
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/NetClientSocialModule.cs sv/Terraria.Social.Steam/NetClientSocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/NetClientSocialModule.cs sv-v2/Terraria.Social.Steam/NetClientSocialModule.cs
 --- svp/Terraria.Social.Steam/NetClientSocialModule.cs	2026-11-26 14:46:15.044909113 +0000
-+++ sv/Terraria.Social.Steam/NetClientSocialModule.cs	2026-11-26 14:23:26.823454312 +0000
++++ sv-v2/Terraria.Social.Steam/NetClientSocialModule.cs	2026-11-27 00:06:23.256040212 +0000
 @@ -33,9 +33,9 @@
  		public override void Initialize()
  		{
@@ -1481,9 +1487,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			}
  			int num = (int)(_authDataLength + 3);
  			byte[] array = new byte[num];
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/NetServerSocialModule.cs sv/Terraria.Social.Steam/NetServerSocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/NetServerSocialModule.cs sv-v2/Terraria.Social.Steam/NetServerSocialModule.cs
 --- svp/Terraria.Social.Steam/NetServerSocialModule.cs	2026-11-26 14:46:15.114910409 +0000
-+++ sv/Terraria.Social.Steam/NetServerSocialModule.cs	2026-11-26 14:23:26.820060219 +0000
++++ sv-v2/Terraria.Social.Steam/NetServerSocialModule.cs	2026-11-27 00:06:23.256065345 +0000
 @@ -56,7 +56,7 @@
  		{
  			base.Initialize();
@@ -1502,9 +1508,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  				{
  				}
  				if (val.m_bConnectionActive == 0)
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/NetSocialModule.cs sv/Terraria.Social.Steam/NetSocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/NetSocialModule.cs sv-v2/Terraria.Social.Steam/NetSocialModule.cs
 --- svp/Terraria.Social.Steam/NetSocialModule.cs	2026-11-26 14:46:14.706902850 +0000
-+++ sv/Terraria.Social.Steam/NetSocialModule.cs	2026-11-26 14:23:26.826087166 +0000
++++ sv-v2/Terraria.Social.Steam/NetSocialModule.cs	2026-11-27 00:06:23.256084994 +0000
 @@ -54,7 +54,7 @@
  		{
  			CoreSocialModule.OnTick += _reader.ReadTick;
@@ -1523,9 +1529,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			return result;
  		}
  
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/OverlaySocialModule.cs sv/Terraria.Social.Steam/OverlaySocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/OverlaySocialModule.cs sv-v2/Terraria.Social.Steam/OverlaySocialModule.cs
 --- svp/Terraria.Social.Steam/OverlaySocialModule.cs	2026-11-26 14:46:14.702902776 +0000
-+++ sv/Terraria.Social.Steam/OverlaySocialModule.cs	2026-11-26 14:23:26.831324740 +0000
++++ sv-v2/Terraria.Social.Steam/OverlaySocialModule.cs	2026-11-27 00:06:23.256101351 +0000
 @@ -11,7 +11,7 @@
  
  		public override void Initialize()
@@ -1544,9 +1550,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			return result;
  		}
  
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/SteamFileReadStream.cs sv/Terraria.Social.Steam/SteamFileReadStream.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/SteamFileReadStream.cs sv-v2/Terraria.Social.Steam/SteamFileReadStream.cs
 --- svp/Terraria.Social.Steam/SteamFileReadStream.cs	2026-11-26 14:46:14.973907798 +0000
-+++ sv/Terraria.Social.Steam/SteamFileReadStream.cs	2026-11-26 14:23:26.822635832 +0000
++++ sv-v2/Terraria.Social.Steam/SteamFileReadStream.cs	2026-11-27 00:06:23.256119517 +0000
 @@ -13,7 +13,7 @@
  
  		private uint _position;
@@ -1565,9 +1571,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
  				//IL_000e: Unknown result type (might be due to invalid IL or missing references)
  				//IL_000f: Unknown result type (might be due to invalid IL or missing references)
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/SteamP2PReader.cs sv/Terraria.Social.Steam/SteamP2PReader.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/SteamP2PReader.cs sv-v2/Terraria.Social.Steam/SteamP2PReader.cs
 --- svp/Terraria.Social.Steam/SteamP2PReader.cs	2026-11-26 14:46:15.047909168 +0000
-+++ sv/Terraria.Social.Steam/SteamP2PReader.cs	2026-11-26 14:23:26.825227862 +0000
++++ sv-v2/Terraria.Social.Steam/SteamP2PReader.cs	2026-11-27 00:06:23.256137635 +0000
 @@ -79,9 +79,10 @@
  
  		private bool IsPacketAvailable(out uint size)
@@ -1589,9 +1595,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  					}
  					if (!flag)
  					{
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/WorkshopHelper.cs sv/Terraria.Social.Steam/WorkshopHelper.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.Steam/WorkshopHelper.cs sv-v2/Terraria.Social.Steam/WorkshopHelper.cs
 --- svp/Terraria.Social.Steam/WorkshopHelper.cs	2026-11-26 14:46:15.044909113 +0000
-+++ sv/Terraria.Social.Steam/WorkshopHelper.cs	2026-11-26 14:23:26.827812192 +0000
++++ sv-v2/Terraria.Social.Steam/WorkshopHelper.cs	2026-11-27 00:06:23.256166605 +0000
 @@ -24,7 +24,7 @@
  
  				public string Title;
@@ -1677,9 +1683,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  					if (num2 == 0L)
  					{
  						return false;
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/AchievementsSocialModule.cs sv/Terraria.Social.WeGame/AchievementsSocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/AchievementsSocialModule.cs sv-v2/Terraria.Social.WeGame/AchievementsSocialModule.cs
 --- svp/Terraria.Social.WeGame/AchievementsSocialModule.cs	2026-11-26 14:46:14.678902331 +0000
-+++ sv/Terraria.Social.WeGame/AchievementsSocialModule.cs	2026-11-26 14:23:26.856976400 +0000
++++ sv-v2/Terraria.Social.WeGame/AchievementsSocialModule.cs	2026-11-27 00:06:23.256202548 +0000
 @@ -113,7 +113,7 @@
  			IRailPlayerAchievement myPlayerAchievement = GetMyPlayerAchievement();
  			if (myPlayerAchievement != null)
@@ -1725,9 +1731,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  				{
  					myPlayerStats.SetStatValue(name, (double)value);
  				}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/CloudSocialModule.cs sv/Terraria.Social.WeGame/CloudSocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/CloudSocialModule.cs sv-v2/Terraria.Social.WeGame/CloudSocialModule.cs
 --- svp/Terraria.Social.WeGame/CloudSocialModule.cs	2026-11-26 14:46:14.719903091 +0000
-+++ sv/Terraria.Social.WeGame/CloudSocialModule.cs	2026-11-26 14:23:26.846610059 +0000
++++ sv-v2/Terraria.Social.WeGame/CloudSocialModule.cs	2026-11-27 00:06:23.256226366 +0000
 @@ -28,7 +28,7 @@
  				string item = default;
  				for (uint num2 = 0u; num2 < fileCount; num2++)
@@ -1737,9 +1743,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  					list.Add(item);
  				}
  				return list;
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/FriendsSocialModule.cs sv/Terraria.Social.WeGame/FriendsSocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/FriendsSocialModule.cs sv-v2/Terraria.Social.WeGame/FriendsSocialModule.cs
 --- svp/Terraria.Social.WeGame/FriendsSocialModule.cs	2026-11-26 14:46:14.679902350 +0000
-+++ sv/Terraria.Social.WeGame/FriendsSocialModule.cs	2026-11-26 14:23:26.836661955 +0000
++++ sv-v2/Terraria.Social.WeGame/FriendsSocialModule.cs	2026-11-27 00:06:23.256238946 +0000
 @@ -17,7 +17,7 @@
  		{
  			//IL_000c: Unknown result type (might be due to invalid IL or missing references)
@@ -1749,9 +1755,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			WeGameHelper.WriteDebugString("GetUsername by wegame" + text);
  			return text;
  		}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/NetClientSocialModule.cs sv/Terraria.Social.WeGame/NetClientSocialModule.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/NetClientSocialModule.cs sv-v2/Terraria.Social.WeGame/NetClientSocialModule.cs
 --- svp/Terraria.Social.WeGame/NetClientSocialModule.cs	2026-11-26 14:46:15.044909113 +0000
-+++ sv/Terraria.Social.WeGame/NetClientSocialModule.cs	2026-11-26 14:23:26.849135992 +0000
++++ sv-v2/Terraria.Social.WeGame/NetClientSocialModule.cs	2026-11-27 00:06:23.256263401 +0000
 @@ -233,7 +233,7 @@
  				}
  			}
@@ -1761,9 +1767,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			ProcessStartInfo startInfo2 = process.StartInfo;
  			startInfo2.Arguments = startInfo2.Arguments + " " + text;
  			WeGameHelper.WriteDebugString("LaunchLocalServer,cmd_line:" + process.StartInfo.Arguments);
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/WeGameP2PReader.cs sv/Terraria.Social.WeGame/WeGameP2PReader.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Social.WeGame/WeGameP2PReader.cs sv-v2/Terraria.Social.WeGame/WeGameP2PReader.cs
 --- svp/Terraria.Social.WeGame/WeGameP2PReader.cs	2026-11-26 14:46:14.705902832 +0000
-+++ sv/Terraria.Social.WeGame/WeGameP2PReader.cs	2026-11-26 14:23:26.844119777 +0000
++++ sv-v2/Terraria.Social.WeGame/WeGameP2PReader.cs	2026-11-27 00:06:23.256288167 +0000
 @@ -71,6 +71,7 @@
  
  		private bool IsPacketAvailable(out uint size)
@@ -1781,9 +1787,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			}
  		}
  
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Testing/DebugUtils.cs sv/Terraria.Testing/DebugUtils.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Testing/DebugUtils.cs sv-v2/Terraria.Testing/DebugUtils.cs
 --- svp/Terraria.Testing/DebugUtils.cs	2026-11-26 14:46:14.374896698 +0000
-+++ sv/Terraria.Testing/DebugUtils.cs	2026-11-26 14:23:26.895382389 +0000
++++ sv-v2/Terraria.Testing/DebugUtils.cs	2026-11-27 00:06:23.256304924 +0000
 @@ -18,12 +18,12 @@
  			}
  			Point point = (Main.LocalPlayer.Bottom + new Vector2(-8f, 8f)).ToTileCoordinates();
@@ -1799,9 +1805,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
  				text2 = "Unknown";
  			}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Testing/ScenarioTestLoadout.cs sv/Terraria.Testing/ScenarioTestLoadout.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Testing/ScenarioTestLoadout.cs sv-v2/Terraria.Testing/ScenarioTestLoadout.cs
 --- svp/Terraria.Testing/ScenarioTestLoadout.cs	2026-11-26 14:46:14.620901257 +0000
-+++ sv/Terraria.Testing/ScenarioTestLoadout.cs	2026-11-26 14:23:26.885259378 +0000
++++ sv-v2/Terraria.Testing/ScenarioTestLoadout.cs	2026-11-27 00:06:23.256322914 +0000
 @@ -187,7 +187,7 @@
  			int type = default;
  			foreach (ItemRecord record in records)
@@ -1811,9 +1817,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  				{
  					Item item = new Item(type);
  					item.Prefix(record.Prefix);
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.UI.Chat/ChatManager.cs sv/Terraria.UI.Chat/ChatManager.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.UI.Chat/ChatManager.cs sv-v2/Terraria.UI.Chat/ChatManager.cs
 --- svp/Terraria.UI.Chat/ChatManager.cs	2026-11-26 14:46:14.966907668 +0000
-+++ sv/Terraria.UI.Chat/ChatManager.cs	2026-11-26 14:23:26.899591108 +0000
++++ sv-v2/Terraria.UI.Chat/ChatManager.cs	2026-11-27 00:06:23.256347369 +0000
 @@ -359,7 +359,7 @@
  			//IL_004b: Unknown result type (might be due to invalid IL or missing references)
  			//IL_0074: Expected Obj, but got Unknown
@@ -1823,9 +1829,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
  				tileBatch.SetLayer(layer, 0);
  				Vector2[] shadowDirections = ShadowDirections;
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs sv/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs sv-v2/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs
 --- svp/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs	2026-11-26 14:46:14.273894827 +0000
-+++ sv/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs	2026-11-26 14:23:26.960780727 +0000
++++ sv-v2/Terraria.Utilities/EasyDeserializationJsonContractResolver.cs	2026-11-27 00:06:23.256371199 +0000
 @@ -10,13 +10,13 @@
  	{
  		protected override JsonContract CreateContract(Type objectType)
@@ -1851,9 +1857,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			if (!val.Writable)
  			{
  				val.Ignored = true;
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Utilities/UnifiedRandom.cs sv/Terraria.Utilities/UnifiedRandom.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.Utilities/UnifiedRandom.cs sv-v2/Terraria.Utilities/UnifiedRandom.cs
 --- svp/Terraria.Utilities/UnifiedRandom.cs	2026-11-26 14:46:14.326895809 +0000
-+++ sv/Terraria.Utilities/UnifiedRandom.cs	2026-11-26 14:43:51.588062633 +0000
++++ sv-v2/Terraria.Utilities/UnifiedRandom.cs	2026-11-27 00:06:23.256388043 +0000
 @@ -15,6 +15,10 @@
  
  		private int[] SeedArray = new int[56];
@@ -1865,9 +1871,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  		public UnifiedRandom()
  			: this(Environment.TickCount)
  		{
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.WorldBuilding/WorldGenConfiguration.cs sv/Terraria.WorldBuilding/WorldGenConfiguration.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.WorldBuilding/WorldGenConfiguration.cs sv-v2/Terraria.WorldBuilding/WorldGenConfiguration.cs
 --- svp/Terraria.WorldBuilding/WorldGenConfiguration.cs	2026-11-26 14:46:14.348896216 +0000
-+++ sv/Terraria.WorldBuilding/WorldGenConfiguration.cs	2026-11-26 14:36:45.957292333 +0000
++++ sv-v2/Terraria.WorldBuilding/WorldGenConfiguration.cs	2026-11-27 00:06:23.256406991 +0000
 @@ -24,13 +24,13 @@
  			//IL_0045: Expected Obj, but got Unknown
  			//IL_003b: Unknown result type (might be due to invalid IL or missing references)
@@ -1902,9 +1908,9 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
  			{
  				return new GameConfiguration((JObject)val);
  			}
-diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.WorldBuilding/WorldGenerator.cs sv/Terraria.WorldBuilding/WorldGenerator.cs
+diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/Terraria.WorldBuilding/WorldGenerator.cs sv-v2/Terraria.WorldBuilding/WorldGenerator.cs
 --- svp/Terraria.WorldBuilding/WorldGenerator.cs	2026-11-26 14:46:14.322895735 +0000
-+++ sv/Terraria.WorldBuilding/WorldGenerator.cs	2026-11-26 16:09:14.849846061 +0000
++++ sv-v2/Terraria.WorldBuilding/WorldGenerator.cs	2026-11-27 00:06:23.256430285 +0000
 @@ -455,6 +455,11 @@
  						_controller.OnPassCompleted();
  					}

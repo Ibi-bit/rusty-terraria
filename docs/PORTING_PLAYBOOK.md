@@ -85,8 +85,7 @@ spawned index.
 
 ```sh
 mono bin/Debug/net40/TerrariaServer.exe -oracle -nogns -seed oracle-1 \
-  -worldgen-seed oracle-1 -worldgen-stop N -tiles /tmp/wgN-a.trtl
-```
+  -worldgen-seed oracle-1 -worldgen-stop N -tiles /tmp/wgN-a.trtl```
 
 2. Confirm the two files are sha256-identical.
 3. Add a test gated on `ORACLE_WORLDGEN=/tmp/wgN-a.trtl`.
