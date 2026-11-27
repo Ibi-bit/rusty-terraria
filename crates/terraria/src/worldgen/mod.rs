@@ -33,6 +33,7 @@ pub mod grass;
 pub mod gravitating_sand_cleanup;
 pub mod ice_biome;
 pub mod jungle;
+pub mod jungle_shrine_chests;
 pub mod jungle_shrines;
 pub mod lakes;
 pub mod life_crystals;
@@ -152,6 +153,11 @@ pub struct GenVars {
 	pub crimson: bool,
 	/// `GenVars.jungleHut`, the shrine tile type set by `Reset`.
 	pub jungle_hut: u16,
+	/// `GenVars.numJChests`, `JChestX` and `JChestY` (100 entries), written by
+	/// `JungleShrines` and consumed by `ChestsInJungleShrines`.
+	pub num_jungle_chests: i32,
+	pub jungle_chest_x: Vec<i32>,
+	pub jungle_chest_y: Vec<i32>,
 	/// `GenVars.numOasis`, `GenVars.oasisPosition` and `GenVars.oasisWidth`
 	/// (20 entries), written by `Oasis` and read by later decoration passes.
 	pub num_oasis: i32,
@@ -222,6 +228,8 @@ impl World {
 				gold: reset.gold,
 				crimson: reset.crimson,
 				jungle_hut: reset.jungle_hut,
+				jungle_chest_x: vec![0; 100],
+				jungle_chest_y: vec![0; 100],
 				desert_hive_high: height,
 				desert_hive_low: 0,
 				desert_hive_left: width,
