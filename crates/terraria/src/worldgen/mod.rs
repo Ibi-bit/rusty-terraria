@@ -34,6 +34,7 @@ pub mod jungle;
 pub mod jungle_shrines;
 pub mod lakes;
 pub mod living_tree_walls;
+pub mod living_trees;
 pub mod marble;
 pub mod mountain_cave_openings;
 pub mod mountain_caves;
