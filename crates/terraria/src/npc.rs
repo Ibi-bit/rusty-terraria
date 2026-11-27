@@ -378,7 +378,16 @@ impl Npc {
 		Self::from_stats(npc::DD2_ETERNIA_CRYSTAL, position)
 	}
 
-	/// `NPC.SetDefaults` for `NPCID.LunarTowerVortex` (`type 422`,
+/// `NPC.SetDefaults` for `NPCID.DD2DarkMageT3` (`type 565`, `aiStyle 109`).
+	#[must_use]
+	pub fn dd2_dark_mage_t3(position: Vec2) -> Self {
+		let mut npc = Self::from_stats(npc::DD2_DARK_MAGE_T3, position);
+		// `NPC.directionY`'s field initializer is `1`.
+		npc.direction_y = 1;
+		npc
+	}
+
+		/// `NPC.SetDefaults` for `NPCID.LunarTowerVortex` (`type 422`,
 	/// `aiStyle 94`).
 	#[must_use]
 	pub fn lunar_tower_vortex(position: Vec2) -> Self {
@@ -1514,6 +1523,7 @@ impl Npc {
 			103 => self.ai_103_sand_shark(world),
 			105 => self.ai_105_dd2_eternia_crystal(world),
 			107 => self.ai_107_improved_walkers(world),
+			109 => self.ai_109_dark_mage(world),
 			110 => self.ai_110_betsy(world),
 			117 => self.ai_117_blood_nautilus(world),
 			120 => self.ai_120_hallow_boss(world),
@@ -11059,7 +11069,382 @@ impl Npc {
 		// `flag2 && noTileCollide` free-flight branch is unreachable here.
 	}
 
-	/// `aiStyle == 94` for `NPCID.LunarTowerVortex` (`type 422`).
+/// `AI_109_DarkMage` (`NPC type 565`, `aiStyle 109`).
+	///
+	/// Dust, sound and light calls only spawn visuals. The dead-goblin spot
+	/// list behind `DD2Event.CanRaiseGoblinsHere` is not modelled and the
+	/// recording has no spots, so that check is always false.
+	fn ai_109_dark_mage(&mut self, world: &mut World) {
+		let mut flag = false;
+		let flag2 = false;
+		let mut flag3 = true;
+		let mut flag4 = false;
+		let num = 4i32;
+		let num2 = 3i32;
+		let mut num3 = 0i32;
+		let mut num4 = 0.2f32;
+		let mut num5 = 2.0f32;
+		let mut num6 = -0.2f32;
+		let mut num7 = -4.0f32;
+		let mut flag5 = true;
+		let mut num8 = 2.0f32;
+		let mut num9 = 0.1f32;
+		let mut num10 = 1.0f32;
+		let mut num11 = 0.04f32;
+		let mut flag6 = false;
+		let mut num12 = 0.96f32;
+		let mut flag7 = true;
+		let target_center = if self.target >= 0 && self.target < 255 && !world.player_dead {
+			player_center(world)
+		} else {
+			Vec2::ZERO
+		};
+
+		if self.npc_type == 564 || self.npc_type == 565 {
+			flag5 = false;
+			self.rotation = self.velocity.x * 0.04;
+			self.sprite_direction = if self.direction > 0 { 1 } else { -1 };
+			num3 = 2;
+			num6 = -0.05;
+			num7 = -0.4;
+			num4 = 0.05;
+			num5 = 0.2;
+			num10 = 0.5;
+			num11 = 0.02;
+			num8 = 0.5;
+			num9 = 0.1;
+			self.local_ai[2] = 0.0;
+			// `Utils.PlotTileLine(..., CastLightOpen)` is lighting only.
+
+			if self.ai[0] < 0.0 {
+				self.ai[0] = (self.ai[0] + 1.0).min(0.0);
+			}
+			if self.ai[0] > 0.0 {
+				flag7 = false;
+				flag6 = true;
+				num12 = 0.9;
+				self.ai[0] -= 1.0;
+				if self.ai[0] == 80.0 && self.ai[1] == 2.0 {
+					// `SoundID.DD2_DarkMageSummonSkeleton`.
+				}
+				if self.ai[1] == 2.0 && self.ai[0] == 64.0 && world.net_mode != 1 {
+					let center = self.center();
+					let spawn = Vec2::new(
+						center.x + (self.direction * 24) as f32,
+						center.y - 40.0,
+					);
+					spawn_npc_projectile(world, spawn, Vec2::ZERO, 673, 0, [0.0, 0.0]);
+					// `DD2Event.RaiseGoblins` spawns only goblin NPCs.
+				}
+				if self.ai[1] == 0.0 && self.ai[0] == 32.0 {
+					let center = self.center();
+					let spawn = Vec2::new(
+						center.x + (self.direction * 10) as f32,
+						center.y - 16.0,
+					);
+					let mut aim = Vec2::new(
+						target_center.x - spawn.x,
+						target_center.y - spawn.y,
+					);
+					aim = if aim == Vec2::ZERO || aim.x.is_nan() || aim.y.is_nan() {
+						Vec2::new(0.0, 1.0)
+					} else {
+						normalize(aim)
+					};
+					let vector = multiply(aim, 14.0);
+					self.direction = if vector.x > 0.0 { 1 } else { -1 };
+					if world.net_mode != 1 {
+						let center = self.center();
+						let spawn = Vec2::new(
+							center.x + (self.direction * 10) as f32,
+							center.y - 16.0,
+						);
+						spawn_npc_projectile(world, spawn, vector, 675, 40, [0.0, 0.0]);
+					}
+				}
+				if self.ai[0] == 126.0 && self.ai[1] == 1.0 {
+					// `SoundID.DD2_DarkMageCastHeal`.
+				}
+				if self.ai[1] == 1.0
+					&& world.net_mode != 1
+					&& (self.ai[0] == 40.0 || self.ai[0] == 48.0 || self.ai[0] == 56.0)
+				{
+					let center = self.center();
+					let origin = (
+						((center.x + (self.direction * 240) as f32) as i32) >> 4,
+						(center.y as i32) >> 4,
+					);
+					if let Some(result) = find_down_solid(world, origin, 50) {
+						let spawn = Vec2::new(
+							result.0 as f32 * 16.0 + 8.0,
+							result.1 as f32 * 16.0,
+						);
+						spawn_npc_projectile(world, spawn, Vec2::ZERO, 674, 0, [0.0, 0.0]);
+					}
+				}
+				if self.ai[0] <= 0.0 {
+					let num13 = self.ai[1];
+					self.ai[1] += 1.0;
+					if self.ai[1] >= 3.0 {
+						self.ai[1] = 0.0;
+					}
+					self.ai[0] = -120.0;
+					if num13 == 0.0 {
+						self.ai[0] = -20.0;
+					}
+					// netUpdate = true.
+				}
+			}
+			if self.ai[0] == 0.0 && self.local_ai[3] >= 60.0 {
+				let mut flag8 = false;
+				let center = self.center();
+				let minimum = Vec2::new(center.x - 600.0, center.y - 200.0);
+				let maximum = Vec2::new(center.x + 600.0, center.y + 200.0);
+				let mut num14 = 0;
+				for other in &world.npcs {
+					if other.active && other.life_max != other.life {
+						let other_center = other.center();
+						if other_center.x >= minimum.x
+							&& other_center.x <= maximum.x
+							&& other_center.y >= minimum.y
+							&& other_center.y <= maximum.y
+						{
+							num14 += 1;
+							if num14 >= 2 {
+								flag8 = true;
+								break;
+							}
+						}
+					}
+				}
+				if !flag8 {
+					self.ai[1] = 2.0;
+				}
+				// `DD2Event.CanRaiseGoblinsHere(Center)` reads the dead-goblin
+				// spot list, which the port does not track. The recording has
+				// none, so the check is false and resets the summon choice.
+				if self.ai[1] == 2.0 {
+					self.ai[1] = 0.0;
+				}
+				let mut flag9 = true;
+				if self.ai[1] == 0.0
+					&& (self.distance_to(target_center) >= 1000.0
+						|| !can_hit_line(&world.tiles, self.center(), target_center))
+				{
+					flag9 = false;
+				}
+				if flag9 {
+					match self.ai[1] as i32 {
+						0 => self.ai[0] = 97.0,
+						1 => self.ai[0] = 127.0,
+						2 => self.ai[0] = 183.0,
+						_ => {}
+					}
+					// netUpdate = true.
+					flag6 = true;
+				}
+			}
+			if self.local_ai[3] == 0.0 {
+				self.alpha = 255.0;
+			}
+			if self.local_ai[3] == 30.0 {
+				// `SoundID.DD2_EtherianPortalSpawnEnemy`.
+			}
+			if self.local_ai[3] < 60.0 {
+				self.local_ai[3] += 1.0;
+				self.alpha -= 5.0;
+				if self.alpha < 0.0 {
+					self.alpha = 0.0;
+				}
+				// The per-tick dust draws advance `Main.rand` but create no
+				// NPC state.
+			}
+		}
+
+		if self.just_hit {
+			self.local_ai[2] = 0.0;
+		}
+		if !flag2 {
+			if self.local_ai[2] >= 0.0 {
+				let mut num17 = 16.0f32;
+				let mut flag10 = false;
+				let mut flag11 = false;
+				if self.position.x > self.local_ai[0] - num17
+					&& self.position.x < self.local_ai[0] + num17
+				{
+					flag10 = true;
+				} else if (self.velocity.x < 0.0 && self.direction > 0)
+					|| (self.velocity.x > 0.0 && self.direction < 0)
+				{
+					flag10 = true;
+					num17 += 24.0;
+				}
+				if self.position.y > self.local_ai[1] - num17
+					&& self.position.y < self.local_ai[1] + num17
+				{
+					flag11 = true;
+				}
+				if flag10 & flag11 {
+					self.local_ai[2] += 1.0;
+					if self.local_ai[2] >= 30.0 && num17 == 16.0 {
+						flag = true;
+					}
+					if self.local_ai[2] >= 60.0 {
+						self.local_ai[2] = -180.0;
+						self.direction *= -1;
+						self.velocity.x *= -1.0;
+						self.collide_x = false;
+					}
+				} else {
+					self.local_ai[0] = self.position.x;
+					self.local_ai[1] = self.position.y;
+					self.local_ai[2] = 0.0;
+				}
+				if flag7 {
+					self.target_closest_old_ones_invasion(world);
+				}
+			} else {
+				self.local_ai[2] += 1.0;
+				self.direction = if target_center.x > self.center().x {
+					1
+				} else {
+					-1
+				};
+			}
+		}
+
+		let num18 =
+			((self.position.x + (self.width / 2) as f32) / 16.0) as i32 + self.direction * 2;
+		let num19 = ((self.position.y + self.height as f32) / 16.0) as i32;
+		let num20 = self.bottom().y as i32 / 16;
+		let num21 = self.bottom().x as i32 / 16;
+		if flag6 {
+			self.velocity = multiply(self.velocity, num12);
+			return;
+		}
+		for k in num19..num19 + num {
+			if blocked_tile(&world.tiles, num18, k) {
+				if k <= num19 + 1 {
+					flag4 = true;
+				}
+				flag3 = false;
+				break;
+			}
+		}
+		for l in num20..num20 + num3 {
+			if blocked_tile(&world.tiles, num21, l) {
+				flag4 = true;
+				flag3 = false;
+				break;
+			}
+		}
+		if flag5 {
+			for m in num19 - num2..num19 {
+				if blocked_tile(&world.tiles, num18, m) {
+					flag4 = false;
+					flag = true;
+					break;
+				}
+			}
+		}
+		if flag {
+			flag4 = false;
+			flag3 = true;
+		}
+		if flag3 {
+			self.velocity.y += num4;
+			if self.velocity.y > num5 {
+				self.velocity.y = num5;
+			}
+		} else {
+			if (self.direction_y < 0 && self.velocity.y > 0.0) | flag4 {
+				self.velocity.y += num6;
+			}
+			if self.velocity.y < num7 {
+				self.velocity.y = num7;
+			}
+		}
+		if self.collide_x {
+			self.velocity.x = self.old_velocity.x * -0.4;
+			if self.direction == -1 && self.velocity.x > 0.0 && self.velocity.x < 1.0 {
+				self.velocity.x = 1.0;
+			}
+			if self.direction == 1 && self.velocity.x < 0.0 && self.velocity.x > -1.0 {
+				self.velocity.x = -1.0;
+			}
+		}
+		if self.collide_y {
+			self.velocity.y = self.old_velocity.y * -0.25;
+			if self.velocity.y > 0.0 && self.velocity.y < 1.0 {
+				self.velocity.y = 1.0;
+			}
+			if self.velocity.y < 0.0 && self.velocity.y > -1.0 {
+				self.velocity.y = -1.0;
+			}
+		}
+		if self.direction == -1 && self.velocity.x > -num8 {
+			self.velocity.x -= num9;
+			if self.velocity.x > num8 {
+				self.velocity.x -= num9;
+			} else if self.velocity.x > 0.0 {
+				self.velocity.x += num9 / 2.0;
+			}
+			if self.velocity.x < -num8 {
+				self.velocity.x = -num8;
+			}
+		} else if self.direction == 1 && self.velocity.x < num8 {
+			self.velocity.x += num9;
+			if self.velocity.x < -num8 {
+				self.velocity.x += num9;
+			} else if self.velocity.x < 0.0 {
+				self.velocity.x -= num9 / 2.0;
+			}
+			if self.velocity.x > num8 {
+				self.velocity.x = num8;
+			}
+		}
+		if self.direction_y == -1 && self.velocity.y > -num10 {
+			self.velocity.y -= num11;
+			if self.velocity.y > num10 {
+				self.velocity.y -= num11 * 1.25;
+			} else if self.velocity.y > 0.0 {
+				self.velocity.y += num11 * 0.75;
+			}
+			if self.velocity.y < -num10 {
+				self.velocity.y = -num8;
+			}
+		} else if self.direction_y == 1 && self.velocity.y < num10 {
+			self.velocity.y += num11;
+			if self.velocity.y < -num10 {
+				self.velocity.y += num11 * 1.25;
+			} else if self.velocity.y < 0.0 {
+				self.velocity.y -= num11 * 0.75;
+			}
+			if self.velocity.y > num10 {
+				self.velocity.y = num10;
+			}
+		}
+	}
+
+	/// `NPCUtils.TargetClosestOldOnesInvasion` for the single tracked player:
+	/// only a player within 200 px (or the unmodelled Eternia crystal) can
+	/// replace the current target.
+	fn target_closest_old_ones_invasion(&mut self, world: &World) {
+		let player_rect = self.target_rect(world);
+		let Some(rect) = player_rect else {
+			return;
+		};
+		let point = closest_point_in_rect(Some(rect), self.center());
+		if distance(self.center(), point) > 200.0 {
+			return;
+		}
+		self.target = 0;
+		let target_center = player_center(world);
+		self.direction = if target_center.x < self.center().x { -1 } else { 1 };
+		self.direction_y = if target_center.y < self.center().y { -1 } else { 1 };
+	}
+
+		/// `aiStyle == 94` for `NPCID.LunarTowerVortex` (`type 422`).
 	///
 	/// The server recording keeps `ai[2] == 0` and no shield globals are
 	/// modelled, so the death nova, the shield sound cycle and the
