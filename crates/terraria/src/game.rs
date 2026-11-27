@@ -156,6 +156,25 @@ mod tests {
     }
 
     #[test]
+    fn jump_press_lifts_the_player() {
+        let world = flat_world();
+        let start = Vec2::new(16.0 * 4.0, 50.0 * 16.0 - 42.0);
+        let mut game = Game::new(world, PlayerBody::new(start, Vec2::new(0.0, 0.0)));
+        game.step(Input {
+            jump: true,
+            release_jump: true,
+            ..Input::default()
+        });
+        assert!(
+            game.player.position.y < start.y,
+            "start {} end {} vel {}",
+            start.y,
+            game.player.position.y,
+            game.player.velocity.y
+        );
+    }
+
+    #[test]
     fn mine_removes_a_dirt_tile() {
         let world = flat_world();
         let player = PlayerBody::new(Vec2::new(16.0, 0.0), Vec2::new(0.0, 0.0));

@@ -502,6 +502,7 @@ async fn run(
 	clamp_view(game.tiles(), &mut view, scale);
 	let mut accumulator = 0.0_f32;
 	let mut action_cooldown = 0.0_f32;
+	let mut previous_jump = false;
 
 	loop {
 		let dt = get_frame_time().min(0.25);
@@ -516,21 +517,25 @@ async fn run(
 		let jump = is_key_down(KeyCode::Space)
 			|| is_key_down(KeyCode::W)
 			|| is_key_down(KeyCode::Up);
-		let input = Input::new(
-			is_key_down(KeyCode::A) || is_key_down(KeyCode::Left),
-			is_key_down(KeyCode::D) || is_key_down(KeyCode::Right),
+		let input = Input {
+			left: is_key_down(KeyCode::A) || is_key_down(KeyCode::Left),
+			right: is_key_down(KeyCode::D) || is_key_down(KeyCode::Right),
 			jump,
-			is_key_down(KeyCode::W) || is_key_down(KeyCode::Up),
-			is_key_down(KeyCode::S) || is_key_down(KeyCode::Down),
-		);
+			up: is_key_down(KeyCode::W) || is_key_down(KeyCode::Up),
+			down: is_key_down(KeyCode::S) || is_key_down(KeyCode::Down),
+			release_jump: !previous_jump,
+		};
 
 		accumulator += dt;
 		let mut steps = 0;
+		let mut step_input = input;
 		while accumulator >= TICK_SECONDS && steps < 8 {
-			game.step(input);
+			game.step(step_input);
+			step_input.release_jump = false;
 			accumulator -= TICK_SECONDS;
 			steps += 1;
 		}
+		previous_jump = jump;
 
 		// Keep the body inside the horizontal bounds and recover from a fall.
 		game.player.position.x = game
