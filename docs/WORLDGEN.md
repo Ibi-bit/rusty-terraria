@@ -40,6 +40,29 @@ hash. `-tiles` writes the 4200x1200 TRTL grid. Snapshots are deterministic:
 | 17 | Grass | `365bbf9c5245230b` |
 | 18 | Jungle | `10b35eafe15b30b5` |
 | 19 | Mud Caves To Jungle Grass | `84925bdd5ec3f2c3` |
+| 20 | Glowing Mushroom Patches | `6285df724adb99dd` |
+| 21 | Marble | `8b675a55e598b102` |
+| 22 | Granite | `bae908379c46a6fe` |
+| 23 | Floating Islands | `7aa1c00168113cc9` |
+| 24 | Dirt To Mud | `164c46c1cadbb347` |
+| 25 | Silt | `50223e6f50beb6d7` |
+| 26 | Ores And Shinies | `215074197d5bb719` |
+| 27 | Webs | `29541d5d8700f570` |
+| 28 | Underworld | `5a5c156eb035b8a5` |
+| 29 | Corruption And Crimson | `3e655b77c737fd46` |
+| 30 | Lakes | `36f712924ac362ec` |
+| 31 | Stone To Ice | `883e13cc1a289e44` |
+| 32 | Dual Dungeons Dither Snake (skipped for oracle-1) | — |
+| 33 | Dungeon | `21c93a41c3b0e4c0` |
+| 34 | Mountain Cave Openings | `54a1dae8fa7ceb97` |
+| 35 | Beaches And Ocean Cleanup | `692151fa763fd63e` |
+| 36 | Gems | `2c1defd71688aaea` |
+| 37 | Gravitating Sand Cleanup | `64d0b82ff5d9697c` |
+| 38 | Ocean Caves | `39552c99c20f7544` |
+| 39 | Shimmer | `1d787d1e7f9ba9dd` |
+| 40 | Dirt Wall Cleanup | `57dcf5a9900fa9dd` |
+| 41 | Pyramids (no-op for oracle-1) | `57dcf5a9900fa9dd` |
+| 42 | Dirt Rock Wall Runner | `10e44b3a6573a9dd` |
 
 Desert Biome (20, `a27fb0f05c001287`) is recorded but unported.
 
