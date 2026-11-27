@@ -991,6 +991,12 @@ pub fn dd2_lightning_bug_t3(position: Vec2) -> Self {
 		Self::from_stats(npc::MARTIAN_PROBE, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.StardustCellSmall` (`type 406`, `aiStyle 95`).
+	#[must_use]
+pub fn stardust_cell_small(position: Vec2) -> Self {
+		Self::from_stats(npc::STARDUST_CELL_SMALL, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.StardustCellBig` (`type 405`,
 	/// `aiStyle 85`).
 	#[must_use]
@@ -1528,6 +1534,7 @@ pub fn dd2_lightning_bug_t3(position: Vec2) -> Self {
 			88 => self.ai_088_mothron(world),
 			91 => self.ai_091_granite_flyer(world),
 			94 => self.ai_094_lunar_tower_vortex(world),
+			95 => self.ai_095_stardust_cell_small(world),
 			96 => self.ai_096_stardust_jellyfish_big(world),
 			100 => self.ai_100_ancient_light(world),
 			101 => self.ai_101_ancient_doom(world),
@@ -12155,6 +12162,37 @@ fn ai_111_dd2_lightning_bug(&mut self, world: &mut World) {
 			self.velocity.y -= 0.2;
 			if self.velocity.y < -10.0 {
 				self.velocity.y = -10.0;
+			}
+		}
+	}
+
+fn ai_095_stardust_cell_small(&mut self, world: &mut World) {
+		let num1396 = 300.0f32;
+		if vector_length(self.velocity) > 4.0 {
+			self.velocity.x *= 0.95;
+			self.velocity.y *= 0.95;
+		}
+		self.velocity.x *= 0.99;
+		self.velocity.y *= 0.99;
+		self.ai[0] += 1.0;
+		let num1397 = (self.ai[0] / num1396).clamp(0.0, 1.0);
+		self.scale = 1.0 + 0.3 * num1397;
+		if self.ai[0] >= num1396 {
+			if world.net_mode != 1 {
+				self.transform(world, npc::STARDUST_CELL_BIG);
+			}
+			return;
+		}
+		self.rotation += self.velocity.x * 0.1;
+		if self.ai[0] <= 20.0 {
+			return;
+		}
+		let num1398 = (self.ai[0] / (num1396 / 2.0)) as i32;
+		for _ in 0..num1398 + 1 {
+			if world.rng.next_below(2) != 0 {
+				// `vector197` uses one `NextDouble`; the dust itself is a
+				// server-side no-op.
+				let _ = world.rng.next_double();
 			}
 		}
 	}
