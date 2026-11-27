@@ -69,6 +69,14 @@ deterministic:
 | 40 | Dirt Wall Cleanup | `57dcf5a9900fa9dd` |
 | 41 | Pyramids (no-op for oracle-1) | `57dcf5a9900fa9dd` |
 | 42 | Dirt Rock Wall Runner | `10e44b3a6573a9dd` |
+| 43 | Living Trees | `25bdf3b9759a5615` |
+| 44 | Living Tree Walls | `13a3016dc4e45615` |
+| 45 | Demon And Crimson Altars | `4581ed46a17637b1` |
+| 46 | Surface Water In Jungle | `d5e3f3801b7637b1` |
+| 47 | Lihzahrd Temple | `82189889def193fa` |
+| 48 | Beehives | `66f2fd337371efa5` |
+| 49 | Jungle Shrines | `73347fc97235a46f` |
+| 50 | Settle Liquids | `fd95021654e5bbd4` |
 
 Desert Biome (20, `a27fb0f05c001287`) is recorded but unported.
 
