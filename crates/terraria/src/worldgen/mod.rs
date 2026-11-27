@@ -78,6 +78,7 @@ pub mod stone_to_ice;
 pub mod sunflowers;
 pub mod surface_caves;
 pub mod traps;
+pub mod trees;
 pub mod surface_chests;
 pub mod surface_dirt_walls;
 pub mod surface_ore;
