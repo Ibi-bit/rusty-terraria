@@ -394,6 +394,12 @@ impl Npc {
 		Self::from_stats(npc::LUNAR_TOWER_VORTEX, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.DD2LightningBugT3` (`type 578`, `aiStyle 111`).
+	#[must_use]
+pub fn dd2_lightning_bug_t3(position: Vec2) -> Self {
+		Self::from_stats(npc::DD2_LIGHTNING_BUG_T3, position)
+	}
+
 	pub fn blue_slime(position: Vec2) -> Self {
 		Self {
 			npc_type: npc::BLUE_SLIME,
@@ -1532,6 +1538,7 @@ impl Npc {
 			108 => self.ai_108_diving_flyer(world),
 			109 => self.ai_109_dark_mage(world),
 			110 => self.ai_110_betsy(world),
+			111 => self.ai_111_dd2_lightning_bug(world),
 			117 => self.ai_117_blood_nautilus(world),
 			120 => self.ai_120_hallow_boss(world),
 			121 => self.ai_121_queen_slime_boss(world),
@@ -11920,6 +11927,235 @@ impl Npc {
 				60,
 				[0.0, world.current_npc as f32],
 			);
+		}
+	}
+
+fn ai_111_dd2_lightning_bug(&mut self, world: &mut World) {
+		// Type-578 constants (`AI_111` defaults overridden by `type == 578`).
+		let num = 4.0_f32;
+		let num3 = 20.0_f32;
+		let num4 = 1.0_f32;
+		let num5 = 0.96_f32;
+		let num6 = 5_i32;
+		let num7 = 30_i32;
+		let num8 = 200.0_f32;
+		let num9 = 50_i32;
+		let num10 = 682_i32;
+		let num11 = 10.0_f32;
+		let num12 = 50.0_f32;
+		let num13 = 0.1_f32;
+
+		let mut center = self.center();
+
+		// `NPCUtils.TargetClosestOldOnesInvasion`: the nearest Eternia Crystal
+		// (type 548) or a player within 200 px of `Center`. It only re-targets
+		// when something is found; `NPC.target` starts at 0 (the player) and
+		// `GetTargetData` keeps returning that player regardless.
+		let mut nearest_npc_distance_sq = f32::MAX;
+		let mut nearest_npc_center = Vec2::ZERO;
+		let mut nearest_npc_index = -1_i32;
+		for (index, other) in world.npcs.iter().enumerate() {
+			if index as i32 == world.current_npc || !other.active || other.npc_type != 548 {
+				continue;
+			}
+			let dx = other.center().x - center.x;
+			let dy = other.center().y - center.y;
+			let distance_sq = dx * dx + dy * dy;
+			if distance_sq < nearest_npc_distance_sq {
+				nearest_npc_distance_sq = distance_sq;
+				nearest_npc_center = other.center();
+				nearest_npc_index = index as i32;
+			}
+		}
+		let player_center = player_center(world);
+		// `Main.player[target].aggro` defaults to 0 and `npcTypeNoAggro` is
+		// not modelled, so the adjusted tank distance is the raw distance.
+		let nearest_tank_distance = if world.player_dead {
+			f32::MAX
+		} else {
+			distance(center, player_center)
+		};
+		if nearest_npc_distance_sq.sqrt() < nearest_tank_distance {
+			// NPC target: `target = whoAmI + 300`.
+			self.target = nearest_npc_index + 300;
+			self.direction = if nearest_npc_center.x < center.x {
+				-1
+			} else {
+				1
+			};
+			self.direction_y = if nearest_npc_center.y < center.y {
+				-1
+			} else {
+				1
+			};
+		} else if nearest_tank_distance <= 200.0 {
+			// `ShouldFaceTarget` and `FaceTarget` for a player target.
+			self.target = 0;
+			self.direction = if player_center.x < center.x { -1 } else { 1 };
+			self.direction_y = if player_center.y < center.y { -1 } else { 1 };
+		}
+		// `GetTargetData`: a valid player target wins; an NPC target needs an
+		// active NPC; otherwise `default` centres on the origin.
+		let target_center = if self.target < 255 {
+			if world.player_dead {
+				Vec2::ZERO
+			} else {
+				player_center
+			}
+		} else if self.target >= 300 {
+			let index = (self.target - 300) as usize;
+			match world.npcs.get(index) {
+				Some(other) if other.active => other.center(),
+				_ => Vec2::ZERO,
+			}
+		} else {
+			Vec2::ZERO
+		};
+
+		// Type-578 block: `center += new Vector2(-spriteDirection * 20, 10f)`,
+		// presentation-only dust rolls, then the portal fade ramp.
+		center.x += (-(self.sprite_direction as i32) * 20) as f32;
+		center.y += 10.0;
+		if world.rng.next_below(15) == 0 {
+			// Dust.NewDustDirect draws; skipped.
+		}
+		if world.rng.next_below(80) == 0 {
+			// `NextFloat` for the ring dust direction; the dust itself is
+			// not modelled.
+			let _ = world.rng.next_double();
+		}
+		if self.local_ai[1] == 0.0 {
+			self.alpha = 255.0;
+		}
+		if self.local_ai[1] == 30.0 {
+			// PlayTrackedSound: presentation only.
+		}
+		if self.local_ai[1] < 60.0 {
+			self.local_ai[1] += 1.0;
+			self.alpha -= 5.0;
+			if self.alpha < 0.0 {
+				self.alpha = 0.0;
+			}
+			// One `Next(maxValue)` roll per dust slot; dust is not modelled.
+			let num15 = (self.local_ai[1] as i32) / 10;
+			for _ in 0..num15 {
+				if world.rng.next_below(5) == 0 {
+					// Dust.NewDustDirect draws; skipped.
+				}
+			}
+		}
+
+		// Same-type separation (`flag2`).
+		for (index, other) in world.npcs.iter().enumerate() {
+			if index as i32 == world.current_npc
+				|| !other.active
+				|| other.npc_type != self.npc_type
+				|| (self.position.x - other.position.x).abs()
+					+ (self.position.y - other.position.y).abs()
+					>= self.width as f32
+			{
+				continue;
+			}
+			if self.position.x < other.position.x {
+				self.velocity.x -= num13;
+			} else {
+				self.velocity.x += num13;
+			}
+			if self.position.y < other.position.y {
+				self.velocity.y -= num13;
+			} else {
+				self.velocity.y += num13;
+			}
+		}
+		self.rotation = self.velocity.x.abs() * self.direction as f32 * 0.1;
+		self.sprite_direction = self.direction;
+
+		let vector4 = Vec2::new(target_center.x - center.x, target_center.y - center.y);
+		let vector4_length = vector_length(vector4);
+		// `SafeNormalize(Vector2.UnitY)`.
+		let normalized = if vector4 == Vec2::ZERO {
+			Vec2::new(0.0, 1.0)
+		} else {
+			normalize(vector4)
+		};
+		let mut vector5 = multiply(normalized, num);
+		let flag4 = can_hit(&world.tiles, self.center(), 1, 1, target_center, 1, 1);
+		if self.local_ai[0] < 0.0 {
+			self.local_ai[0] += 1.0;
+		}
+		if vector4_length > num8 || !flag4 {
+			self.velocity.x = (self.velocity.x * (num3 - 1.0) + vector5.x) / num3;
+			self.velocity.y = (self.velocity.y * (num3 - 1.0) + vector5.y) / num3;
+		} else if vector4.y < num12 {
+			self.velocity.y -= 0.03;
+		} else if self.local_ai[0] >= 0.0 {
+			self.velocity = multiply(self.velocity, num5);
+			if vector_length(self.velocity) < num4 && world.net_mode != 1 {
+				self.local_ai[0] += 1.0;
+				if self.local_ai[0] >= num6 as f32 {
+					self.local_ai[0] = -(num7 as f32);
+					self.direction = if vector5.x > 0.0 { 1 } else { -1 };
+					self.sprite_direction = self.direction;
+					vector5 = Vec2::new(
+						vector4.x + 50.0 * world.rng.next_double() as f32 - 25.0,
+						vector4.y + 50.0 * world.rng.next_double() as f32 - 25.0,
+					);
+					vector5.x *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.005;
+					vector5.y *= 1.0 + world.rng.next_range(-20, 21) as f32 * 0.005;
+					let normalized5 = if vector5 == Vec2::ZERO {
+						Vec2::new(0.0, 1.0)
+					} else {
+						normalize(vector5)
+					};
+					vector5 = multiply(normalized5, num11);
+					// `1f / 160f`.
+					vector5.x *= 1.0 + world.rng.next_range(-20, 21) as f32 * (1.0 / 160.0);
+					vector5.y *= 1.0 + world.rng.next_range(-20, 21) as f32 * (1.0 / 160.0);
+					// `Projectile.NewProjectile` centers the bolt on the
+					// adjusted `center`.
+					let stats = crate::data::projectile(num10 as u16)
+						.expect("Lightning Bug bolt projectile stats exist");
+					world.spawned_projectiles.push(SpawnedProjectile {
+						position: Vec2::new(
+							center.x - stats.width as f32 * 0.5,
+							center.y - stats.height as f32 * 0.5,
+						),
+						velocity: vector5,
+						projectile_type: num10 as i16,
+						damage: num9,
+						knock_back: 0.0,
+						ai: [0.0, 0.0],
+					});
+				}
+			}
+		}
+
+		// Fly up while the target is above or the bug sits in a solid tile.
+		let mut flag5 = target_center.y < self.center().y;
+		if !flag5 {
+			// `Center.ToTileCoordinates()` truncates; the `InWorld` padding
+			// guard is subsumed by the grid lookup returning `None` outside
+			// the recorded region.
+			let tile = world.tiles.get(
+				(self.center().x / 16.0) as i32,
+				(self.center().y / 16.0) as i32,
+			);
+			if let Some(tile) = tile {
+				let solid = tile.active
+					&& tile_traits::SOLID
+						.get(usize::from(tile.tile_type))
+						.copied()
+						.unwrap_or(false);
+				if solid {
+					flag5 = true;
+				}
+			}
+		}
+		if flag5 {
+			self.velocity.y -= 0.2;
+			if self.velocity.y < -10.0 {
+				self.velocity.y = -10.0;
+			}
 		}
 	}
 
