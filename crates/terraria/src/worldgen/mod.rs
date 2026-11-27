@@ -64,6 +64,7 @@ pub mod terrain;
 pub mod tunnels;
 pub mod underworld;
 pub mod waterfalls;
+pub mod water_chests;
 pub mod wavy_caves;
 pub mod webs;
 
