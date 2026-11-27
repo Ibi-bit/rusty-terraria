@@ -190,8 +190,8 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +}
 diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' svp/OracleHarness.cs sv-v2/OracleHarness.cs
 --- svp/OracleHarness.cs	1970-01-01 01:00:00.000000000 +0100
-+++ sv-v2/OracleHarness.cs	2026-11-27 00:06:23.268738509 +0000
-@@ -0,0 +1,512 @@
++++ sv-v2/OracleHarness.cs	2026-11-27 00:28:59.004954998 +0000
+@@ -0,0 +1,560 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -224,6 +224,7 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			int ticks = int.Parse(Arg("-ticks", "100"), CultureInfo.InvariantCulture);
 +			int npcType = int.Parse(Arg("-npc-type", "1"), CultureInfo.InvariantCulture);
 +			int projectileType = int.Parse(Arg("-projectile-type", "1"), CultureInfo.InvariantCulture);
++			int placeTile = int.Parse(Arg("-place-tile", "0"), CultureInfo.InvariantCulture);
 +			string path = "/tmp/oracle-" + seed + ".wld";
 +			if (File.Exists(path))
 +			{
@@ -294,7 +295,7 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			}
 +			if (Program.LaunchParameters.ContainsKey("-place"))
 +			{
-+				RunPlace(game, dumpDir, ticks);
++				RunPlace(game, dumpDir, ticks, placeTile);
 +				Environment.Exit(0);
 +			}
 +			if (Program.LaunchParameters.ContainsKey("-projectile"))
@@ -348,20 +349,65 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			Main.ActivePlayerFileData.Player = player;
 +		}
 +
-+		private static void RunPlace(Main game, string dumpDir, int ticks)
++		private static void RunPlace(Main game, string dumpDir, int ticks, int tileType)
 +		{
 +			SetupPlayer();
 +			Main.myPlayer = 0;
 +			Player player = Main.player[0];
 +			int tx = Main.spawnTileX + 1;
 +			int ty = Main.spawnTileY;
-+			while (ty < Main.maxTilesY - 60)
++			if (tileType == 0)
 +			{
-+				if (Main.tile[tx, ty].active() && Main.tileSolid[Main.tile[tx, ty].type] && !Main.tile[tx, ty - 1].active())
-+					break;
-+				ty++;
++				while (ty < Main.maxTilesY - 60)
++				{
++					if (Main.tile[tx, ty].active() && Main.tileSolid[Main.tile[tx, ty].type] && !Main.tile[tx, ty - 1].active())
++						break;
++					ty++;
++				}
++			}
++			else
++			{
++				// A door is three tiles tall and needs a solid tile above and
++				// below. A chest is 2x2, a chair 1x2; a platform is 1x1.
++				int width = (tileType == 21) ? 2 : 1;
++				int clearance = (tileType == 10) ? 4 : ((tileType == 21 || tileType == 15) ? 2 : 1);
++				bool found = false;
++				for (int offset = 0; offset < 80 && !found; offset++)
++				{
++					tx = Main.spawnTileX + 1 + ((offset % 2 == 0) ? offset / 2 : -(offset + 1) / 2);
++					for (ty = Main.spawnTileY; ty < Main.maxTilesY - 60; ty++)
++					{
++						bool open = true;
++						for (int c = 0; c < width && open; c++)
++						{
++							if (!WorldGen.SolidTile(tx + c, ty))
++							{
++								open = false;
++								break;
++							}
++							for (int k = 1; k <= clearance; k++)
++							{
++								if (Main.tile[tx + c, ty - k].active())
++								{
++									open = false;
++									break;
++								}
++							}
++						}
++						if (open)
++						{
++							found = true;
++							break;
++						}
++					}
++				}
 +			}
 +			int py = ty - 1;
++			if (tileType == 10)
++			{
++				// Door placement needs a ceiling three tiles above the floor.
++				WorldGen.PlaceTile(tx, ty - 4, 0, true, true);
++			}
 +			player.position = new Vector2((tx - 3) * 16, ty * 16 - player.height);
 +			player.velocity = Vector2.Zero;
 +			player.selectedItemState.Select(0);
@@ -370,15 +416,17 @@ diff -ruN '--exclude=bin' '--exclude=obj' '--exclude=*.dll' '--exclude=*.pdb' sv
 +			Main.screenPosition = Vector2.Zero;
 +			Main.mouseX = (int)(tx * 16 + 8 - Main.screenPosition.X);
 +			Main.mouseY = (int)(py * 16 + 8 - Main.screenPosition.Y);
-+			Console.WriteLine("oracle: place target=" + tx + "," + py + " below=" + Main.tile[tx, ty].type);
++			Console.WriteLine("oracle: place tile=" + tileType + " target=" + tx + "," + py + " ground=" + ty + " below=" + Main.tile[tx, ty].type);
++			ExportTiles(Path.Combine(dumpDir, "tiles-initial.trtl"));
 +			Dump(0, dumpDir, 1);
 +			for (int tick = 1; tick <= ticks; tick++)
 +			{
-+				WorldGen.PlaceTile(tx, py, 0, true);
++				WorldGen.PlaceTile(tx, py, tileType, true);
 +				game.OracleTick();
 +				Dump((ulong)tick, dumpDir, 1);
 +			}
-+			Console.WriteLine("oracle: place end type=" + Main.tile[tx, py].type + " active=" + Main.tile[tx, py].active());
++			ExportTiles(Path.Combine(dumpDir, "tiles-placed.trtl"));
++			Console.WriteLine("oracle: place end type=" + Main.tile[tx, py].type + " active=" + Main.tile[tx, py].active() + " frame=" + Main.tile[tx, py].frameX + "," + Main.tile[tx, py].frameY);
 +			Environment.Exit(0);
 +		}
 +
