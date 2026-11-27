@@ -40,6 +40,7 @@ pub mod mountain_cave_openings;
 pub mod mountain_caves;
 pub mod mud_caves_to_jungle_grass;
 pub mod mushroom;
+pub mod oasis;
 pub mod ocean_caves;
 pub mod ocean_sand;
 pub mod ores;
@@ -145,6 +146,11 @@ pub struct GenVars {
 	pub crimson: bool,
 	/// `GenVars.jungleHut`, the shrine tile type set by `Reset`.
 	pub jungle_hut: u16,
+	/// `GenVars.numOasis`, `GenVars.oasisPosition` and `GenVars.oasisWidth`
+	/// (20 entries), written by `Oasis` and read by later decoration passes.
+	pub num_oasis: i32,
+	pub oasis_position: Vec<(i32, i32)>,
+	pub oasis_width: Vec<i32>,
 	/// `GenVars.numOceanCaveTreasure` and `GenVars.oceanCaveTreasure`, consumed
 	/// by the later treasure pass.
 	pub num_ocean_cave_treasure: usize,
@@ -217,6 +223,8 @@ impl World {
 				mushroom_biomes_position: vec![(0, 0); 50],
 				tunnel_x: vec![0; 50],
 				lake_x: vec![0; 50],
+				oasis_position: vec![(0, 0); 20],
+				oasis_width: vec![0; 20],
 				sky_lake: vec![false; 300],
 				floating_island_house_x: vec![0; 300],
 				floating_island_house_y: vec![0; 300],
