@@ -25,6 +25,7 @@ pub mod floating_islands;
 pub mod gems;
 pub mod granite;
 pub mod grass;
+pub mod gravitating_sand_cleanup;
 pub mod ice_biome;
 pub mod jungle;
 pub mod lakes;
