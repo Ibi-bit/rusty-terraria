@@ -293,8 +293,12 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 					num19 -= 1;
 				}
 
-				// `GenVars.JChestX/Y[numJChests]` are consumed by the later
-				// ChestsInJungleShrines pass, which this branch does not run.
+				// `GenVars.JChestX/Y[numJChests]`, consumed by the later
+				// ChestsInJungleShrines pass.
+				let chest_index = world.gen.num_jungle_chests as usize;
+				world.gen.jungle_chest_x[chest_index] = num;
+				world.gen.jungle_chest_y[chest_index] = num2;
+				world.gen.num_jungle_chests += 1;
 				structures.add_protected(area);
 				num4 = 0;
 			} else if num4 > max_x * 10 {
