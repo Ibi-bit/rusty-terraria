@@ -70,6 +70,7 @@ pub mod silt;
 pub mod small_holes;
 pub mod smooth_world;
 pub mod spider_caves;
+pub mod spider_webs;
 pub mod spreading_grass;
 pub mod statues;
 pub mod stone_to_ice;
