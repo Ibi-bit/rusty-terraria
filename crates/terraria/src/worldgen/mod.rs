@@ -52,6 +52,7 @@ pub mod lihzahrd_temple;
 pub mod lihzahrd_temple_part2;
 pub mod living_tree_walls;
 pub mod living_trees;
+pub mod long_moss;
 pub mod marble;
 pub mod moss_caves;
 pub mod mountain_cave_openings;
