@@ -22,6 +22,7 @@ pub mod dirt_wall_cleanup;
 pub mod dirt_walls;
 pub mod dunes;
 pub mod floating_islands;
+pub mod gems;
 pub mod granite;
 pub mod grass;
 pub mod ice_biome;
