@@ -57,6 +57,7 @@ pub mod mountain_caves;
 pub mod mud_caves_to_jungle_grass;
 pub mod mushroom;
 pub mod mushroom_plants;
+pub mod mushrooms;
 pub mod oasis;
 pub mod ocean_caves;
 pub mod ocean_sand;
