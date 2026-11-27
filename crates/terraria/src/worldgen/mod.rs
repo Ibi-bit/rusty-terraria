@@ -48,6 +48,7 @@ pub mod reset;
 pub mod rock_layer_caves;
 pub mod rocks_in_dirt;
 pub mod sand_patches;
+pub mod shell_piles;
 pub mod shimmer;
 pub mod silt;
 pub mod small_holes;
