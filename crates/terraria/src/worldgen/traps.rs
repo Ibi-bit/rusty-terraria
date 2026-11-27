@@ -7,8 +7,8 @@
 //! `dontStarveWorldGen` and `SecretSeed.actuallyNoTrapsForRealIMeanIt` are off.
 //!
 //! `Main.tileSolid[379]` is false for the whole pass. Wire and actuator bits do
-//! not appear in the TRTL hash; the placement decisions that read them are
-//! taken from the recording (no pre-existing wires).
+//! not appear in the TRTL hash; wires placed by this pass are tracked so the
+//! sand-trap wire guard matches (pre-existing wires are assumed absent).
 
 use super::World;
 use crate::utilities::UnifiedRandom;
@@ -66,8 +66,24 @@ fn painting(tile_type: u16) -> bool {
 fn ore(tile_type: u16) -> bool {
 	matches!(
 		tile_type,
-		7 | 166 | 6 | 167 | 9 | 168 | 8 | 169 | 22 | 204 | 37 | 58 | 107 | 221 | 108 | 222
-			| 111 | 223 | 211
+		7 | 166
+			| 6
+			| 167
+			| 9
+			| 168
+			| 8
+			| 169
+			| 22
+			| 204
+			| 37
+			| 58
+			| 107
+			| 221
+			| 108
+			| 222
+			| 111
+			| 223
+			| 211
 	)
 }
 
@@ -146,8 +162,7 @@ fn solid_tile_allow_bottom_slope(world: &World, x: i32, y: i32) -> bool {
 	tile.active
 		&& (is_solid(world, tile.tile_type) || solid_top(tile.tile_type))
 		&& (!top_slope(world, x, y)
-			|| (platform(tile.tile_type)
-				&& platform_proper_top_frame(world.tiles.frame_x(x, y))))
+			|| (platform(tile.tile_type) && platform_proper_top_frame(world.tiles.frame_x(x, y))))
 		&& !world.tiles.half_brick(x, y)
 		&& !world.tiles.in_active(x, y)
 }
@@ -244,11 +259,7 @@ fn close_enough_to_spiders(world: &World, x: i32, y: i32) -> bool {
 	while i <= x + num {
 		let mut j = y - num;
 		while j <= y + num {
-			if in_world(world, i, j, 0)
-				&& world
-					.tiles
-					.get(i, j)
-					.is_some_and(|tile| tile.wall == 62)
+			if in_world(world, i, j, 0) && world.tiles.get(i, j).is_some_and(|tile| tile.wall == 62)
 			{
 				return true;
 			}
@@ -306,9 +317,7 @@ fn place_1x1(world: &mut World, x: i32, y: i32, tile_type: u16, style: i32) {
 	if !in_world(world, x, y, 2) {
 		return;
 	}
-	if solid_tile2(world, x, y + 1)
-		&& !world.tiles.get(x, y).is_some_and(|tile| tile.active)
-	{
+	if solid_tile2(world, x, y + 1) && !world.tiles.get(x, y).is_some_and(|tile| tile.active) {
 		let tile = world.tiles.get_mut(x, y).expect("place1x1 target");
 		tile.active = true;
 		tile.tile_type = tile_type;
@@ -402,10 +411,8 @@ fn check_2x2(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32, tile_ty
 			let ok = world.tiles.get(k, l).is_some_and(|t| {
 				t.active
 					&& t.tile_type == tile_type
-					&& i32::from(world.tiles.frame_x(k, l))
-						== (k - left) * 18 + num
-					&& i32::from(world.tiles.frame_y(k, l))
-						== (l - top) * 18 + num5 * num3
+					&& i32::from(world.tiles.frame_x(k, l)) == (k - left) * 18 + num
+					&& i32::from(world.tiles.frame_y(k, l)) == (l - top) * 18 + num5 * num3
 			});
 			if !ok {
 				flag = true;
@@ -493,11 +500,7 @@ fn check_super(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32, tile_
 
 /// `WorldGen.TileFrame` for the frame-important tiles this pass touches.
 fn tile_frame(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32) {
-	if i <= 5
-		|| j <= 5
-		|| i >= world.tiles.width - 5
-		|| j >= world.tiles.height - 5
-	{
+	if i <= 5 || j <= 5 || i >= world.tiles.width - 5 || j >= world.tiles.height - 5 {
 		return;
 	}
 	let Some(tile) = world.tiles.get(i, j).copied() else {
@@ -539,8 +542,30 @@ fn dust_amount(tile_type: u16) -> i32 {
 		481..=483 => 3,
 		541 => 1,
 		549 => 2,
-		125 | 138 | 172 | 287 | 300..=308 | 354 | 355 | 373 | 374 | 375 | 376 | 461 | 484
-		| 499 | 564 | 565 | 593 | 594 | 617 | 664 | 665 | 699 | 709 | 711..=716 => 0,
+		125
+		| 138
+		| 172
+		| 287
+		| 300..=308
+		| 354
+		| 355
+		| 373
+		| 374
+		| 375
+		| 376
+		| 461
+		| 484
+		| 499
+		| 564
+		| 565
+		| 593
+		| 594
+		| 617
+		| 664
+		| 665
+		| 699
+		| 709
+		| 711..=716 => 0,
 		534 | 536 | 539 | 625 | 627 => 5,
 		184 => 5,
 		_ => 10,
@@ -560,8 +585,8 @@ fn dust_draw(world: &World, rng: &mut UnifiedRandom, x: i32, y: i32, tile_type: 
 			rng.next_below(10);
 			rng.next_below(12);
 		}
-		641 | 370 | 171 | 204 | 478 | 2 | 477 | 243 | 244 | 58 | 76 | 77 | 684 | 37 | 32
-		| 23 | 24 | 661 | 27 | 34 | 42 | 109 | 492 => {
+		641 | 370 | 171 | 204 | 478 | 2 | 477 | 243 | 244 | 58 | 76 | 77 | 684 | 37 | 32 | 23
+		| 24 | 661 | 27 | 34 | 42 | 109 | 492 => {
 			rng.next_below(2);
 		}
 		352 | 231 | 238 => {
@@ -660,7 +685,215 @@ fn kill_tile(world: &mut World, rng: &mut UnifiedRandom, x: i32, y: i32) {
 			}
 		}
 	}
+	for dx in -1..=1 {
+		for dy in -1..=1 {
+			check_stalactite(world, rng, x + dx, y + dy);
+			if world
+				.tiles
+				.get(x + dx, y + dy)
+				.is_some_and(|t| t.active && t.tile_type == 28)
+			{
+				check_pot(world, rng, x + dx, y + dy);
+			}
+			if world
+				.tiles
+				.get(x + dx, y + dy)
+				.is_some_and(|t| t.active && t.tile_type == 484)
+			{
+				check_rolling_cactus(world, rng, x + dx, y + dy, 484);
+			}
+		}
+	}
 	square_tile_frame(world, rng, x, y);
+}
+
+/// `WorldGen.Check2x2` for the rolling-cactus form.
+fn check_rolling_cactus(
+	world: &mut World,
+	rng: &mut UnifiedRandom,
+	x: i32,
+	j: i32,
+	tile_type: u16,
+) {
+	let Some(tile) = world.tiles.get(x, j) else {
+		return;
+	};
+	if !tile.active || tile.tile_type != tile_type {
+		return;
+	}
+	let fx = i32::from(world.tiles.frame_x(x, j));
+	let mut num2 = fx / 18 * -1;
+	let mut num = 0;
+	if num2 < -1 {
+		num2 += 2;
+		num = 36;
+	}
+	let origin_x = num2 + x;
+	let frame_y = i32::from(world.tiles.frame_y(x, j));
+	let mut num4 = frame_y;
+	let mut num5 = 0;
+	while num4 >= 36 {
+		num4 -= 36;
+		num5 += 1;
+	}
+	let origin_y = j - num4 / 18;
+	let mut invalid = false;
+	for k in origin_x..origin_x + 2 {
+		for l in origin_y..origin_y + 2 {
+			let valid = world.tiles.get(k, l).is_some_and(|t| {
+				t.active
+					&& t.tile_type == tile_type
+					&& i32::from(world.tiles.frame_x(k, l)) == (k - origin_x) * 18 + num
+					&& i32::from(world.tiles.frame_y(k, l)) == (l - origin_y) * 18 + num5 * 36
+			});
+			if !valid {
+				invalid = true;
+			}
+		}
+		let below = world.tiles.get(k, origin_y + 2);
+		let supported =
+			below.is_some_and(|t| t.active && (is_solid(world, t.tile_type) || table(t.tile_type)));
+		if !supported || world.tiles.half_brick(k, origin_y + 2) {
+			invalid = true;
+		}
+	}
+	if invalid {
+		for k in origin_x..origin_x + 2 {
+			for l in origin_y..origin_y + 2 {
+				if world
+					.tiles
+					.get(k, l)
+					.is_some_and(|t| t.active && t.tile_type == tile_type)
+				{
+					kill_tile(world, rng, k, l);
+				}
+			}
+		}
+	}
+}
+
+/// `WorldGen.CheckPot` for ordinary pots.
+fn check_pot(world: &mut World, rng: &mut UnifiedRandom, x: i32, j: i32) {
+	let Some(tile) = world.tiles.get(x, j) else {
+		return;
+	};
+	if !tile.active || tile.tile_type != 28 {
+		return;
+	}
+	let mut num = i32::from(world.tiles.frame_x(x, j)) / 18;
+	while num > 1 {
+		num -= 2;
+	}
+	let origin_x = x - num;
+	let mut num3 = i32::from(world.tiles.frame_y(x, j)) / 18;
+	let mut num4 = 0;
+	while num3 > 1 {
+		num3 -= 2;
+		num4 += 1;
+	}
+	let origin_y = j - num3;
+	let mut invalid = false;
+	for k in origin_x..origin_x + 2 {
+		for l in origin_y..origin_y + 2 {
+			let Some(t) = world.tiles.get(k, l) else {
+				invalid = true;
+				continue;
+			};
+			let mut num5 = i32::from(world.tiles.frame_x(k, l)) / 18;
+			while num5 > 1 {
+				num5 -= 2;
+			}
+			if !t.active
+				|| t.tile_type != 28
+				|| num5 != k - origin_x
+				|| i32::from(world.tiles.frame_y(k, l)) != (l - origin_y) * 18 + num4 * 36
+			{
+				invalid = true;
+			}
+		}
+		if !solid_tile2(world, k, origin_y + 2) {
+			invalid = true;
+		}
+	}
+	if invalid {
+		for k in origin_x..origin_x + 2 {
+			for l in origin_y..origin_y + 2 {
+				if world
+					.tiles
+					.get(k, l)
+					.is_some_and(|t| t.active && t.tile_type == 28)
+				{
+					kill_tile(world, rng, k, l);
+				}
+			}
+		}
+	}
+}
+
+/// `WorldGen.CheckStalactite` for the two-tile forms this pass can disturb.
+fn check_stalactite(world: &mut World, rng: &mut UnifiedRandom, x: i32, j: i32) {
+	let Some(tile) = world.tiles.get(x, j) else {
+		return;
+	};
+	if !tile.active || tile.tile_type != 165 {
+		return;
+	}
+	let frame_y = world.tiles.frame_y(x, j);
+	if frame_y == 72 {
+		let supported = world
+			.tiles
+			.get(x, j - 1)
+			.is_some_and(|t| t.active && is_solid(world, t.tile_type));
+		if !supported {
+			kill_tile(world, rng, x, j);
+		}
+		return;
+	}
+	if frame_y == 90 {
+		let supported = world
+			.tiles
+			.get(x, j + 1)
+			.is_some_and(|t| t.active && is_solid(world, t.tile_type));
+		if !supported {
+			kill_tile(world, rng, x, j);
+		}
+		return;
+	}
+	let base = if frame_y == 54 { j - 1 } else { j };
+	if frame_y != 36 && frame_y != 54 {
+		return;
+	}
+	let Some(lower) = world.tiles.get(x, base) else {
+		return;
+	};
+	let Some(upper) = world.tiles.get(x, base + 1) else {
+		return;
+	};
+	let supported = world
+		.tiles
+		.get(x, base + 2)
+		.is_some_and(|t| t.active && is_solid(world, t.tile_type));
+	let valid = supported
+		&& lower.active
+		&& upper.active
+		&& lower.tile_type == upper.tile_type
+		&& world.tiles.frame_x(x, base) == world.tiles.frame_x(x, base + 1);
+	if !valid {
+		if world
+			.tiles
+			.get(x, base)
+			.is_some_and(|t| t.active && t.tile_type == 165)
+		{
+			kill_tile(world, rng, x, base);
+		}
+		if world
+			.tiles
+			.get(x, base + 1)
+			.is_some_and(|t| t.active && t.tile_type == 165)
+		{
+			kill_tile(world, rng, x, base + 1);
+		}
+	}
 }
 
 /// `WorldGen.PlaceTile` for the types this pass places.
@@ -724,22 +957,25 @@ fn place_tile(
 }
 
 /// `WorldGen.PlaceSandTrap`.
-fn place_sand_trap(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32) -> bool {
+fn place_sand_trap(
+	world: &mut World,
+	rng: &mut UnifiedRandom,
+	i: i32,
+	j: i32,
+	wires: &mut std::collections::HashSet<(i32, i32)>,
+) -> bool {
 	let num = 6;
 	let num2 = 4;
 	let num3 = 25;
 	let mut k = j;
-	while !world.tiles.get(i, k).is_some_and(|tile| tile.active) && k < underworld_layer(world)
-	{
+	while !world.tiles.get(i, k).is_some_and(|tile| tile.active) && k < underworld_layer(world) {
 		k += 1;
 	}
 	if k >= underworld_layer(world) {
 		return false;
 	}
 	let support = *world.tiles.get(i, k).expect("sand trap support");
-	if !is_solid(world, support.tile_type)
-		|| world.tiles.half_brick(i, k)
-		|| top_slope(world, i, k)
+	if !is_solid(world, support.tile_type) || world.tiles.half_brick(i, k) || top_slope(world, i, k)
 	{
 		return false;
 	}
@@ -754,6 +990,9 @@ fn place_sand_trap(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32) -
 	let num6 = rng.next_range(6, 14);
 	for l in i - num3..=i + num3 {
 		for m in k - num3..k + num3 {
+			if wires.contains(&(l, m)) {
+				return false;
+			}
 			let Some(tile) = world.tiles.get(l, m) else {
 				continue;
 			};
@@ -784,7 +1023,11 @@ fn place_sand_trap(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32) -
 	}
 	for num8 in (k - 29..=k).rev() {
 		if world.tiles.get(i, num8).is_some_and(|tile| tile.active) {
-			if world.tiles.get(i, num8).is_some_and(|tile| tile.tile_type == SANDSTONE) {
+			if world
+				.tiles
+				.get(i, num8)
+				.is_some_and(|tile| tile.tile_type == SANDSTONE)
+			{
 				num4 = num8;
 				break;
 			}
@@ -800,9 +1043,11 @@ fn place_sand_trap(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32) -
 	let mut num9 = 0;
 	let num10 = (k + num4) / 2;
 	for num11 in i - num5..=i + num5 {
-		if world.tiles.get(num11, num10).is_some_and(|tile| {
-			tile.active && is_solid(world, tile.tile_type)
-		}) {
+		if world
+			.tiles
+			.get(num11, num10)
+			.is_some_and(|tile| tile.active && is_solid(world, tile.tile_type))
+		{
 			return false;
 		}
 		for num12 in num4 - num6..=num4 {
@@ -824,9 +1069,10 @@ fn place_sand_trap(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32) -
 	}
 	for num14 in i - num5 - 1..=i + num5 + 1 {
 		for num15 in num4 - num6..=num4 {
-			let flag = world.tiles.get(num14, num15).is_some_and(|tile| {
-				tile.active && is_solid(world, tile.tile_type)
-			});
+			let flag = world
+				.tiles
+				.get(num14, num15)
+				.is_some_and(|tile| tile.active && is_solid(world, tile.tile_type));
 			if num15 == num4 {
 				world.tiles.set_slope(num14, num15, 0);
 				world.tiles.set_half_brick(num14, num15, false);
@@ -837,9 +1083,10 @@ fn place_sand_trap(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32) -
 				}
 			} else if num15 == num4 - num6 {
 				clear_tile(world, num14, num15);
-				let above_solid = world.tiles.get(num14, num15 - 1).is_some_and(|t| {
-					t.active && is_solid(world, t.tile_type)
-				});
+				let above_solid = world
+					.tiles
+					.get(num14, num15 - 1)
+					.is_some_and(|t| t.active && is_solid(world, t.tile_type));
 				let tile = world.tiles.get_mut(num14, num15).expect("sand trap cell");
 				tile.active = true;
 				tile.tile_type = if flag && above_solid {
@@ -881,17 +1128,21 @@ fn place_sand_trap(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32) -
 			world.tiles.set_half_brick(left, num16, false);
 			world.tiles.set_slope(left, num16, 0);
 		}
-		if !world.tiles.get(left, num16).is_some_and(|tile| {
-			tile.active && is_solid(world, tile.tile_type)
-		}) {
+		if !world
+			.tiles
+			.get(left, num16)
+			.is_some_and(|tile| tile.active && is_solid(world, tile.tile_type))
+		{
 			let tile = world.tiles.get_mut(left, num16).expect("sand trap edge");
 			tile.active = true;
 			tile.tile_type = SANDSTONE;
 		}
 		let right = i + num5 + 2;
-		if !world.tiles.get(right, num16).is_some_and(|tile| {
-			tile.active && is_solid(world, tile.tile_type)
-		}) {
+		if !world
+			.tiles
+			.get(right, num16)
+			.is_some_and(|tile| tile.active && is_solid(world, tile.tile_type))
+		{
 			let tile = world.tiles.get_mut(right, num16).expect("sand trap edge");
 			tile.active = true;
 			tile.tile_type = SANDSTONE;
@@ -932,13 +1183,15 @@ fn place_sand_trap(world: &mut World, rng: &mut UnifiedRandom, i: i32, j: i32) -
 		}
 		for num22 in num4..=k {
 			if num20 == i && num22 <= k {
-				// wire only
+				wires.insert((i, num22));
 			}
-			if world.tiles.get(num20, num22).is_some_and(|tile| {
-				tile.active && is_solid(world, tile.tile_type)
-			}) {
+			if world
+				.tiles
+				.get(num20, num22)
+				.is_some_and(|tile| tile.active && is_solid(world, tile.tile_type))
+			{
 				if num22 < num4 + num - 4 {
-					// actuator + wire only
+					wires.insert((num20, num22));
 				} else if num22 < num21 {
 					kill_tile(world, rng, num20, num22);
 				}
@@ -963,6 +1216,7 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 	let max_x = world.tiles.width;
 	let max_y = world.tiles.height;
 	let mut boulder_pets_placed = 0;
+	let mut wires = std::collections::HashSet::new();
 
 	let mut num = f64::from(max_x) * 0.05;
 	let num2 = 1150;
@@ -975,7 +1229,10 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 				num5 = rng.next_range(200, max_x - 200);
 				num6 = rng.next_range(world.main_world_surface as i32, max_y - 210);
 			}
-			if world.tiles.get(num5, num6).is_some_and(|tile| tile.wall == 0)
+			if world
+				.tiles
+				.get(num5, num6)
+				.is_some_and(|tile| tile.wall == 0)
 				&& place_trap(world, rng, num5, num6, &mut boulder_pets_placed)
 			{
 				break;
@@ -988,10 +1245,16 @@ pub fn apply_pass(world: &mut World, rng: &mut UnifiedRandom) {
 	let mut l = 0;
 	while f64::from(l) < num {
 		for _ in 0..20000 {
-			let num7 = rng.next_range((f64::from(max_x) * 0.15) as i32, (f64::from(max_x) * 0.85) as i32);
+			let num7 = rng.next_range(
+				(f64::from(max_x) * 0.15) as i32,
+				(f64::from(max_x) * 0.85) as i32,
+			);
 			let num8 = rng.next_range(world.main_world_surface as i32 + 20, max_y - 210);
-			if world.tiles.get(num7, num8).is_some_and(|tile| tile.wall == 187)
-				&& place_sand_trap(world, rng, num7, num8)
+			if world
+				.tiles
+				.get(num7, num8)
+				.is_some_and(|tile| tile.wall == 187)
+				&& place_sand_trap(world, rng, num7, num8, &mut wires)
 			{
 				break;
 			}
@@ -1080,9 +1343,11 @@ fn place_trap(
 			return false;
 		}
 	}
-	if world.tiles.get(x2, num + 1).is_some_and(|tile| {
-		tile.active && (tile.tile_type == 48 || tile.tile_type == 232)
-	}) {
+	if world
+		.tiles
+		.get(x2, num + 1)
+		.is_some_and(|tile| tile.active && (tile.tile_type == 48 || tile.tile_type == 232))
+	{
 		return false;
 	}
 	if !can_generate_pressure_plate_at(world, x2, num) {
@@ -1107,9 +1372,10 @@ fn place_trap(
 			let mut num11 = num - rng.next_below(3);
 			let mut num10 = x2;
 			while !solid_tile(world, num10, num11)
-				&& !world.tiles.get(num10, num11).is_some_and(|tile| {
-					tile.active && matches!(tile.tile_type, 481 | 482 | 483)
-				})
+				&& !world
+					.tiles
+					.get(num10, num11)
+					.is_some_and(|tile| tile.active && matches!(tile.tile_type, 481 | 482 | 483))
 			{
 				num10 -= 1;
 				if num10 < 0 || !place_trap_can_continue(world, num10, num11) {
@@ -1119,9 +1385,10 @@ fn place_trap(
 			let num12 = num10;
 			num10 = x2;
 			while !solid_tile(world, num10, num11)
-				&& !world.tiles.get(num10, num11).is_some_and(|tile| {
-					tile.active && matches!(tile.tile_type, 481 | 482 | 483)
-				})
+				&& !world
+					.tiles
+					.get(num10, num11)
+					.is_some_and(|tile| tile.active && matches!(tile.tile_type, 481 | 482 | 483))
 			{
 				num10 += 1;
 				if num10 >= world.tiles.width || !place_trap_can_continue(world, num10, num11) {
@@ -1146,20 +1413,26 @@ fn place_trap(
 				flag4 = false;
 			}
 			if flag3
-				&& ((world.tiles.get(num12, num11).is_some_and(|tile| {
-					tile.active && matches!(tile.tile_type, 10 | 48)
-				})) || world.tiles.get(num12, num11 + 1).is_some_and(|tile| {
-					tile.active && matches!(tile.tile_type, 10 | 48)
-				}))
+				&& ((world
+					.tiles
+					.get(num12, num11)
+					.is_some_and(|tile| tile.active && matches!(tile.tile_type, 10 | 48)))
+					|| world
+						.tiles
+						.get(num12, num11 + 1)
+						.is_some_and(|tile| tile.active && matches!(tile.tile_type, 10 | 48)))
 			{
 				flag3 = false;
 			}
 			if flag4
-				&& ((world.tiles.get(num13, num11).is_some_and(|tile| {
-					tile.active && matches!(tile.tile_type, 10 | 48)
-				})) || world.tiles.get(num13, num11 + 1).is_some_and(|tile| {
-					tile.active && matches!(tile.tile_type, 10 | 48)
-				}))
+				&& ((world
+					.tiles
+					.get(num13, num11)
+					.is_some_and(|tile| tile.active && matches!(tile.tile_type, 10 | 48)))
+					|| world
+						.tiles
+						.get(num13, num11 + 1)
+						.is_some_and(|tile| tile.active && matches!(tile.tile_type, 10 | 48)))
 			{
 				flag4 = false;
 			}
@@ -1249,10 +1522,7 @@ fn place_trap(
 						if let Some(tile2) = world.tiles.get(num24, num25) {
 							if tile2.active {
 								if tile2.tile_type == 226
-									|| matches!(
-										tile2.tile_type,
-										41 | 43 | 44 | 677 | 678 | 679
-									)
+									|| matches!(tile2.tile_type, 41 | 43 | 44 | 677 | 678 | 679)
 								{
 									return false;
 								}
@@ -1315,17 +1585,13 @@ fn place_trap(
 			let max_value2 = 2;
 			let max_value3 = 3;
 			let max_value4 = 6;
-			if rng.next_below(max_value2) == 0
-				&& close_enough_to_spiders(world, num21, num22)
-			{
+			if rng.next_below(max_value2) == 0 && close_enough_to_spiders(world, num21, num22) {
 				num30 = 714;
 			} else if rng.next_below(max_value4) == 0
 				&& close_enough_to_dungeon(world, num21, num22)
 			{
 				num30 = 715;
-			} else if rng.next_below(max_value3) == 0
-				&& close_enough_to_lava(world, num21, num22)
-			{
+			} else if rng.next_below(max_value3) == 0 && close_enough_to_lava(world, num21, num22) {
 				num30 = 713;
 			} else if rng.next_below(25) == 0 {
 				num30 = 711;
@@ -1375,23 +1641,16 @@ fn place_trap(
 				tile.active = true;
 				tile.tile_type = EXPLOSIVES_TILE;
 			}
-			world.tiles.set_frame(
-				num5,
-				num6,
-				0,
-				(18 * rng.next_below(2)) as i16,
-			);
+			world
+				.tiles
+				.set_frame(num5, num6, 0, (18 * rng.next_below(2)) as i16);
 			let style = rng.next_range(2, 4);
 			place_tile(world, rng, x2, num, PRESSURE_PLATE, true, style);
 			// C# `case 2` falls through the switch to `return false`.
 			false
 		}
 		3 => {
-			if world
-				.tiles
-				.get(x2 + 1, num)
-				.is_some_and(|tile| tile.active)
-			{
+			if world.tiles.get(x2 + 1, num).is_some_and(|tile| tile.active) {
 				return false;
 			}
 			if world
@@ -1418,12 +1677,9 @@ fn place_trap(
 				let tile = world.tiles.get_mut(x2 + l, num).expect("sand trap");
 				tile.active = true;
 				tile.tile_type = GEYSER_TRAP;
-				world.tiles.set_frame(
-					x2 + l,
-					num,
-					(18 * l + 36 * num3) as i16,
-					0,
-				);
+				world
+					.tiles
+					.set_frame(x2 + l, num, (18 * l + 36 * num3) as i16, 0);
 			}
 			true
 		}

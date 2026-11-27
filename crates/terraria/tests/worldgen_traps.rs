@@ -64,7 +64,12 @@ fn traps_pass_matches_recorded_world() {
 		Ok(path) => {
 			let text = std::fs::read_to_string(path).expect("read rng state");
 			let mut lines = text.lines();
-			let inext: u64 = lines.next().expect("rng inext").trim().parse().expect("parse inext");
+			let inext: u64 = lines
+				.next()
+				.expect("rng inext")
+				.trim()
+				.parse()
+				.expect("parse inext");
 			let mut seed_array = [0i32; 56];
 			for slot in &mut seed_array {
 				*slot = lines
