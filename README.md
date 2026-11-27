@@ -10,13 +10,13 @@ Private, agent-driven port of Terraria **1.4.6.1** from C# to Rust, checked tick
 |---|---|
 | 1. Acquire source | Done locally: server decompiled with ILSpy 11.2 (`~/terraria-oracle/src/TerrariaServer1461`) |
 | 2. Determinism harness | Headless oracle with recorded input; repeated runs produce byte-identical dumps |
-| 3. Dump format | v1 frozen; Rust codec and `dump-inspect` in `crates/dump` |
-| 4. Recordings | Worldgen, walk/jump, Blue Slime AI, wooden arrow; all repeat byte-identically |
-| 5. Rust port | RNG, IDs, 29 worldgen passes, player, NPCs, projectiles; CI on Linux/Windows/macOS; controllable debug runtime |
+| 3. Dump format | v1 frozen; v2 adds frames, slope, half-brick, in-active and liquid type. The Rust codec reads both |
+| 4. Recordings | Worldgen for seed oracle-1, player movement, mining, placement, NPC AI and projectiles; all repeat byte-identically |
+| 5. Rust port | RNG, IDs, data tables, 32+ worldgen passes, player, 60+ NPC styles, projectiles, local textures, controllable debug runtime |
 
 The installed game is 1.4.6.1. tModLoader's setup is pinned to 1.4.4.9 and refuses it, so the oracle is produced by decompiling `TerrariaServer.exe` directly with ILSpy. Details in [docs/ORACLE.md](docs/ORACLE.md).
 
-CI builds and tests the Rust workspace and the shell tooling on Linux, Windows, and macOS on every push.
+CI is configured for Linux, Windows, and macOS. GitHub Actions is currently blocked by an account billing/spending-limit failure, so the local `cargo test --workspace` and shell checks are the active gate.
 
 ## Foundation progress
 
