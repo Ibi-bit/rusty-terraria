@@ -456,7 +456,7 @@ fn grow_epic_tree(world: &mut World, rng: &mut UnifiedRandom, i: i32, y: i32) ->
 }
 
 /// `WorldGen.GrowTree`.
-fn grow_tree(world: &mut World, rng: &mut UnifiedRandom, i: i32, y: i32) -> bool {
+pub(super) fn grow_tree(world: &mut World, rng: &mut UnifiedRandom, i: i32, y: i32) -> bool {
 	let mut j = y;
 	while active(world, i, j) && tile_type(world, i, j) == 20 {
 		j += 1;
