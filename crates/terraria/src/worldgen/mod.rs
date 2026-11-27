@@ -30,6 +30,7 @@ pub mod gravitating_sand_cleanup;
 pub mod ice_biome;
 pub mod jungle;
 pub mod lakes;
+pub mod living_tree_walls;
 pub mod marble;
 pub mod mountain_cave_openings;
 pub mod mountain_caves;
