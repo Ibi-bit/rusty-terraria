@@ -371,6 +371,13 @@ impl Npc {
 		Self::from_stats(npc::DD2_OGRE_T3, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.DD2ETerniaCrystal` (`type 548`,
+	/// `aiStyle 105`).
+	#[must_use]
+	pub fn dd2_eternia_crystal(position: Vec2) -> Self {
+		Self::from_stats(npc::DD2_ETERNIA_CRYSTAL, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.LunarTowerVortex` (`type 422`,
 	/// `aiStyle 94`).
 	#[must_use]
@@ -1505,6 +1512,7 @@ impl Npc {
 			101 => self.ai_101_ancient_doom(world),
 			102 => self.ai_102_sand_elemental(world),
 			103 => self.ai_103_sand_shark(world),
+			105 => self.ai_105_dd2_eternia_crystal(world),
 			107 => self.ai_107_improved_walkers(world),
 			110 => self.ai_110_betsy(world),
 			117 => self.ai_117_blood_nautilus(world),
@@ -10735,6 +10743,72 @@ impl Npc {
 				self.velocity = normalize(self.velocity);
 				self.velocity.x *= num1326;
 				self.velocity.y *= num1326;
+			}
+		}
+	}
+
+	/// The inline `aiStyle == 105` block of `NPC.AI` for the Dd2 Eternia
+	/// Crystal (`NPCID.DD2ETerniaCrystal`, `type 548`).
+	///
+	/// `ai[1]` selects the scene: 0 counts `ai[0]` down and resets it to 180
+	/// while the crystal stands, 1 plays the loss fade and 2 the win hover.
+	/// The recorded run only reaches scene 0: the crystal drops, lands and
+	/// counts down while the portals it spawned hold the arena.
+	///
+	/// shortcut: the `Lighting.AddLight` glow, `netUpdate`, the
+	/// `StrayMethods.CheckArenaScore` portal spawns and the win/loss dust,
+	/// sounds, `MoonlordDeathDrama.RequestLight` light, `DD2Event` calls and
+	/// projectile bursts are presentation or child-entity effects that never
+	/// feed back into this NPC's position, velocity or `ai` counters;
+	/// `dontTakeDamageFromHostiles` and `dontTakeDamage` are write-only here.
+	fn ai_105_dd2_eternia_crystal(&mut self, world: &mut World) {
+		if self.ai[1] == 0.0 {
+			if self.ai[0] > 0.0 {
+				self.ai[0] -= 1.0;
+			}
+			if self.ai[0] == 0.0 {
+				self.ai[0] = 180.0;
+				if self.local_ai[0] == 0.0 && world.net_mode != 1 {
+					// `StrayMethods.CheckArenaScore` then two type-549 portal
+					// spawns at the arena ends; neither touches this NPC's own
+					// state, and `localAI[0] = 1f` runs right after.
+					self.local_ai[0] = 1.0;
+				}
+			}
+		} else if self.ai[1] == 2.0 {
+			// The win scene: the crystal heals to full and hovers. The
+			// `ai[0] == 3f` victory sweep is presentation-only.
+			self.life = self.life_max;
+			self.ai[0] += 1.0;
+			self.no_gravity = true;
+			if self.ai[0] <= 120.0 {
+				let num = self.ai[0] / 120.0;
+				self.velocity.y =
+					((num * (std::f32::consts::PI * 2.0)) as f64).cos() as f32 * 0.25 - 0.25;
+			} else {
+				self.velocity.y = 0.0;
+			}
+			if self.ai[0] >= 600.0 {
+				self.life = 0;
+				self.active = false;
+			}
+		} else if self.ai[1] == 1.0 {
+			// The loss scene: the crystal heals to full and fades out. The
+			// `ai[0] == 0f` loss report is presentation-only.
+			self.life = self.life_max;
+			self.ai[0] += 1.0;
+			if self.ai[0] < 96.0 {
+				self.velocity.y = lerp_scalar(0.0, -1.0, self.ai[0] / 96.0);
+			}
+			if self.ai[0] >= 96.0 {
+				self.alpha += 50.0;
+				if self.alpha > 255.0 {
+					self.alpha = 255.0;
+				}
+			}
+			if self.ai[0] >= 600.0 {
+				self.life = 0;
+				self.active = false;
 			}
 		}
 	}
