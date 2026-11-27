@@ -49,6 +49,28 @@ Steam, audio, and rendering code still compiles but is not exercised headlessly.
 
 `-player` switches to the player-physics loop: one god-mode player at the spawn point, stepping `Player.Update(0)` once per tick. Without `-input` it walks left; with `-input` it applies the CSV frame for each tick.
 
+`-place` runs the placement loop. `-place-tile <id>` selects the tile type
+(default `0`, dirt) and is passed straight to `WorldGen.PlaceTile`; the
+player stands three tiles left of the target and the target is dug every
+tick. Non-zero types use a wider target search: flat solid ground, clear
+space for the object above it, and a 2-wide footprint for the chest. A door
+also gets a dirt ceiling at `ground - 4`, because the vanilla placement path
+requires solid tiles above and below. The chosen coordinates are printed as
+`oracle: place tile=<id> target=<x>,<y> ground=<y>`.
+
+Place mode writes `tiles-initial.trtl` (before the tick loop) and
+`tiles-placed.trtl` (after it) in TRTL v2 next to the per-tick dumps. The v2
+records carry the full tile state, including `frameX`/`frameY`/`slope`/
+`halfBrick`/`inActive`/`liquidType`; those fields are not part of the per-tick
+`tile_hash`. Recorded object cases:
+
+```bash
+./scripts/run-oracle.sh /tmp/place-10-a --place-tile 10 21   # door
+./scripts/run-oracle.sh /tmp/place-21-a --place-tile 21 21   # chest
+./scripts/run-oracle.sh /tmp/place-19-a --place-tile 19 21   # platform
+./scripts/run-oracle.sh /tmp/place-15-a --place-tile 15 21   # chair
+```
+
 Each dump is a self-contained v1 file under `$ORACLE_DUMP_DIR`:
 
 ```
@@ -70,6 +92,16 @@ diff -rq /tmp/dumps-a /tmp/dumps-b
 ```
 
 Expected: no output. The tile hash is printed before the tick loop and must also match.
+
+The object-placement recordings use the same check with a 21-tick run. Repeat
+the first command with `/tmp/place-<id>-b`, then `diff -rq` the two directories;
+the TRTL v2 snapshots must also be identical:
+
+```bash
+./scripts/run-oracle.sh /tmp/place-10-a --place-tile 10 21
+./scripts/run-oracle.sh /tmp/place-10-b --place-tile 10 21
+diff -rq /tmp/place-10-a /tmp/place-10-b
+```
 
 ## Remaining work
 

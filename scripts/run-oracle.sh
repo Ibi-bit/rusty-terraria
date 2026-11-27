@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run the headless oracle and write one dump per tick.
-# Usage: scripts/run-oracle.sh [dump-dir] [input.csv] [ticks]
+# Usage: scripts/run-oracle.sh [dump-dir] [input.csv|scenario] [ticks]
+#   scenario: --place-tile N | --place-tile=N | --place | --mine | --npc[=N]
+#             | --projectile[=N] | --projground
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -16,6 +18,11 @@ command -v mono >/dev/null 2>&1 || die "mono not found"
 dumps="${1:-$oracle/dumps/smoke}"
 input="${2:-}"
 ticks="${3:-100}"
+if [ "$input" = "--place-tile" ]; then
+	[ -n "${3:-}" ] || die "--place-tile needs a tile id"
+	input="--place-tile=$3"
+	ticks="${4:-100}"
+fi
 mkdir -p "$dumps"
 rm -f "$dumps"/tick-*.bin
 
@@ -34,6 +41,8 @@ rm -f "$dumps"/tick-*.bin
 		args+=(-projground)
 	elif [ "$input" = "--mine" ]; then
 		args+=(-mine)
+	elif [[ "$input" == --place-tile=* ]]; then
+		args+=(-place -place-tile "${input#--place-tile=}")
 	elif [ "$input" = "--place" ]; then
 		args+=(-place)
 	elif [ -n "$input" ]; then
