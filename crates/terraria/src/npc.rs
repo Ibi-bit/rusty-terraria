@@ -619,6 +619,12 @@ impl Npc {
 		Self::from_stats(npc::BLOOD_NAUTILUS, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.HallowBoss` (`type 636`, `aiStyle 120`).
+	#[must_use]
+	pub fn hallow_boss(position: Vec2) -> Self {
+		Self::from_stats(npc::HALLOW_BOSS, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.QueenSlimeBoss` (`type 657`, `aiStyle 121`).
 	#[must_use]
 	pub fn queen_slime_boss(position: Vec2) -> Self {
@@ -1494,6 +1500,7 @@ impl Npc {
 			107 => self.ai_107_improved_walkers(world),
 			110 => self.ai_110_betsy(world),
 			117 => self.ai_117_blood_nautilus(world),
+			120 => self.ai_120_hallow_boss(world),
 			121 => self.ai_121_queen_slime_boss(world),
 			122 => self.ai_122_pirate_ghost(world),
 			123 => self.ai_123_deerclops(world),
@@ -16116,6 +16123,55 @@ impl Npc {
 		}
 		if num47 != 0.0 {
 			self.rotation = angle_towards(self.rotation, num46, num47);
+		}
+	}
+
+	/// `AI_120_HallowBoss` (`NPC type 636`), restricted to the opening
+	/// `ai[0] == 0` phase the recording reaches before tick 180.
+	///
+	/// The phase runs the enrage tag, the `(0, 5)` velocity drop with its
+	/// death-aurora spawn, the 0.95 damping and the phase counter. The dust,
+	/// sound, `Opacity`, `dontTakeDamage`/`damage`/`defense` and light writes
+	/// do not feed the dumped fields.
+	///
+	/// shortcut: the `ai[0] == 1..13` attack states, projectile patterns,
+	/// `SimpleFlyMovement`, `AI_120_HallowBoss_DashTo`, the remix-world
+	/// enrage check and the post-state tail are not ported; the recording
+	/// stays in `ai[0] == 0` for all 101 ticks.
+	fn ai_120_hallow_boss(&mut self, world: &mut World) {
+		let flag4 = world.day_time;
+		if self.life == self.life_max && flag4 && !matches!(self.ai[3] as i32, 2 | 3) {
+			self.ai[3] += 2.0;
+		}
+
+		match self.ai[0] as i32 {
+			0 => {
+				if self.ai[1] == 0.0 {
+					self.velocity = Vec2::new(0.0, 5.0);
+					if world.net_mode != 1 {
+						let center = self.center();
+						spawn_npc_projectile(
+							world,
+							Vec2::new(center.x, center.y - 80.0),
+							Vec2::ZERO,
+							874,
+							0,
+							[0.0, 0.0],
+						);
+					}
+				}
+				self.velocity = Vec2::new(self.velocity.x * 0.95, self.velocity.y * 0.95);
+				self.ai[1] += 1.0;
+				if self.ai[1] >= 180.0 {
+					if flag4 && !matches!(self.ai[3] as i32, 2 | 3) {
+						self.ai[3] += 2.0;
+					}
+					self.ai[0] = 1.0;
+					self.ai[1] = 0.0;
+					self.target_closest(world);
+				}
+			}
+			_ => {}
 		}
 	}
 
