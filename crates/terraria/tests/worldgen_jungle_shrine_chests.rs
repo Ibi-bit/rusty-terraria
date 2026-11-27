@@ -3,7 +3,7 @@
 //! Replays only the pass on the pre-pass snapshot `/tmp/wg61-v2-a.trtl` and
 //! compares with the post-pass snapshot `/tmp/wg62-v2-a.trtl`
 //! (`c0b2552776a02448`). The `JungleShrines` pass is replayed on its own
-//! recorded base `/tmp/wg48-a.trtl` to reconstruct `GenVars.JChestX/Y`.
+//! recorded base `/tmp/wg48-v2-a.trtl` to reconstruct `GenVars.JChestX/Y`.
 //!
 //! `ORACLE_WORLDGEN`/`ORACLE_WORLDGEN_BASE` override the snapshots.
 
@@ -125,7 +125,7 @@ fn jungle_shrine_chests_pass_matches_recorded_world() {
 	let shrine_base = TileGrid::from_trtl(
 		&std::fs::read(
 			std::env::var("ORACLE_WORLDGEN_SHRINES_BASE")
-				.unwrap_or_else(|_| "/tmp/wg48-a.trtl".to_owned()),
+				.unwrap_or_else(|_| "/tmp/wg48-v2-a.trtl".to_owned()),
 		)
 		.expect("read shrine base snapshot"),
 	)
