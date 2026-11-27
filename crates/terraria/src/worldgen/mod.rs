@@ -16,6 +16,7 @@ pub mod altars;
 pub mod beaches;
 pub mod bee_larva;
 pub mod beehives;
+pub mod broken_traps;
 pub mod cave_wall_variety;
 pub mod clay;
 pub mod corruption;
@@ -253,6 +254,9 @@ pub struct World {
 	/// `Main.tileSolid[484]`, which the Desert pass clears before placing the
 	/// rolling cactus.
 	pub solid_484: bool,
+	/// Wire and actuator bits. TRTL v2 does not carry them; recorded replays
+	/// load the oracle sidecar into this grid.
+	pub wires: Option<broken_traps::WireGrid>,
 }
 
 impl World {
@@ -319,6 +323,7 @@ impl World {
 			main_rock_layer: 0.0,
 			seed,
 			solid_484: true,
+			wires: None,
 		}
 	}
 }
