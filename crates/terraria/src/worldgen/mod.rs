@@ -26,6 +26,7 @@ pub mod dirt_wall_cleanup;
 pub mod dirt_walls;
 pub mod enclosed_cave_walls;
 pub mod dunes;
+pub mod fallen_logs;
 pub mod floating_island_houses;
 pub mod floating_islands;
 pub mod fragile_ice;
