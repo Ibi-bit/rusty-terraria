@@ -49,6 +49,31 @@ Steam, audio, and rendering code still compiles but is not exercised headlessly.
 
 `-player` switches to the player-physics loop: one god-mode player at the spawn point, stepping `Player.Update(0)` once per tick. Without `-input` it walks left; with `-input` it applies the CSV frame for each tick.
 
+`-rng-out <path>` writes `WorldGen.genRand` after the `-worldgen-stop`
+point: `inext` on the first line, then the 56 `SeedArray` ints, one
+decimal value per line. It is a text sidecar for replaying RNG-heavy
+worldgen passes and does not change the tile hash or dumps.
+
+The snapshot and RNG sidecar can be produced together:
+
+```bash
+./scripts/run-oracle.sh /tmp/wg76 --worldgen-stop=76
+# /tmp/wg76/tiles.trtl and /tmp/wg76/rng.txt
+```
+
+The direct command, checked against the pinned snapshot `wg76-v2-a.trtl`
+(sha256 `7d191a75...`):
+
+```bash
+cd /tmp/sv-rng
+TERRARIA_DIR=... mono bin/Debug/net40/TerrariaServer.exe -oracle -nogns \
+  -seed oracle-1 -worldgen-seed oracle-1 -worldgen-stop 76 \
+  -tiles /tmp/rngcheck.trtl -rng-out /tmp/wg76.rng
+```
+
+Run it twice; the two `.rng` files must be byte-identical.
+
+
 `-place` runs the placement loop. `-place-tile <id>` selects the tile type
 (default `0`, dirt) and is passed straight to `WorldGen.PlaceTile`; the
 player stands three tiles left of the target and the target is dug every
@@ -107,7 +132,7 @@ diff -rq /tmp/place-10-a /tmp/place-10-b
 
 - More input scenarios: jump heights, slopes, platforms, liquids, and item use.
 - Only Blue Slime (NPC type 1) and wooden arrows have been recorded so far; add per-AI-style scenarios next.
-- Per-phase RNG state is not yet in the dump header; only the restored global `Main.rand` is. Add the `_rngs` streams before AI tests depend on them.
+- Per-phase RNG state is not yet in the per-tick dump header; only the restored global `Main.rand` is. Worldgen passes get a separate `-rng-out` sidecar. Add the `_rngs` streams before AI tests depend on them.
 - Wall-clock reads still exist in presentation code. Dumps are stable over 100 ticks, but longer runs and time-of-day paths need verification.
 - The `netMode`/`gameMode` fields are writer invariants only; they are not validated by the decoder.
 - The tile grid port is verified against the oracle hash `410a759db4d151e4`; its fixture is local and never committed.
