@@ -35,6 +35,7 @@ pub mod ice_biome;
 pub mod jungle;
 pub mod jungle_shrines;
 pub mod lakes;
+pub mod life_crystals;
 pub mod lihzahrd_temple;
 pub mod living_tree_walls;
 pub mod living_trees;
