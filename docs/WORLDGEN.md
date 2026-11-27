@@ -77,6 +77,24 @@ deterministic:
 | 48 | Beehives | `66f2fd337371efa5` |
 | 49 | Jungle Shrines | `73347fc97235a46f` |
 | 50 | Settle Liquids | `fd95021654e5bbd4` |
+| 51 | Remove Surface Water Above Sand | `2105f63852e5bbd4` |
+| 52 | Oasis | `78f65bbc38b55e1a` |
+| 53 | Shell Piles Marble Piles And Spike Pits | `b3f9384830888598` |
+| 54 | Smooth World | `31c2cfbead53fc09` |
+| 55 | Waterfalls | `31c2cfbead53fc09` (v2 frames differ) |
+| 56 | Fragile Ice Over Ice Biome Water | `836482592999ac42` |
+| 57 | Cave Wall Variety | `14f1ea48d4e3ac42` |
+| 58 | Life Crystals | `61c53704434c8f60` |
+| 59 | Statues | `5366bb83845835ff` |
+| 60 | Underground Houses And Buried Chests | `b6809c149fd86e86` |
+| 61 | Surface Chests | `7817537a7ad97ec0` |
+| 62 | Chests In Jungle Shrines | `c0b2552776a02448` |
+| 63 | Water Chests | `652f468b8fd98a02` |
+| 64 | Spider Caves | `7694d4ace9766480` |
+| 65 | Gem Caves | `781318170d807c26` |
+| 66 | Moss And Moss Caves | `d9eecc4d4fe469fe` |
+
+Rows 63-66 use v2 snapshots; row 55 has the same legacy hash as row 54 but different v2 frames.
 
 Desert Biome (20, `a27fb0f05c001287`) is recorded but unported.
 
