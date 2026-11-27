@@ -60,6 +60,7 @@ pub mod shell_piles;
 pub mod shimmer;
 pub mod silt;
 pub mod small_holes;
+pub mod smooth_world;
 pub mod spider_caves;
 pub mod statues;
 pub mod stone_to_ice;
