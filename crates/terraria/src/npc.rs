@@ -964,6 +964,13 @@ impl Npc {
 		Self::from_stats(npc::STARDUST_CELL_BIG, position)
 	}
 
+	/// `NPC.SetDefaults` for `NPCID.StardustJellyfishBig` (`type 407`,
+	/// `aiStyle 96`).
+	#[must_use]
+	pub fn stardust_jellyfish_big(position: Vec2) -> Self {
+		Self::from_stats(npc::STARDUST_JELLYFISH_BIG, position)
+	}
+
 	/// `NPC.SetDefaults` for `NPCID.SolarCorite` (`type 418`, `aiStyle 74`).
 	#[must_use]
 	pub fn solar_corite(position: Vec2) -> Self {
@@ -1487,6 +1494,7 @@ impl Npc {
 			88 => self.ai_088_mothron(world),
 			91 => self.ai_091_granite_flyer(world),
 			94 => self.ai_094_lunar_tower_vortex(world),
+			96 => self.ai_096_stardust_jellyfish_big(world),
 			100 => self.ai_100_ancient_light(world),
 			101 => self.ai_101_ancient_doom(world),
 			102 => self.ai_102_sand_elemental(world),
@@ -11246,6 +11254,53 @@ impl Npc {
 					}
 				}
 			}
+		}
+	}
+
+	fn ai_096_stardust_jellyfish_big(&mut self, world: &mut World) {
+		let num1403 = 5.0f32;
+		let move_speed = 0.15f32;
+		self.target_closest(world);
+		let mut desired_velocity = Vec2::new(
+			player_center(world).x - self.center().x,
+			player_center(world).y - self.center().y - 250.0,
+		);
+		let num1404 = vector_length(desired_velocity);
+		if num1404 < 20.0 {
+			desired_velocity = self.velocity;
+		} else if num1404 < 40.0 {
+			desired_velocity = multiply(normalize(desired_velocity), num1403 * 0.35);
+		} else if num1404 < 80.0 {
+			desired_velocity = multiply(normalize(desired_velocity), num1403 * 0.65);
+		} else {
+			desired_velocity = multiply(normalize(desired_velocity), num1403);
+		}
+		steer_axis(&mut self.velocity.x, desired_velocity.x, move_speed);
+		steer_axis(&mut self.velocity.y, desired_velocity.y, move_speed);
+		self.rotation = self.velocity.x * 0.1;
+		self.ai[0] += 1.0;
+		if self.ai[0] < 70.0 {
+			return;
+		}
+		self.ai[0] = 0.0;
+		if world.net_mode != 1 {
+			let max_radians = 1.5707963705062866f64;
+			let mut vector198 = Vec2::ZERO;
+			while vector198.x.abs() < 1.5 {
+				let angle = world.rng.next_double() * max_radians
+					- world.rng.next_double() * max_radians;
+				let sin = angle.sin() as f32;
+				let cos = angle.cos() as f32;
+				vector198 = Vec2::new(-sin * 5.0, cos * 3.0);
+			}
+			spawn_npc_projectile(
+				world,
+				self.center(),
+				vector198,
+				539,
+				60,
+				[0.0, world.current_npc as f32],
+			);
 		}
 	}
 
