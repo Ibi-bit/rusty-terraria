@@ -36,6 +36,7 @@ pub mod gem_caves;
 pub mod gems;
 pub mod granite;
 pub mod grass;
+pub mod grass_plants;
 pub mod gravitating_sand_cleanup;
 pub mod hellforges;
 pub mod ice_biome;
