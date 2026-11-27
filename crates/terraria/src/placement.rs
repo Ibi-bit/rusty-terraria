@@ -99,7 +99,7 @@ fn tile_type_at(world: &TileGrid, x: i32, y: i32) -> u16 {
 
 /// `WorldGen.SolidTile`: active solid, not a top-only solid, not a half brick,
 /// not sloped, not inactive.
-fn solid_tile(world: &TileGrid, x: i32, y: i32) -> bool {
+pub(crate) fn solid_tile(world: &TileGrid, x: i32, y: i32) -> bool {
     let Some(tile) = tile_at(world, x, y) else {
         return true;
     };
