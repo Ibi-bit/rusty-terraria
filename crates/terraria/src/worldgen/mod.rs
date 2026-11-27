@@ -40,6 +40,7 @@ pub mod lihzahrd_temple;
 pub mod living_tree_walls;
 pub mod living_trees;
 pub mod marble;
+pub mod moss_caves;
 pub mod mountain_cave_openings;
 pub mod mountain_caves;
 pub mod mud_caves_to_jungle_grass;
