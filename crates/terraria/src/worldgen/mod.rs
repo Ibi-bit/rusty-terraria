@@ -31,6 +31,7 @@ pub mod grass;
 pub mod gravitating_sand_cleanup;
 pub mod ice_biome;
 pub mod jungle;
+pub mod jungle_shrines;
 pub mod lakes;
 pub mod living_tree_walls;
 pub mod marble;
@@ -140,6 +141,8 @@ pub struct GenVars {
 	pub gold: u16,
 	/// `WorldGen.crimson`, choosing crimstone (`204`) or ebonstone (`22`).
 	pub crimson: bool,
+	/// `GenVars.jungleHut`, the shrine tile type set by `Reset`.
+	pub jungle_hut: u16,
 	/// `GenVars.numOceanCaveTreasure` and `GenVars.oceanCaveTreasure`, consumed
 	/// by the later treasure pass.
 	pub num_ocean_cave_treasure: usize,
@@ -204,6 +207,7 @@ impl World {
 				silver: reset.silver,
 				gold: reset.gold,
 				crimson: reset.crimson,
+				jungle_hut: reset.jungle_hut,
 				desert_hive_high: height,
 				desert_hive_low: 0,
 				desert_hive_left: width,
