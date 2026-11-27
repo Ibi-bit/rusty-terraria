@@ -1415,6 +1415,12 @@ fn make_temple(world: &mut World, rng: &mut UnifiedRandom, x: i32, y: i32) {
             num100 -= 1.0;
         }
     }
+
+    world.gen.t_left = num45;
+    world.gen.t_right = num46;
+    world.gen.t_top = num47;
+    world.gen.t_bottom = num48;
+    world.gen.t_rooms = num2;
 }
 
 /// `WorldGen.templePather` with the pass RNG.

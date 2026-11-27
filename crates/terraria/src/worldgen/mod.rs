@@ -39,6 +39,7 @@ pub mod jungle_shrines;
 pub mod lakes;
 pub mod life_crystals;
 pub mod lihzahrd_temple;
+pub mod lihzahrd_temple_part2;
 pub mod living_tree_walls;
 pub mod living_trees;
 pub mod marble;
@@ -180,6 +181,13 @@ pub struct GenVars {
 	pub floating_island_house_x: Vec<i32>,
 	pub floating_island_house_y: Vec<i32>,
 	pub floating_island_style: Vec<i32>,
+	/// `GenVars.tLeft`/`tRight`/`tTop`/`tBottom`/`tRooms`, written by
+	/// `makeTemple` and read by `LihzahrdTemplePart2`.
+	pub t_left: i32,
+	pub t_right: i32,
+	pub t_top: i32,
+	pub t_bottom: i32,
+	pub t_rooms: i32,
 }
 
 /// Worldgen state for the implemented passes.
