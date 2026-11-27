@@ -10,7 +10,18 @@ cd /tmp/sv
 TERRARIA_DIR=~/.local/share/Steam/steamapps/common/Terraria \
   mono bin/Debug/net40/TerrariaServer.exe -oracle -nogns \
   -seed oracle-1 -worldgen-seed oracle-1 \
-  -worldgen-stop 1 -tiles /tmp/wg1.trtl
+  -worldgen-stop 1 -tiles /tmp/wg1.trtl -rng-out /tmp/wg1.rng
+```
+
+`-rng-out` writes the `WorldGen.genRand` state after the stop point:
+`inext` on the first line, then the 56 `SeedArray` ints. Use it to replay
+passes that depend on the RNG cursor.
+
+The harness script does the same without spelling out the flags:
+
+```sh
+./scripts/run-oracle.sh /tmp/wg1 --worldgen-stop=1
+# /tmp/wg1/tiles.trtl and /tmp/wg1/rng.txt
 ```
 
 `-worldgen-seed` is required. Without it the oracle generates a random world

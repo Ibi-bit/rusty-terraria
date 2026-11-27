@@ -3,6 +3,7 @@
 # Usage: scripts/run-oracle.sh [dump-dir] [input.csv|scenario] [ticks]
 #   scenario: --place-tile N | --place-tile=N | --place | --mine | --npc[=N]
 #             | --projectile[=N] | --projground
+#             | --worldgen-stop N | --worldgen-stop=N (writes tiles.trtl and rng.txt)
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -23,13 +24,27 @@ if [ "$input" = "--place-tile" ]; then
 	input="--place-tile=$3"
 	ticks="${4:-100}"
 fi
+worldgen_stop=""
+if [ "$input" = "--worldgen-stop" ]; then
+	[ -n "${3:-}" ] || die "--worldgen-stop needs a pass count"
+	worldgen_stop="$3"
+elif [[ "$input" == --worldgen-stop=* ]]; then
+	worldgen_stop="${input#--worldgen-stop=}"
+fi
 mkdir -p "$dumps"
 rm -f "$dumps"/tick-*.bin
+
+worldgen_outdir=""
+if [ -n "$worldgen_stop" ]; then
+	worldgen_outdir=$(cd "$dumps" && pwd)
+fi
 
 (
 	cd "$(dirname "$exe")"
 	args=(-nogns -oracle -ticks "$ticks")
-	if [ "$input" = "--npc" ]; then
+	if [ -n "$worldgen_stop" ]; then
+		args+=(-seed oracle-1 -worldgen-seed oracle-1 -worldgen-stop "$worldgen_stop" -tiles "$worldgen_outdir/tiles.trtl" -rng-out "$worldgen_outdir/rng.txt")
+	elif [ "$input" = "--npc" ]; then
 		args+=(-npc)
 	elif [[ "$input" == --npc=* ]]; then
 		args+=(-npc -npc-type "${input#--npc=}")
@@ -53,6 +68,11 @@ rm -f "$dumps"/tick-*.bin
 	fi
 	ORACLE_DUMP_DIR="$dumps" mono TerrariaServer.exe "${args[@]}"
 )
+
+if [ -n "$worldgen_stop" ]; then
+	echo "wrote $worldgen_outdir/tiles.trtl and $worldgen_outdir/rng.txt"
+	exit 0
+fi
 
 count=$(find "$dumps" -name 'tick-*.bin' | wc -l)
 [ "$count" -gt 0 ] || die "oracle wrote no dumps"
