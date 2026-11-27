@@ -14,6 +14,7 @@
 pub mod alchemy_herbs;
 pub mod altars;
 pub mod beaches;
+pub mod bee_larva;
 pub mod beehives;
 pub mod cave_wall_variety;
 pub mod clay;
@@ -189,6 +190,11 @@ pub struct GenVars {
 	pub crimson: bool,
 	/// `GenVars.jungleHut`, the shrine tile type set by `Reset`.
 	pub jungle_hut: u16,
+	/// `GenVars.numLarva`, `GenVars.larvaX` and `GenVars.larvaY` (100
+	/// entries), written by `Beehives` and consumed by `BeeLarvaInBeehives`.
+	pub num_larva: usize,
+	pub larva_x: Vec<i32>,
+	pub larva_y: Vec<i32>,
 	/// `GenVars.numJChests`, `JChestX` and `JChestY` (100 entries), written by
 	/// `JungleShrines` and consumed by `ChestsInJungleShrines`.
 	pub num_jungle_chests: i32,
@@ -280,6 +286,8 @@ impl World {
 				jungle_max_x: -1,
 				jungle_chest_x: vec![0; 100],
 				jungle_chest_y: vec![0; 100],
+				larva_x: vec![0; 100],
+				larva_y: vec![0; 100],
 				desert_hive_high: height,
 				desert_hive_low: 0,
 				desert_hive_left: width,

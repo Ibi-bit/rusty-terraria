@@ -354,6 +354,13 @@ fn create_dent_for_honey_fall(world: &mut World, x: i32, y: i32, dir: i32) {
 fn create_stand_for_larva(world: &mut World, x: f64, y: f64) {
 	let max_x = world.tiles.width;
 	let max_y = world.tiles.height;
+	let index = world.gen.num_larva;
+	world.gen.larva_x[index] = (x as i32).clamp(5, max_x - 5);
+	world.gen.larva_y[index] = (y as i32).clamp(5, max_y - 5);
+	world.gen.num_larva += 1;
+	if world.gen.num_larva >= world.gen.larva_x.len() {
+		world.gen.num_larva = world.gen.larva_x.len() - 1;
+	}
 	let num = x as i32;
 	let num2 = y as i32;
 	let mut i = num - 1;
