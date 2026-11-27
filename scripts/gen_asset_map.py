@@ -32,6 +32,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--images", default="assets/images")
     parser.add_argument("--out", default="assets/asset-map.tsv")
+    parser.add_argument("--missing-out", default="assets/asset-missing.tsv")
     args = parser.parse_args()
 
     images = Path(args.images)
@@ -39,12 +40,14 @@ def main() -> None:
         raise SystemExit(f"missing {images}; run scripts/extract-assets.sh")
 
     rows = []
-    for path in sorted(images.glob("*.png")):
-        match = NAME_RE.match(path.stem)
-        if not match:
+    for path in sorted(images.rglob("*.png")):
+        rel = path.relative_to(images).as_posix()
+        match = NAME_RE.match(path.stem) if "/" not in rel else None
+        width, height = png_size(path)
+        if match is None:
+            rows.append(("other", -1, rel, width, height, width, height, 1, 1))
             continue
         kind, frame_w, frame_h, stride_x, stride_y = KINDS[match.group(1)]
-        width, height = png_size(path)
         if frame_w is None:
             frame_w, frame_h = width, height
             stride_x, stride_y = width, height
@@ -72,15 +75,46 @@ def main() -> None:
             f.write("\t".join(str(value) for value in row) + "\n")
 
     counts = {}
+    present = {}
     for row in rows:
-        counts[row[0]] = counts.get(row[0], 0) + 1
-    print(f"{out}: {len(rows)} textures")
+        kind = row[0]
+        counts[kind] = counts.get(kind, 0) + 1
+        present.setdefault(kind, set()).add(row[1])
+
+    missing = []
+    for kind, expected in (
+        ("tile", 754),
+        ("wall", 367),
+        ("npc", 697),
+        ("item", 6196),
+        ("projectile", 1137),
+    ):
+        for texture_id in range(expected):
+            if texture_id not in present.get(kind, set()):
+                missing.append((kind, texture_id))
+    missing_out = Path(args.missing_out)
+    missing_out.parent.mkdir(parents=True, exist_ok=True)
+    with missing_out.open("w") as f:
+        f.write("kind\tid\n")
+        for kind, texture_id in missing:
+            f.write(f"{kind}\t{texture_id}\n")
+
+    print(f"{out}: {len(rows)} textures from {len(list(images.rglob('*.png')))} PNGs")
     for kind in sorted(counts):
         print(f"  {kind}: {counts[kind]}")
-    for kind, expected in (("tile", 754), ("wall", 367), ("npc", 697), ("item", 6196), ("projectile", 1137)):
-        missing = expected - counts.get(kind, 0)
-        if missing:
-            print(f"  missing {kind}: {missing}/{expected}")
+    print(f"{missing_out}: {len(missing)} IDs without a texture")
+    for kind, count in sorted(
+        {
+            "tile": 754,
+            "wall": 367,
+            "npc": 697,
+            "item": 6196,
+            "projectile": 1137,
+        }.items()
+    ):
+        kind_missing = sum(1 for m in missing if m[0] == kind)
+        if kind_missing:
+            print(f"  missing {kind}: {kind_missing}/{count}")
 
 
 if __name__ == "__main__":

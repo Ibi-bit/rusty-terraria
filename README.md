@@ -90,8 +90,9 @@ ID-to-texture manifest under `assets/`:
 `assets/` is gitignored and never committed. The viewer reads
 `assets/images/Tiles_<id>.png` and `Wall_<id>.png`, picks the most opaque frame
 of each sheet, and falls back to the palette for missing textures. The manifest
-`assets/asset-map.tsv` also covers NPC, item and projectile sprites for later
-renderers.
+`assets/asset-map.tsv` covers every extracted PNG: tile, wall, NPC, item,
+projectile, and all other UI/background sheets. `assets/asset-missing.tsv`
+lists the 64 IDs that have no texture in 1.4.6.1.
 
 ```bash
 cargo run -p terraria-view --release -- /tmp/wg30-a.trtl
