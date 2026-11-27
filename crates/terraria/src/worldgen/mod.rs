@@ -13,6 +13,7 @@
 
 pub mod altars;
 pub mod beaches;
+pub mod beehives;
 pub mod clay;
 pub mod corruption;
 pub mod desert;
