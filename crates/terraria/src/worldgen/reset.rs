@@ -39,6 +39,8 @@ pub struct ResetValues {
 	pub gold: u16,
 	/// `WorldGen.crimson`, choosing crimstone (`204`) or ebonstone (`22`).
 	pub crimson: bool,
+	/// `GenVars.jungleHut`: the shrine's tile type after Reset maps the draw.
+	pub jungle_hut: u16,
 }
 
 /// Returns `(leftBeachEnd, rightBeachStart)` after resetting `Main.rand`.
@@ -51,7 +53,13 @@ pub fn beach_bounds(seed: i32, width: i32) -> (i32, i32) {
 pub fn reset_values(seed: i32, width: i32) -> ResetValues {
 	let mut rng = UnifiedRandom::new(seed);
 
-	rng.next_below(5); // jungleHut
+	let jungle_hut = match rng.next_below(5) {
+		0 => 119,
+		1 => 120,
+		2 => 158,
+		3 => 175,
+		_ => 45,
+	};
 	let crimson_left = rng.next_below(2) == 1;
 	randomize_weather(&mut rng);
 
@@ -163,6 +171,7 @@ pub fn reset_values(seed: i32, width: i32) -> ResetValues {
 		silver,
 		gold,
 		crimson,
+		jungle_hut,
 	}
 }
 
