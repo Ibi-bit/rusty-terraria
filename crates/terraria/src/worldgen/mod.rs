@@ -18,6 +18,7 @@ pub mod bee_larva;
 pub mod beehives;
 pub mod broken_traps;
 pub mod cave_wall_variety;
+pub mod cactus_palms;
 pub mod clay;
 pub mod corruption;
 pub mod desert;
