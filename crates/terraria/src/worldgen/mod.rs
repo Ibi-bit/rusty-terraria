@@ -59,6 +59,7 @@ pub mod silt;
 pub mod small_holes;
 pub mod stone_to_ice;
 pub mod surface_caves;
+pub mod surface_chests;
 pub mod surface_water_in_jungle;
 pub mod terrain;
 pub mod tunnels;
