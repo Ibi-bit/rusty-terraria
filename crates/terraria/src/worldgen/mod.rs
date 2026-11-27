@@ -40,6 +40,7 @@ pub mod gravitating_sand_cleanup;
 pub mod hellforges;
 pub mod ice_biome;
 pub mod jungle;
+pub mod jungle_plants;
 pub mod jungle_shrine_chests;
 pub mod jungle_shrines;
 pub mod lakes;
