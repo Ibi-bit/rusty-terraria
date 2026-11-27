@@ -14,6 +14,7 @@
 pub mod altars;
 pub mod beaches;
 pub mod beehives;
+pub mod cave_wall_variety;
 pub mod clay;
 pub mod corruption;
 pub mod desert;
