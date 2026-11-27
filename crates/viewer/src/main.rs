@@ -429,22 +429,63 @@ fn draw_player(game: &Game, view: Vec2, scale: f32) {
 	draw_rectangle_lines(x, y, width, height, 1.0, BLACK);
 }
 
-/// Draws every active NPC as a 24x18 world-pixel blue box with one eye.
-fn draw_npcs(game: &Game, view: Vec2, scale: f32) {
+fn load_npc_image(assets: &str) -> Option<Image> {
+	let bytes = fs::read(PathBuf::from(assets).join("NPC_1.png")).ok()?;
+	Image::from_file_with_format(&bytes, None).ok()
+}
+
+/// Draws every active NPC. Blue Slime uses its real 32x26 sheet frame; the
+/// remaining ported NPCs still fall back to colored boxes.
+fn draw_npcs(game: &Game, view: Vec2, scale: f32, blue_slime: Option<&Texture2D>) {
 	for npc in game.npc_world.npcs.iter().filter(|npc| npc.active) {
-		let x = (npc.position.x / TILE_PX - view.x) * scale;
-		let y = (npc.position.y / TILE_PX - view.y) * scale;
 		let width = 24.0 / TILE_PX * scale;
 		let height = 18.0 / TILE_PX * scale;
-		draw_rectangle(x, y, width, height, Color::new(0.22, 0.42, 0.92, 1.0));
-		let eye_x = if npc.direction >= 0 { x + width - 4.0 } else { x + 1.0 };
-		let eye_y = y + height * 0.3;
+		let center_x = (npc.position.x + npc.width as f32 / 2.0) / TILE_PX;
+		let center_y = (npc.position.y + npc.height as f32 / 2.0) / TILE_PX;
+		let x = (center_x - view.x) * scale;
+		let y = (center_y - view.y) * scale;
+
+		if npc.npc_type == 1 {
+			if let Some(texture) = blue_slime {
+				let dest_w = 32.0 / TILE_PX * scale;
+				let dest_h = 26.0 / TILE_PX * scale;
+				draw_texture_ex(
+					texture,
+					x - dest_w / 2.0,
+					y - dest_h / 2.0,
+					WHITE,
+					DrawTextureParams {
+						dest_size: Some(vec2(dest_w, dest_h)),
+						source: Some(Rect::new(0.0, 0.0, 32.0, 26.0)),
+						flip_x: npc.direction < 0,
+						..Default::default()
+					},
+				);
+				continue;
+			}
+		}
+
+		draw_rectangle(
+			x - width / 2.0,
+			y - height / 2.0,
+			width,
+			height,
+			Color::new(0.22, 0.42, 0.92, 1.0),
+		);
+		let eye_x = if npc.direction >= 0 { x + width / 2.0 - 4.0 } else { x - width / 2.0 + 1.0 };
+		let eye_y = y - height / 2.0 + height * 0.3;
 		draw_rectangle(eye_x, eye_y, 3.0, 3.0, WHITE);
 		draw_rectangle(eye_x + 1.0, eye_y + 1.0, 1.5, 1.5, BLACK);
 	}
 }
 
-async fn run(mut game: Game, spawn: TVec2, mut textures: TileTextures) {
+async fn run(
+	mut game: Game,
+	spawn: TVec2,
+	mut textures: TileTextures,
+	npc_image: Option<Image>,
+) {
+	let npc_texture = npc_image.map(|image| Texture2D::from_image(&image));
 	let image = Image {
 		width: game.tiles().width as u16,
 		height: game.tiles().height as u16,
@@ -553,7 +594,7 @@ async fn run(mut game: Game, spawn: TVec2, mut textures: TileTextures) {
 				..Default::default()
 			},
 		);
-		draw_npcs(&game, view, scale);
+		draw_npcs(&game, view, scale, npc_texture.as_ref());
 		draw_player(&game, view, scale);
 
 		let hover = game
@@ -652,6 +693,7 @@ fn main() {
 	conf.window_width = 1280;
 	conf.window_height = 720;
 	conf.high_dpi = true;
+	let npc_image = load_npc_image(&args.assets);
 	let textures = TileTextures::new(args.assets.clone());
-	macroquad::Window::from_config(conf, run(game, spawn, textures));
+	macroquad::Window::from_config(conf, run(game, spawn, textures, npc_image));
 }
