@@ -570,6 +570,12 @@ fn place_chair(world: &mut TileGrid, x: i32, y: i32) -> bool {
 // ---------------------------------------------------------------------------
 
 fn place_chest(world: &mut TileGrid, x: i32, y: i32) -> bool {
+    place_chest_object(world, x, y, 0)
+}
+
+/// `WorldGen.PlaceChest` / `TileObject.CanPlace + Place` for a type 21 chest
+/// with the given style.
+pub(crate) fn place_chest_object(world: &mut TileGrid, x: i32, y: i32, style: i32) -> bool {
     // TileObjectData for type 21: 2x2, origin (0, 1), bottom anchor of width 2.
     let top = y - 1;
     if x < 5 || x + 2 > world.width - 5 || top < 5 || top + 2 > world.height - 5 {
@@ -595,7 +601,7 @@ fn place_chest(world: &mut TileGrid, x: i32, y: i32) -> bool {
                 x + k,
                 top + l,
                 tile_id::CONTAINERS,
-                (18 * k) as i16,
+                (36 * style + 18 * k) as i16,
                 (18 * l) as i16,
             );
         }
