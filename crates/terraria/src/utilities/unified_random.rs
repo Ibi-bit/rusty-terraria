@@ -32,6 +32,12 @@ impl UnifiedRandom {
 		}
 	}
 
+	/// Returns `(inext, SeedArray)` for replay fixtures.
+	#[must_use]
+	pub fn state(&self) -> (u32, [i32; 56]) {
+		(self.inext, self.seed_array)
+	}
+
 	/// Reseeds in place, matching `SetSeed` including the `int.MinValue` case.
 	pub fn set_seed(&mut self, seed: i32) {
 		self.seed_array = [0; 56];
