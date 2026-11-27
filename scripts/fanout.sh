@@ -19,8 +19,8 @@ source "$root/versions.lock"
 	die "fanout needs bash 4+ for 'wait -n' (macOS: brew install bash)"
 
 if [ "${USAGE_GUARD:-1}" = "1" ]; then
-	python3 "$root/scripts/usage_guard.py" --stop "${USAGE_STOP_PCT:-35}" ||
-		die "OpenCode Go monthly usage is at the ${USAGE_STOP_PCT:-35}% stop threshold"
+	python3 "$root/scripts/usage_guard.py" --stop "${USAGE_STOP_PCT:-70}" ||
+		die "OpenCode Go monthly usage is at the ${USAGE_STOP_PCT:-70}% stop threshold"
 fi
 
 tasks=${1:?usage: fanout.sh <task-file>}

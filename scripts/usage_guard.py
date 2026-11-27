@@ -57,7 +57,7 @@ def fetch(token: str, org: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stop", type=float, default=35.0, help="monthly percent limit")
+    parser.add_argument("--stop", type=float, default=70.0, help="monthly percent limit")
     parser.add_argument("--json", action="store_true", help="print the raw usage JSON")
     parser.add_argument("--quiet", action="store_true", help="print nothing below the limit")
     args = parser.parse_args()
