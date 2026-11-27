@@ -11,6 +11,7 @@
 //! computes the values those passes read from the same seed; only that RNG
 //! prefix is ported here.
 
+pub mod altars;
 pub mod beaches;
 pub mod clay;
 pub mod corruption;
