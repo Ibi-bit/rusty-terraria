@@ -24,6 +24,7 @@ pub mod dirt_rock_wall_runner;
 pub mod dirt_to_mud;
 pub mod dirt_wall_cleanup;
 pub mod dirt_walls;
+pub mod enclosed_cave_walls;
 pub mod dunes;
 pub mod floating_island_houses;
 pub mod floating_islands;
