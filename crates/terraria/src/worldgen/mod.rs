@@ -74,6 +74,7 @@ pub mod spreading_grass;
 pub mod statues;
 pub mod stone_to_ice;
 pub mod surface_caves;
+pub mod traps;
 pub mod surface_chests;
 pub mod surface_ore;
 pub mod surface_water_in_jungle;
