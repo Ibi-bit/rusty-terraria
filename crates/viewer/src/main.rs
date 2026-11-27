@@ -1,9 +1,9 @@
 //! Debug runtime: a controllable player in a TRTL world.
 //!
 //! The map viewer became a fixed-step play loop. It draws tiles and walls with
-//! optional local textures, runs `PlayerBody` at 60 Hz, follows the player, and
+//! optional local textures, runs the `Game` at 60 Hz, follows the player, and
 //! lets the mouse mine or place dirt. It is deliberately not a game client: no
-//! NPCs, items, lighting or save/load.
+//! items, lighting or save/load.
 
 use std::collections::HashMap;
 use std::env;
@@ -429,11 +429,26 @@ fn draw_player(game: &Game, view: Vec2, scale: f32) {
 	draw_rectangle_lines(x, y, width, height, 1.0, BLACK);
 }
 
+/// Draws every active NPC as a 24x18 world-pixel blue box with one eye.
+fn draw_npcs(game: &Game, view: Vec2, scale: f32) {
+	for npc in game.npc_world.npcs.iter().filter(|npc| npc.active) {
+		let x = (npc.position.x / TILE_PX - view.x) * scale;
+		let y = (npc.position.y / TILE_PX - view.y) * scale;
+		let width = 24.0 / TILE_PX * scale;
+		let height = 18.0 / TILE_PX * scale;
+		draw_rectangle(x, y, width, height, Color::new(0.22, 0.42, 0.92, 1.0));
+		let eye_x = if npc.direction >= 0 { x + width - 4.0 } else { x + 1.0 };
+		let eye_y = y + height * 0.3;
+		draw_rectangle(eye_x, eye_y, 3.0, 3.0, WHITE);
+		draw_rectangle(eye_x + 1.0, eye_y + 1.0, 1.5, 1.5, BLACK);
+	}
+}
+
 async fn run(mut game: Game, spawn: TVec2, mut textures: TileTextures) {
 	let image = Image {
-		width: game.world.width as u16,
-		height: game.world.height as u16,
-		bytes: render_rgba(&game.world, &mut textures),
+		width: game.tiles().width as u16,
+		height: game.tiles().height as u16,
+		bytes: render_rgba(game.tiles(), &mut textures),
 	};
 	let texture = Texture2D::from_image(&image);
 	texture.set_filter(FilterMode::Nearest);
@@ -443,7 +458,7 @@ async fn run(mut game: Game, spawn: TVec2, mut textures: TileTextures) {
 		game.player_center().x / TILE_PX - screen_width() / (2.0 * scale),
 		game.player_center().y / TILE_PX - screen_height() / (2.0 * scale),
 	);
-	clamp_view(&game.world, &mut view, scale);
+	clamp_view(game.tiles(), &mut view, scale);
 	let mut accumulator = 0.0_f32;
 	let mut action_cooldown = 0.0_f32;
 
@@ -481,8 +496,8 @@ async fn run(mut game: Game, spawn: TVec2, mut textures: TileTextures) {
 			.player
 			.position
 			.x
-			.clamp(0.0, (game.world.width * 16 - game.player.width) as f32);
-		if game.player.position.y > (game.world.height * 16 + 200) as f32 {
+			.clamp(0.0, (game.tiles().width * 16 - game.player.width) as f32);
+		if game.player.position.y > (game.tiles().height * 16 + 200) as f32 {
 			game.player.position = spawn;
 			game.player.velocity = TVec2::new(0.0, 0.0);
 		}
@@ -501,11 +516,11 @@ async fn run(mut game: Game, spawn: TVec2, mut textures: TileTextures) {
 			let right = is_mouse_button_down(MouseButton::Right);
 			if left {
 				game.mine(cursor_x, cursor_y, PICK_POWER);
-				upload_region(&texture, &game.world, &mut textures, cursor_x, cursor_y);
+				upload_region(&texture, game.tiles(), &mut textures, cursor_x, cursor_y);
 				action_cooldown = 0.12;
 			} else if right {
 				if game.place(cursor_x, cursor_y, 0) {
-					upload_region(&texture, &game.world, &mut textures, cursor_x, cursor_y);
+					upload_region(&texture, game.tiles(), &mut textures, cursor_x, cursor_y);
 				}
 				action_cooldown = 0.12;
 			}
@@ -522,7 +537,7 @@ async fn run(mut game: Game, spawn: TVec2, mut textures: TileTextures) {
 		);
 		let follow = 1.0 - (-12.0 * dt).exp();
 		view += (target_view - view) * follow;
-		clamp_view(&game.world, &mut view, scale);
+		clamp_view(game.tiles(), &mut view, scale);
 
 		clear_background(Color::new(0.02, 0.02, 0.04, 1.0));
 		draw_texture_ex(
@@ -532,16 +547,17 @@ async fn run(mut game: Game, spawn: TVec2, mut textures: TileTextures) {
 			WHITE,
 			DrawTextureParams {
 				dest_size: Some(vec2(
-					game.world.width as f32 * scale,
-					game.world.height as f32 * scale,
+					game.tiles().width as f32 * scale,
+					game.tiles().height as f32 * scale,
 				)),
 				..Default::default()
 			},
 		);
+		draw_npcs(&game, view, scale);
 		draw_player(&game, view, scale);
 
 		let hover = game
-			.world
+			.tiles()
 			.get(cursor_x, cursor_y)
 			.map(|tile| {
 				format!(
@@ -550,18 +566,25 @@ async fn run(mut game: Game, spawn: TVec2, mut textures: TileTextures) {
 				)
 			})
 			.unwrap_or_else(|| "outside world".to_string());
+		let active_npcs = game
+			.npc_world
+			.npcs
+			.iter()
+			.filter(|npc| npc.active)
+			.count();
 
 		draw_rectangle(0.0, 0.0, screen_width(), 92.0, Color::new(0.0, 0.0, 0.0, 0.68));
 		draw_text("rusty-terraria runtime", 12.0, 24.0, 22.0, WHITE);
 		draw_text(
 			&format!(
-				"tick {}  pos {:.1},{:.1}  vel {:.2},{:.2}  zoom {:.1}  fps {}",
+				"tick {}  pos {:.1},{:.1}  vel {:.2},{:.2}  zoom {:.1}  npcs {}  fps {}",
 				game.ticks(),
 				game.player.position.x,
 				game.player.position.y,
 				game.player.velocity.x,
 				game.player.velocity.y,
 				scale,
+				active_npcs,
 				get_fps()
 			),
 			12.0,
