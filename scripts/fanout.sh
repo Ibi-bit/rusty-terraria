@@ -18,6 +18,11 @@ source "$root/versions.lock"
 [ "${BASH_VERSINFO[0]:-0}" -ge 4 ] ||
 	die "fanout needs bash 4+ for 'wait -n' (macOS: brew install bash)"
 
+if [ "${USAGE_GUARD:-1}" = "1" ]; then
+	python3 "$root/scripts/usage_guard.py" --stop "${USAGE_STOP_PCT:-35}" ||
+		die "OpenCode Go monthly usage is at the ${USAGE_STOP_PCT:-35}% stop threshold"
+fi
+
 tasks=${1:?usage: fanout.sh <task-file>}
 [ -f "$tasks" ] || die "no such task file: $tasks"
 max_jobs=${MAX_JOBS:-8}

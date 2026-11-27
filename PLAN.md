@@ -172,6 +172,11 @@ push → cleanup, one line of output) and audit usage with
 `scripts/token_budget.sh <log> --max N`. Full rules and model thresholds are in
 [docs/PORTING_PLAYBOOK.md](docs/PORTING_PLAYBOOK.md).
 
+`fanout.sh` checks the OpenCode Go meter before a wave and refuses to start at
+`USAGE_STOP_PCT` (default 35). Run the same check by hand with
+`python3 scripts/usage_guard.py --stop 35`; it exits 0 below the threshold, 1 at
+or above it, and 3 when the meter is unavailable.
+
 Change prompts, `PLAN.md` and agent configs between waves, not during one: a
 prefix change invalidates the provider cache for every new worker.
 
