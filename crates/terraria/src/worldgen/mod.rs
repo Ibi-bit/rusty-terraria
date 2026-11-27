@@ -60,6 +60,7 @@ pub mod surface_water_in_jungle;
 pub mod terrain;
 pub mod tunnels;
 pub mod underworld;
+pub mod waterfalls;
 pub mod wavy_caves;
 pub mod webs;
 
