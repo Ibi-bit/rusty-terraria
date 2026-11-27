@@ -69,6 +69,7 @@ pub mod silt;
 pub mod small_holes;
 pub mod smooth_world;
 pub mod spider_caves;
+pub mod spreading_grass;
 pub mod statues;
 pub mod stone_to_ice;
 pub mod surface_caves;
@@ -108,6 +109,10 @@ pub struct GenVars {
 	pub jungle_origin_x: i32,
 	/// `GenVars.jungleX`, written by `JunglePass`.
 	pub jungle_x: i32,
+	/// `GenVars.jungleMinX`/`jungleMaxX`, written by
+	/// `DirtWallsIntoMudWallsInJungleAndJungleMinMax`.
+	pub jungle_min_x: i32,
+	pub jungle_max_x: i32,
 	pub snow_origin_left: i32,
 	pub snow_origin_right: i32,
 	pub snow_min_x: Vec<i32>,
@@ -255,6 +260,9 @@ impl World {
 				gold: reset.gold,
 				crimson: reset.crimson,
 				jungle_hut: reset.jungle_hut,
+				// `WorldGen.Reset` initialises both bounds to -1.
+				jungle_min_x: -1,
+				jungle_max_x: -1,
 				jungle_chest_x: vec![0; 100],
 				jungle_chest_y: vec![0; 100],
 				desert_hive_high: height,
