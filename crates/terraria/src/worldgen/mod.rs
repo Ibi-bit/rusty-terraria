@@ -83,6 +83,7 @@ pub mod settle_liquids;
 pub mod shell_piles;
 pub mod shimmer;
 pub mod silt;
+pub mod speleothems;
 pub mod small_holes;
 pub mod smooth_world;
 pub mod spider_caves;
