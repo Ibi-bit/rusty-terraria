@@ -11,6 +11,7 @@
 //! computes the values those passes read from the same seed; only that RNG
 //! prefix is ported here.
 
+pub mod beaches;
 pub mod clay;
 pub mod corruption;
 pub mod desert;
@@ -67,6 +68,12 @@ pub struct GenVars {
 	pub lava_line: i32,
 	pub left_beach_end: i32,
 	pub right_beach_start: i32,
+	/// `GenVars.shellStartXLeft`/`shellStartYLeft`, written by Beaches.
+	pub shell_start_x_left: i32,
+	pub shell_start_y_left: i32,
+	/// `GenVars.shellStartXRight`/`shellStartYRight`, written by Beaches.
+	pub shell_start_x_right: i32,
+	pub shell_start_y_right: i32,
 	pub jungle_origin_x: i32,
 	/// `GenVars.jungleX`, written by `JunglePass`.
 	pub jungle_x: i32,
