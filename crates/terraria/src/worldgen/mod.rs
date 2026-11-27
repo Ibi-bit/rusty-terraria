@@ -56,6 +56,7 @@ pub mod oasis;
 pub mod ocean_caves;
 pub mod ocean_sand;
 pub mod ores;
+pub mod piles;
 pub mod quick_cleanup;
 pub mod remove_surface_water;
 pub mod reset;
