@@ -43,6 +43,7 @@ pub mod mushroom;
 pub mod ocean_caves;
 pub mod ocean_sand;
 pub mod ores;
+pub mod remove_surface_water;
 pub mod reset;
 pub mod rock_layer_caves;
 pub mod rocks_in_dirt;
