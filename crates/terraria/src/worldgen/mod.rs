@@ -54,6 +54,7 @@ pub mod lakes;
 pub mod life_crystals;
 pub mod lihzahrd_temple;
 pub mod lihzahrd_temple_part2;
+pub mod lilypads;
 pub mod living_tree_walls;
 pub mod living_trees;
 pub mod long_moss;
