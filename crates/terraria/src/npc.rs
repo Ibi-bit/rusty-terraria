@@ -653,7 +653,13 @@ impl Npc {
 		Self::from_stats(npc::DD2_BETSY, position)
 	}
 
-	/// `NPC.SetDefaults` for `NPCID.DungeonGuardian` (`type 68`, `aiStyle 11`).
+/// `NPC.SetDefaults` for `NPCID.DD2WyvernT3` (`type 560`, `aiStyle 108`).
+	#[must_use]
+	pub fn dd2_wyvern_t3(position: Vec2) -> Self {
+		Self::from_stats(npc::DD2_WYVERN_T3, position)
+	}
+
+		/// `NPC.SetDefaults` for `NPCID.DungeonGuardian` (`type 68`, `aiStyle 11`).
 	#[must_use]
 	pub fn dungeon_guardian(position: Vec2) -> Self {
 		Self::from_stats(npc::DUNGEON_GUARDIAN, position)
@@ -1523,6 +1529,7 @@ impl Npc {
 			103 => self.ai_103_sand_shark(world),
 			105 => self.ai_105_dd2_eternia_crystal(world),
 			107 => self.ai_107_improved_walkers(world),
+			108 => self.ai_108_diving_flyer(world),
 			109 => self.ai_109_dark_mage(world),
 			110 => self.ai_110_betsy(world),
 			117 => self.ai_117_blood_nautilus(world),
@@ -11444,6 +11451,152 @@ impl Npc {
 		self.direction_y = if target_center.y < self.center().y { -1 } else { 1 };
 	}
 
+	/// `AI_108_DivingFlyer` for `NPCID.DD2WyvernT3` (`type 560`).
+	///
+	/// shortcut: the appearance dust/sounds and the unreachable `ai[0] == 3`
+	/// burst are not modelled; `num7` is zero, so the dive vector takes no
+	/// random offset.
+	fn ai_108_diving_flyer(&mut self, world: &mut World) {
+		// `case 558: case 559: case 560:` in the shared diving-flyer switch.
+		let num = 3.0f32;
+		let num2 = 400.0f32;
+		let num3 = 500.0f32;
+		let num4 = 90.0f32;
+		let num5 = 20.0f32;
+		let num6 = 0.95f32;
+		let num8 = 8.0f32;
+		let num9 = 30.0f32;
+		let num10 = 150.0f32;
+		let num11 = 60.0f32;
+		let num12 = 0.05f32 * num11;
+		let num13 = 6.0f32;
+		let num14 = 120.0f32;
+		let num15 = 0.05f32;
+
+		self.target_closest_old_ones_invasion(world);
+		let target_center = self.aimed_target_center(world);
+
+		// `flag4`: separation from other active NPCs of the same type.
+		for other in 0..world.npcs.len() {
+			if other as i32 == world.current_npc
+				|| !world.npcs[other].active
+				|| world.npcs[other].npc_type != self.npc_type
+			{
+				continue;
+			}
+			let other_position = world.npcs[other].position;
+			if (self.position.x - other_position.x).abs() + (self.position.y - other_position.y).abs()
+				< self.width as f32
+			{
+				if self.position.x < other_position.x {
+					self.velocity.x -= num15;
+				} else {
+					self.velocity.x += num15;
+				}
+				if self.position.y < other_position.y {
+					self.velocity.y -= num15;
+				} else {
+					self.velocity.y += num15;
+				}
+			}
+		}
+
+		if self.velocity.x != 0.0 {
+			self.sprite_direction = -self.velocity.x.signum() as i32;
+		}
+		if self.rotation < -std::f32::consts::PI / 2.0 {
+			self.rotation += std::f32::consts::PI;
+		}
+		if self.rotation > std::f32::consts::PI / 2.0 {
+			self.rotation -= std::f32::consts::PI;
+		}
+
+		if self.ai[0] == 0.0 {
+			let num19 = num;
+			let center = self.center();
+			let mut vector = Vec2::new(target_center.x - center.x, target_center.y - center.y);
+			let mut vector2 = Vec2::new(vector.x, vector.y - num2);
+			let num20 = vector_length(vector);
+			vector = multiply(normalize(vector), num19);
+			vector2 = multiply(normalize(vector2), num19);
+			let mut flag6 = can_hit(&world.tiles, center, 1, 1, target_center, 1, 1);
+			if self.ai[3] >= num14 {
+				flag6 = true;
+			}
+			let num21 = 8.0f32;
+			let rotation = to_rotation(vector);
+			flag6 = flag6
+				&& rotation > std::f32::consts::PI / num21
+				&& rotation < std::f32::consts::PI - std::f32::consts::PI / num21;
+			if num20 > num3 || !flag6 {
+				self.velocity.x = (self.velocity.x * (num4 - 1.0) + vector2.x) / num4;
+				self.velocity.y = (self.velocity.y * (num4 - 1.0) + vector2.y) / num4;
+				if target_center.y < self.center().y {
+					self.velocity.y -= 0.2;
+					if self.velocity.y < -10.0 {
+						self.velocity.y = -10.0;
+					}
+				}
+				if !flag6 {
+					self.ai[3] += 1.0;
+				} else {
+					self.ai[3] = 0.0;
+				}
+			} else {
+				self.ai[0] = 1.0;
+				self.ai[2] = vector.x;
+				self.ai[3] = vector.y;
+			}
+		} else if self.ai[0] == 1.0 {
+			self.velocity.x *= num6;
+			self.velocity.y *= num6;
+			self.ai[1] += 1.0;
+			if self.ai[1] >= num5 {
+				self.ai[0] = 2.0;
+				self.ai[1] = 0.0;
+				let mut vector3 = Vec2::new(self.ai[2], self.ai[3]);
+				vector3 = normalize(vector3);
+				vector3 = multiply(vector3, num8);
+				self.velocity = vector3;
+			}
+		} else if self.ai[0] == 2.0 {
+			let num22 = num9;
+			self.ai[1] += 1.0;
+			let flag7 = distance(self.center(), target_center) > num10
+				&& self.center().y > target_center.y;
+			if (self.ai[1] >= num22 && flag7) || vector_length(self.velocity) < num13 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+				self.ai[2] = 0.0;
+				self.ai[3] = 0.0;
+				self.velocity.x /= 2.0;
+				self.velocity.y /= 2.0;
+				self.ai[1] = 45.0;
+				self.ai[0] = 4.0;
+			} else {
+				let center2 = self.center();
+				let mut vector4 = Vec2::new(target_center.x - center2.x, target_center.y - center2.y);
+				vector4 = normalize(vector4);
+				if vector4.x.is_nan() || vector4.y.is_nan() {
+					vector4 = Vec2::new(self.direction as f32, 0.0);
+				}
+				let speed = vector_length(self.velocity);
+				self.velocity.x =
+					(self.velocity.x * (num11 - 1.0) + vector4.x * (speed + num12)) / num11;
+				self.velocity.y =
+					(self.velocity.y * (num11 - 1.0) + vector4.y * (speed + num12)) / num11;
+			}
+		} else if self.ai[0] == 4.0 {
+			self.ai[1] -= 3.0;
+			if self.ai[1] <= 0.0 {
+				self.ai[0] = 0.0;
+				self.ai[1] = 0.0;
+			}
+			self.velocity.x *= 0.95;
+			self.velocity.y *= 0.95;
+		}
+	}
+
 		/// `aiStyle == 94` for `NPCID.LunarTowerVortex` (`type 422`).
 	///
 	/// The server recording keeps `ai[2] == 0` and no shield globals are
@@ -14059,7 +14212,17 @@ impl Npc {
 		self.target = 0;
 	}
 
-	/// `AI_042` for `NPCID.LostGirl` (`type 195`).
+/// `GetTargetData().Center`: the target's centre, or `Vector2.Zero` for
+	/// the default struct when no target is valid.
+	fn aimed_target_center(&self, world: &World) -> Vec2 {
+		if self.target_rect(world).is_some() {
+			player_center(world)
+		} else {
+			Vec2::ZERO
+		}
+	}
+
+		/// `AI_042` for `NPCID.LostGirl` (`type 195`).
 	fn ai_042_lost_girl(&mut self, world: &mut World) {
 		self.target_closest(world);
 		if self.ai[0] == 0.0 {
