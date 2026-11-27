@@ -30,6 +30,7 @@ pub mod ice_biome;
 pub mod jungle;
 pub mod lakes;
 pub mod marble;
+pub mod mountain_cave_openings;
 pub mod mountain_caves;
 pub mod mud_caves_to_jungle_grass;
 pub mod mushroom;
