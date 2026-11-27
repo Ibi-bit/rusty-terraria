@@ -1080,7 +1080,7 @@ mod tests {
 
     #[test]
     fn sea_oat_rejects_dry_inland_sand() {
-        let world = World::new(200, 200, 1);
-        assert!(!sea_oat_water_check(&world, 100, 100));
+        let world = World::new(2000, 200, 1);
+        assert!(!sea_oat_water_check(&world, 1000, 100));
     }
 }
