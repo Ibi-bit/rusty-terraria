@@ -23,6 +23,12 @@ impl UnifiedRandom {
 		random
 	}
 
+	/// Returns the cursor and seed array for the oracle RNG-state sidecar.
+	#[must_use]
+	pub fn state(&self) -> (u32, [i32; 56]) {
+		(self.inext, self.seed_array)
+	}
+
 	/// Restores the generator from a dump's `inext` and `SeedArray`.
 	#[must_use]
 	pub fn from_state(inext: u64, seed_array: [i32; 56]) -> Self {
@@ -308,6 +314,19 @@ mod tests {
 		let mut positive = UnifiedRandom::new(1);
 		for _ in 0..10 {
 			assert_eq!(negative.next(), positive.next());
+		}
+	}
+
+	#[test]
+	fn state_roundtrip_resumes_the_sequence() {
+		let mut original = UnifiedRandom::new(42);
+		for _ in 0..10 {
+			original.next();
+		}
+		let (inext, seed_array) = original.state();
+		let mut restored = UnifiedRandom::from_state(u64::from(inext), seed_array);
+		for _ in 0..10 {
+			assert_eq!(original.next(), restored.next());
 		}
 	}
 }
