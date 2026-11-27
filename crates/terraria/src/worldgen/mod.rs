@@ -27,6 +27,7 @@ pub mod dirt_walls;
 pub mod dunes;
 pub mod floating_islands;
 pub mod fragile_ice;
+pub mod gem_caves;
 pub mod gems;
 pub mod granite;
 pub mod grass;
