@@ -14,6 +14,48 @@ use crate::ids::tile as tile_id;
 use crate::utilities::UnifiedRandom;
 use crate::world::{tile_traits, Tile, TileGrid};
 
+/// `Main.tileFrameImportant` true indices (generated from `Main.cs`).
+pub(crate) const FRAME_IMPORTANT_TILES: [u16; 412] = [
+    3, 4, 5, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 26, 27, 28, 29, 31, 33, 34, 35,
+    36, 42, 49, 50, 55, 61, 71, 72, 73, 74, 77, 78, 79, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90,
+    91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 110, 113, 114, 125,
+    126, 128, 129, 132, 133, 134, 135, 136, 137, 138, 139, 141, 142, 143, 144, 149, 165, 171,
+    172, 173, 174, 178, 184, 185, 186, 187, 201, 207, 209, 210, 212, 215, 216, 217, 218, 219,
+    220, 227, 228, 231, 233, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247,
+    254, 269, 270, 271, 275, 276, 277, 278, 279, 280, 281, 282, 283, 285, 286, 287, 288, 289,
+    290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307,
+    308, 309, 310, 314, 316, 317, 318, 319, 320, 323, 324, 334, 335, 337, 338, 339, 349, 354,
+    355, 356, 358, 359, 360, 361, 362, 363, 364, 372, 373, 374, 375, 376, 377, 378, 380, 386,
+    387, 388, 389, 390, 391, 392, 393, 394, 395, 405, 406, 410, 411, 412, 413, 414, 419, 420,
+    423, 424, 425, 427, 428, 429, 435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 452,
+    453, 454, 455, 456, 457, 461, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 475, 476,
+    480, 484, 485, 486, 487, 488, 489, 490, 491, 493, 494, 497, 499, 505, 506, 509, 510, 511,
+    518, 519, 520, 521, 522, 523, 524, 525, 526, 527, 529, 530, 531, 532, 533, 538, 542, 543,
+    544, 545, 547, 548, 549, 550, 551, 552, 553, 554, 555, 556, 558, 559, 560, 564, 565, 567,
+    568, 569, 570, 571, 572, 573, 579, 580, 581, 582, 583, 584, 585, 586, 587, 588, 589, 590,
+    591, 592, 593, 594, 595, 596, 597, 598, 599, 600, 601, 602, 603, 604, 605, 606, 607, 608,
+    609, 610, 611, 612, 613, 614, 615, 616, 617, 619, 620, 621, 622, 623, 624, 629, 630, 631,
+    632, 634, 637, 639, 640, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654,
+    656, 657, 658, 660, 663, 664, 665, 693, 694, 695, 696, 698, 699, 700, 701, 702, 703, 704,
+    705, 706, 707, 709, 710, 711, 712, 713, 714, 715, 716, 720, 721, 723, 724, 725, 726, 733,
+    751, 752, 753,
+];
+
+/// `Main.tileCut` true indices (generated from `Main.cs`).
+pub(crate) const CUT_TILES: [u16; 41] = [
+    3, 24, 28, 32, 51, 52, 61, 62, 69, 71, 73, 74, 82, 83, 84, 110, 113, 115, 184, 201, 205,
+    231, 236, 254, 352, 382, 444, 454, 484, 485, 518, 519, 528, 529, 549, 636, 637, 638, 654,
+    655, 711,
+];
+
+pub(crate) fn is_frame_important(tile_type: u16) -> bool {
+    FRAME_IMPORTANT_TILES.binary_search(&tile_type).is_ok()
+}
+
+pub(crate) fn is_cut(tile_type: u16) -> bool {
+    CUT_TILES.binary_search(&tile_type).is_ok()
+}
+
 /// `WorldGen.PlaceTile(i, j, Type)` for one of the ported types.
 ///
 /// Returns whether the tile became active, matching the oracle's `result`.
@@ -79,6 +121,334 @@ pub fn place_tile_with_rng(
         square_tile_frame(world, x, y);
     }
     result
+}
+
+/// The `PlaceTile` path used by the `Statues` pass: type 105/349 via
+/// `Place2xX`, type 135 via `Place1x1`, plus the common clear and half-brick
+/// reset.
+pub fn place_tile_with_style_and_rng(
+    world: &mut TileGrid,
+    rng: &mut UnifiedRandom,
+    x: i32,
+    y: i32,
+    tile_type: u16,
+    style: i32,
+    forced: bool,
+) -> bool {
+    if tile_type as usize >= tile_traits::TILE_COUNT || !world.in_world(x, y, 0) {
+        return false;
+    }
+
+    let target_active = world.get(x, y).is_some_and(|tile| tile.active);
+    if !(forced || !target_active || !tile_traits::is_solid(tile_type)) {
+        return false;
+    }
+
+    if !target_active {
+        // `tile.Clear(Tile | TilePaint | Slope)`.
+        let tile = world.get_mut(x, y).expect("in-world target");
+        tile.tile_type = 0;
+        tile.active = false;
+        world.set_frame(x, y, 0, 0);
+        world.set_slope(x, y, 0);
+        world.set_half_brick(x, y, false);
+    } else if (!target_active || !is_frame_important(world.get(x, y).expect("target").tile_type))
+        && resets_half_brick_placement_attempt(tile_type)
+    {
+        world.set_half_brick(x, y, false);
+        world.set_frame(x, y, 0, 0);
+    }
+
+    match tile_type {
+        tile_id::STATUES | tile_id::MUSHROOM_STATUE => {
+            place_2x_x(world, x, y, tile_type, style);
+            square_tile_frame(world, x, y);
+        }
+        135 => {
+            place_1x1(world, x, y, tile_type, style);
+            square_tile_frame(world, x, y);
+        }
+        _ => return false,
+    }
+
+    let result = world.get(x, y).is_some_and(|tile| tile.active);
+    if result {
+        square_tile_frame(world, x, y);
+    }
+    result
+}
+
+/// `TileID.Sets.ResetsHalfBrickPlacementAttempt`: defaults true and excludes
+/// these types.
+fn resets_half_brick_placement_attempt(tile_type: u16) -> bool {
+    !matches!(
+        tile_type,
+        2 | 23 | 661 | 60 | 70 | 199 | 662 | 109 | 477 | 492 | 179 | 512 | 180 | 513 | 181
+            | 514 | 182 | 515 | 183 | 516 | 381 | 517 | 534 | 535 | 536 | 537 | 539 | 540 | 625
+            | 626 | 627 | 628 | 633
+    )
+}
+
+/// `WorldGen.SolidTile2`: active solid, unsloped, not a half brick, not
+/// inactive. A missing tile counts as solid.
+pub(crate) fn solid_tile2_exact(world: &TileGrid, x: i32, y: i32) -> bool {
+    match tile_at(world, x, y) {
+        None => true,
+        Some(tile) => {
+            tile.active
+                && statue_generation_solid(tile.tile_type)
+                && world.slope(x, y) == 0
+                && !world.half_brick(x, y)
+                && !world.in_active(x, y)
+        }
+    }
+}
+
+/// `Main.tileSolid` at the `Statues` pass. Earlier passes leave these types
+/// non-solid (`Waterfalls`, `FragileIce`, `LifeCrystals`, `Reset`), and the
+/// rolling cactus has been cleared by the desert passes.
+fn statue_generation_solid(tile_type: u16) -> bool {
+    !matches!(
+        tile_type,
+        162 | 190 | 192 | 225 | 226 | 481 | 482 | 483 | 484 | 659
+    ) && tile_traits::is_solid(tile_type)
+}
+
+/// `WorldGen.SolidTileAllowBottomSlope`.
+fn solid_allow_bottom_slope(world: &TileGrid, x: i32, y: i32) -> bool {
+    if !world.in_world(x, y, 0) {
+        return true;
+    }
+    let Some(tile) = tile_at(world, x, y) else {
+        return true;
+    };
+    tile.active
+        && (statue_generation_solid(tile.tile_type)
+            || tile_traits::SOLID_TOP[tile.tile_type as usize])
+        && (!top_slope(world, x, y)
+            || (is_platform(tile.tile_type) && platform_proper_top_frame(world.frame_x(x, y))))
+        && !world.half_brick(x, y)
+        && !world.in_active(x, y)
+}
+
+fn is_platform(tile_type: u16) -> bool {
+    tile_type == tile_id::PLATFORMS || tile_type == 427 || (435..=439).contains(&tile_type)
+}
+
+/// `WorldGen.PlatformProperTopFrame`.
+fn platform_proper_top_frame(frame_x: i16) -> bool {
+    let num = i32::from(frame_x) / 18;
+    (0..=7).contains(&num) || (12..=16).contains(&num) || (25..=26).contains(&num)
+}
+
+/// `WorldGen.Place2xX`.
+fn place_2x_x(world: &mut TileGrid, x: i32, y: i32, mut tile_type: u16, mut style: i32) {
+    let mut frame_x = style * 36;
+    let mut frame_y = 0;
+    let num3 = if tile_type == 105 {
+        if style == 34 {
+            tile_type = tile_id::MUSHROOM_STATUE;
+            style = 0;
+            frame_x = 0;
+        }
+        let num4 = style / 55;
+        frame_x -= 1980 * num4;
+        frame_y += 54 * num4;
+        3
+    } else if tile_type == 104 {
+        5
+    } else if tile_type == 207 {
+        4
+    } else {
+        3
+    };
+
+    let mut empty = true;
+    for i in y - num3 + 1..=y {
+        if world.get(x, i).is_some_and(|tile| tile.active)
+            || world.get(x + 1, i).is_some_and(|tile| tile.active)
+        {
+            empty = false;
+        }
+    }
+    if empty
+        && solid_tile2_exact(world, x, y + 1)
+        && solid_tile2_exact(world, x + 1, y + 1)
+    {
+        for j in 0..num3 {
+            let ty = y - num3 + 1 + j;
+            if let Some(tile) = world.get_mut(x, ty) {
+                tile.active = true;
+                tile.tile_type = tile_type;
+                world.set_frame(x, ty, frame_x as i16, (frame_y + j * 18) as i16);
+            }
+            if let Some(tile) = world.get_mut(x + 1, ty) {
+                tile.active = true;
+                tile.tile_type = tile_type;
+                world.set_frame(
+                    x + 1,
+                    ty,
+                    (frame_x + 18) as i16,
+                    (frame_y + j * 18) as i16,
+                );
+            }
+        }
+    }
+}
+
+/// `WorldGen.Place1x1` for type 135.
+fn place_1x1(world: &mut TileGrid, x: i32, y: i32, tile_type: u16, style: i32) {
+    if !world.in_world(x, y, 2) {
+        return;
+    }
+    if solid_tile2_exact(world, x, y + 1) && !world.get(x, y).is_some_and(|tile| tile.active) {
+        if let Some(tile) = world.get_mut(x, y) {
+            tile.active = true;
+            tile.tile_type = tile_type;
+        }
+        world.set_frame(x, y, world.frame_x(x, y), (style * 18) as i16);
+    }
+}
+
+/// `WorldGen.KillTile`'s durable effect on one cell.
+fn kill_tile(world: &mut TileGrid, x: i32, y: i32) {
+    if let Some(tile) = world.get_mut(x, y) {
+        tile.active = false;
+        tile.tile_type = 0;
+    }
+    world.set_half_brick(x, y, false);
+    world.set_frame(x, y, -1, -1);
+    world.set_slope(x, y, 0);
+    world.set_in_active(x, y, false);
+}
+
+/// `WorldGen.Check2xX` for types 105 and 349 (both 2 wide by 3 tall).
+fn check_2x_x(world: &mut TileGrid, i: i32, j: i32, tile_type: u16) {
+    let mut left = i;
+    let mut column = i32::from(world.frame_x(i, j));
+    while column >= 36 {
+        column -= 36;
+    }
+    if column == 18 {
+        left -= 1;
+    }
+    let height = 3;
+    let mut row = i32::from(world.frame_y(left, j)) / 18;
+    let mut frame_offset = 0;
+    while row >= height {
+        row -= height;
+        frame_offset += height * 18;
+    }
+    let top = j - row;
+    let frame_x = i32::from(world.frame_x(left, j));
+    let mut invalid = false;
+    for k in 0..height {
+        let ok_left = world.get(left, top + k).is_some_and(|tile| {
+            tile.active
+                && tile.tile_type == tile_type
+                && i32::from(world.frame_y(left, top + k)) == k * 18 + frame_offset
+                && i32::from(world.frame_x(left, top + k)) == frame_x
+        });
+        let ok_right = world.get(left + 1, top + k).is_some_and(|tile| {
+            tile.active
+                && tile.tile_type == tile_type
+                && i32::from(world.frame_y(left + 1, top + k)) == k * 18 + frame_offset
+                && i32::from(world.frame_x(left + 1, top + k)) == frame_x + 18
+        });
+        if !ok_left || !ok_right {
+            invalid = true;
+        }
+    }
+    if !solid_allow_bottom_slope(world, left, top + height)
+        || !solid_allow_bottom_slope(world, left + 1, top + height)
+    {
+        invalid = true;
+    }
+    if invalid {
+        for k in 0..height {
+            for x in [left, left + 1] {
+                if world.get(x, top + k).is_some_and(|tile| {
+                    tile.active && tile.tile_type == tile_type
+                }) {
+                    kill_tile(world, x, top + k);
+                }
+            }
+        }
+    }
+}
+
+/// `WorldGen.Check1x1` for type 135.
+fn check_1x1(world: &mut TileGrid, x: i32, y: i32, tile_type: u16) {
+    if !solid_allow_bottom_slope(world, x, y + 1) {
+        kill_tile(world, x, y);
+        return;
+    }
+    if tile_type == 624 {
+        return;
+    }
+    if world
+        .get(x, y + 1)
+        .is_some_and(|tile| boulders(tile.tile_type))
+    {
+        kill_tile(world, x, y);
+    }
+}
+
+fn boulders(tile_type: u16) -> bool {
+    matches!(
+        tile_type,
+        138 | 484 | 664 | 665 | 711 | 712 | 713 | 714 | 715 | 716
+    )
+}
+
+/// `WorldGen.Check2x2` for type 484 (rolling cactus).
+fn check_2x2(world: &mut TileGrid, i: i32, j: i32, tile_type: u16) {
+    let mut left = i32::from(world.frame_x(i, j)) / 18 * -1;
+    let mut frame_offset = 0;
+    if left < -1 {
+        left += 2;
+        frame_offset = 36;
+    }
+    left += i;
+    let mut row = i32::from(world.frame_y(i, j));
+    let mut row_offset = 0;
+    while row >= 36 {
+        row -= 36;
+        row_offset += 1;
+    }
+    let top = j - row / 18;
+    let mut invalid = false;
+    for x in left..left + 2 {
+        for y in top..top + 2 {
+            let ok = world.get(x, y).is_some_and(|tile| {
+                tile.active
+                    && tile.tile_type == tile_type
+                    && i32::from(world.frame_x(x, y)) == (x - left) * 18 + frame_offset
+                    && i32::from(world.frame_y(x, y)) == (y - top) * 18 + row_offset * 36
+            });
+            if !ok {
+                invalid = true;
+            }
+        }
+    }
+    if boulders(tile_type)
+        && !solid_allow_bottom_slope(world, left, top + 2)
+        && !solid_allow_bottom_slope(world, left + 1, top + 2)
+    {
+        invalid = true;
+    }
+    if invalid {
+        for x in left..left + 2 {
+            for y in top..top + 2 {
+                if world
+                    .get(x, y)
+                    .is_some_and(|tile| tile.active && tile.tile_type == tile_type)
+                {
+                    kill_tile(world, x, y);
+                }
+            }
+        }
+    }
 }
 
 fn tile_at(world: &TileGrid, x: i32, y: i32) -> Option<&Tile> {
@@ -271,6 +641,11 @@ fn tile_frame(world: &mut TileGrid, i: i32, j: i32) {
         tile_id::CHAIRS => check_1x2(world, i, j),
         tile_id::PLATFORMS => frame_platform(world, i, j),
         tile_id::CONTAINERS => check_chest(world, i, j),
+        tile_id::STATUES | tile_id::MUSHROOM_STATUE => {
+            check_2x_x(world, i, j, tile.tile_type);
+        }
+        135 => check_1x1(world, i, j, tile.tile_type),
+        484 => check_2x2(world, i, j, tile.tile_type),
         _ => {}
     }
 }
