@@ -31,6 +31,7 @@ pub mod dye_plants;
 pub mod fallen_logs;
 pub mod floating_island_houses;
 pub mod floating_islands;
+pub mod flowers;
 pub mod fragile_ice;
 pub mod gem_caves;
 pub mod gems;
@@ -204,6 +205,10 @@ pub struct GenVars {
 	/// `SurfaceOreAndStone`.
 	pub num_ore_patch: i32,
 	pub ore_patch_x: Vec<i32>,
+	/// `GenVars.logX`/`logY`, set by `FallenLogsAndWaterFeatures` and consumed
+	/// by `Flowers`.
+	pub log_x: i32,
+	pub log_y: i32,
 	/// `GenVars.numIslandHouses` and its parallel arrays (300 entries).
 	pub num_island_houses: i32,
 	pub sky_island_house_count: i32,
@@ -275,6 +280,8 @@ impl World {
 				// `WorldGen.Reset` initialises both bounds to -1.
 				jungle_min_x: -1,
 				jungle_max_x: -1,
+				log_x: -1,
+				log_y: -1,
 				jungle_chest_x: vec![0; 100],
 				jungle_chest_y: vec![0; 100],
 				desert_hive_high: height,
