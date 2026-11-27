@@ -23,6 +23,15 @@ impl UnifiedRandom {
 		random
 	}
 
+	/// Restores the generator from a dump's `inext` and `SeedArray`.
+	#[must_use]
+	pub fn from_state(inext: u64, seed_array: [i32; 56]) -> Self {
+		Self {
+			inext: inext as u32,
+			seed_array,
+		}
+	}
+
 	/// Reseeds in place, matching `SetSeed` including the `int.MinValue` case.
 	pub fn set_seed(&mut self, seed: i32) {
 		self.seed_array = [0; 56];
