@@ -73,6 +73,7 @@ pub mod spider_caves;
 pub mod spreading_grass;
 pub mod statues;
 pub mod stone_to_ice;
+pub mod sunflowers;
 pub mod surface_caves;
 pub mod surface_chests;
 pub mod surface_ore;
