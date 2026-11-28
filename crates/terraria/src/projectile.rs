@@ -880,6 +880,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Spore Cloud (type 228, aiStyle 44).
+    #[must_use]
+    pub fn spore_cloud(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(228).expect("projectile 228 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: 30,
+            height: 30,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Rune Blast (type 129, aiStyle 28).
     #[must_use]
     pub fn flaming_jack(position: Vec2, velocity: Vec2) -> Self {
@@ -1360,6 +1387,18 @@ impl ProjectileBody {
                     self.active = false;
                 }
             }
+            return;
+        }
+
+        if self.ai_style == 44 {
+            self.step_ai_044();
+            // `tileCollide` is false, so UpdatePosition just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
             return;
         }
 
@@ -3068,6 +3107,18 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 44 {
+            self.step_ai_044();
+            // `tileCollide` is false, so UpdatePosition just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
         // Update despawns a projectile that leaves the world before its AI runs.
         let right = (world.width * 16) as f32;
         let bottom = (world.height * 16) as f32;
@@ -3699,6 +3750,16 @@ impl ProjectileBody {
             f64::from(self.velocity.x * self.velocity.x + self.velocity.y * self.velocity.y)
                 .sqrt() as f32;
         self.local_ai[0] += speed;
+    }
+
+    fn step_ai_044(&mut self) {
+        // The frame counter only selects a sprite sheet frame.
+        self.velocity.x *= 0.96;
+        self.velocity.y *= 0.96;
+        self.alpha += 2;
+        if self.alpha > 200 {
+            self.active = false;
+        }
     }
 
     /// `AI_149_GolfBall`: hand the body to the golf-ball collision stepper.
