@@ -1486,6 +1486,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 665 Dd2 Flame Burst Tower T2
+    /// (aiStyle 130).
+    #[must_use]
+    pub fn dd2_flame_burst_tower_t2(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(665).expect("projectile 665 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (currently
     /// aiStyle 122), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -2007,6 +2035,11 @@ impl ProjectileBody {
                 return;
             }
             self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 130 {
+            self.step_ai_130(world);
             return;
         }
 
@@ -3348,6 +3381,51 @@ impl ProjectileBody {
         }
     }
 
+    /// `aiStyle == 130` for the type 665 Dd2 Flame Burst Tower T2. The type
+    /// 665 switch arm only changes lighting, dust, shot speed and the muzzle
+    /// point; the state machine is shared with the T1/T3 towers.
+    ///
+    /// shortcut: the sentry-backpack carry state and the NPC target scan are
+    /// not modelled. The replayed NPCs are town NPCs rejected by
+    /// `CanBeChasedBy`, so `ai[0]` stays 1 and no shot is fired.
+    fn step_ai_130(&mut self, world: &TileGrid) {
+        self.local_ai[0] += 1.0;
+        if self.local_ai[0] >= 300.0 {
+            self.local_ai[0] = 0.0;
+        }
+
+        if self.ai0 == 0.0 {
+            self.ai0 = 1.0;
+            self.ai1 = 0.0;
+        }
+        if self.ai0 == 1.0 && self.ai1 > 0.0 {
+            self.ai1 -= 1.0;
+        }
+
+        self.tile_collide = true;
+        self.velocity.y += 0.2;
+
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let before_position = self.position;
+        let (position, velocity) =
+            slope_collision(world, self.position, self.velocity, self.width, self.height);
+        self.position = position;
+        self.velocity = velocity;
+        let collided = self.velocity != last_velocity || self.position != before_position;
+
+        if collided {
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.velocity = Vec2::ZERO;
+        }
+
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
+    }
+
     /// `aiStyle == 132` for the type 672 Dd2 Elder Wins. The shader and dust
     /// bursts are presentation only; only the state-1/2 velocity writes and
     /// the final `Kill` feed back into the simulation.
@@ -3794,6 +3872,11 @@ impl ProjectileBody {
                 return;
             }
             self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 130 {
+            self.step_ai_130(world);
             return;
         }
 
