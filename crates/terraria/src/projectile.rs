@@ -1514,6 +1514,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Dd2 Ballistra Tower T2 (type 678,
+    /// aiStyle 134).
+    #[must_use]
+    pub fn dd2_ballistra_tower_t2(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(678).expect("projectile 678 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (currently
     /// aiStyle 122), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -1987,6 +2015,11 @@ impl ProjectileBody {
 
         if self.ai_style == 32 {
             self.step_ai_032(world);
+            return;
+        }
+
+        if self.ai_style == 134 {
+            self.step_ai_134(world);
             return;
         }
 
@@ -3473,6 +3506,55 @@ impl ProjectileBody {
         self.local_ai[1] += 1.0;
     }
 
+    /// `aiStyle == 134` for the type 678 Dd2 Ballistra Tower T2. The recorded
+    /// run has no live NPCs, so target search and the type-680 shots are not
+    /// modelled; only the shot timer, gravity and collision response feed the
+    /// dumped state.
+    ///
+    /// shortcut: `direction`, `rotation`, sounds and the sentry-backpack
+    /// branch are presentation-side for the recorded run; upgrade when a dump
+    /// records a target or a shot.
+    fn step_ai_134(&mut self, world: &TileGrid) {
+        if self.ai0 == 0.0 {
+            self.ai0 = 1.0;
+            self.ai1 = 160.0;
+        }
+        if self.ai0 == 1.0 {
+            if self.ai1 > 0.0 {
+                self.ai1 -= 1.0;
+            }
+        }
+
+        self.tile_collide = true;
+        self.velocity.y += 0.2;
+
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let pre_slope_position = self.position;
+        let pre_slope_velocity = self.velocity;
+        let (position, velocity) = slope_collision(
+            world,
+            pre_slope_position,
+            pre_slope_velocity,
+            self.width,
+            self.height,
+        );
+        let slope_changed = position != pre_slope_position || velocity != pre_slope_velocity;
+        self.position = position;
+        self.velocity = velocity;
+
+        if self.velocity != last_velocity || slope_changed {
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.velocity = Vec2::ZERO;
+        }
+
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
+    }
+
     /// `aiStyle == 28` for the type 129 Rune Blast. Its dust and sound do not
     /// feed back into position, velocity or lifetime.
     fn step_ai_028(&mut self) {
@@ -3824,6 +3906,11 @@ impl ProjectileBody {
 
         if self.ai_style == 32 {
             self.step_ai_032(world);
+            return;
+        }
+
+        if self.ai_style == 134 {
+            self.step_ai_134(world);
             return;
         }
 
