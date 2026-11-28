@@ -919,6 +919,64 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Sky Dragons Fury Electrosphere (type
+    /// 1110, aiStyle 77).
+    #[must_use]
+    pub fn sky_dragons_fury_electrosphere(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(1110).expect("projectile 1110 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the Spirit Flame (type 659, `aiStyle 129`).
+    #[must_use]
+    pub fn spirit_flame(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(659).expect("projectile 659 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Bomb (type 28, `aiStyle 16`).
     #[must_use]
     pub fn bomb(position: Vec2, velocity: Vec2) -> Self {
@@ -2178,6 +2236,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Nebula Sphere (type 575, aiStyle 107).
+    #[must_use]
+    pub fn nebula_sphere(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(575).expect("projectile 575 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Nail Friendly (type 514, aiStyle 93).
     #[must_use]
     pub fn nail_friendly(position: Vec2, velocity: Vec2) -> Self {
@@ -2348,6 +2434,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Librarian Skeleton Book (type 1092,
+    /// aiStyle 18).
+    #[must_use]
+    pub fn librarian_skeleton_book(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(1092).expect("projectile 1092 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 102, 110, 118,
     /// 122 or 83), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -2359,9 +2474,51 @@ impl ProjectileBody {
             && self.ai_style != 122
             && self.ai_style != 83
             && self.ai_style != 47
+            && self.ai_style != 107
+            && self.ai_style != 129
             && self.ai_style != 82
         {
             self.step(&world.tiles);
+            return;
+        }
+
+        if self.ai_style == 129 {
+            let right = (world.tiles.width * 16) as f32;
+            let bottom = (world.tiles.height * 16) as f32;
+            if self.position.x <= 0.0
+                || self.position.x + self.width as f32 >= right
+                || self.position.y <= 0.0
+                || self.position.y + self.height as f32 >= bottom
+            {
+                self.active = false;
+                return;
+            }
+            self.step_ai_129(world);
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 107 {
+            let right = (world.tiles.width * 16) as f32;
+            let bottom = (world.tiles.height * 16) as f32;
+            if self.position.x <= 0.0
+                || self.position.x + self.width as f32 >= right
+                || self.position.y <= 0.0
+                || self.position.y + self.height as f32 >= bottom
+            {
+                self.active = false;
+                return;
+            }
+
+            self.step_ai_107(world);
+
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
@@ -3393,6 +3550,11 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 18 {
+            self.step_ai_018(world, None);
+            return;
+        }
+
         if self.ai_style == 13 {
             self.step_ai_013(world);
             return;
@@ -3912,6 +4074,15 @@ impl ProjectileBody {
 
         if self.ai_style == 123 {
             self.step_ai_123();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 77 {
+            self.step_ai_077();
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -5795,6 +5966,11 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 18 {
+            self.step_ai_018(world, player_center);
+            return;
+        }
+
         if self.ai_style == 13 {
             self.step_ai_013(world);
             return;
@@ -6108,6 +6284,15 @@ impl ProjectileBody {
 
         if self.ai_style == 123 {
             self.step_ai_123();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 77 {
+            self.step_ai_077();
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -7372,6 +7557,256 @@ impl ProjectileBody {
     fn step_ai_154(&mut self) {
         self.velocity.x *= 0.94;
         self.velocity.y *= 0.94;
+    }
+
+    /// `aiStyle == 129` for the type 659 Spirit Flame: home on `ai[0]` and
+    /// fade out over its lifetime.
+    ///
+    /// shortcut: the frame counter and the dust loop are cosmetic; `ai[1]`
+    /// and `localAI[0]` only feed that dust. None of them change the recorded
+    /// position, velocity or lifetime.
+    fn step_ai_129(&mut self, world: &World) {
+        let num1005 = 3.0f32;
+        let num1006 = 7.5f32;
+        let num1007 = 1.0f32;
+        let num1008 = 420;
+        let num1009 = 240;
+        if self.local_ai[0] > 0.0 {
+            self.local_ai[0] -= 1.0;
+        }
+        if self.local_ai[0] == 0.0 && self.ai0 < 0.0 && self.owner == 0 {
+            self.local_ai[0] = 5.0;
+            for (index, npc) in world.npcs.iter().enumerate() {
+                if !can_be_chased_by(npc) {
+                    continue;
+                }
+                let npc_center = Vec2::new(
+                    npc.position.x + npc.width as f32 / 2.0,
+                    npc.position.y + npc.height as f32 / 2.0,
+                );
+                let center = self.center();
+                let distance = vec_length(Vec2::new(
+                    center.x - npc_center.x,
+                    center.y - npc_center.y,
+                ));
+                // `ai[0] < 0f` always holds inside this block.
+                let flag72 = true;
+                if flag72
+                    && distance < 400.0
+                    && (can_hit(&world.tiles, center, 0, 0, npc_center, 0, 0)
+                        || can_hit(&world.tiles, center, 0, 0, npc.position, 0, 0))
+                {
+                    self.ai0 = index as f32;
+                }
+            }
+            if self.ai0 >= 0.0 {
+                self.time_left = num1008;
+                // `netUpdate = true` is network bookkeeping.
+            }
+        }
+        if self.time_left > 30 && self.alpha > 0 {
+            self.alpha -= 12;
+        }
+        if self.time_left > 30
+            && self.alpha < 128
+            && solid_collision(&world.tiles, self.position, self.width, self.height)
+        {
+            self.alpha = 128;
+        }
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+        // The frame counter and the `Main.rand.Next(3)` dust spawn are
+        // presentation only.
+        self.ai1 += 1.0;
+        if self.time_left > 2
+            && solid_collision(&world.tiles, self.position, self.width, self.height)
+        {
+            self.time_left = 2;
+        }
+        let num1014 = self.ai0 as i32;
+        if num1014 >= 0 {
+            if let Some(npc) = world.npcs.get(num1014 as usize) {
+                if npc.active {
+                    let npc_center = Vec2::new(
+                        npc.position.x + npc.width as f32 / 2.0,
+                        npc.position.y + npc.height as f32 / 2.0,
+                    );
+                    let center = self.center();
+                    let distance = vec_length(Vec2::new(
+                        center.x - npc_center.x,
+                        center.y - npc_center.y,
+                    ));
+                    if distance > num1007 {
+                        let mut vector163 = normalize(Vec2::new(
+                            npc_center.x - center.x,
+                            npc_center.y - center.y,
+                        ));
+                        if vector163.x.is_nan() || vector163.y.is_nan() {
+                            vector163 = Vec2::new(0.0, 1.0);
+                        }
+                        self.velocity.x = (self.velocity.x * (num1005 - 1.0)
+                            + vector163.x * num1006)
+                            / num1005;
+                        self.velocity.y = (self.velocity.y * (num1005 - 1.0)
+                            + vector163.y * num1006)
+                            / num1005;
+                    }
+                    return;
+                }
+            }
+        }
+        if self.ai0 == -1.0 && self.time_left > 5 {
+            self.time_left = 5;
+        }
+        if self.ai0 == -2.0 && self.time_left > num1009 {
+            self.time_left = num1009;
+        }
+        if self.ai0 >= 0.0 {
+            self.ai0 = -1.0;
+            // `netUpdate = true` is network bookkeeping.
+        }
+    }
+
+    /// `aiStyle == 18` for the type 1092 Librarian Skeleton Book: pop upward,
+    /// aim at the tracked player once, then fly straight.
+    fn step_ai_018(&mut self, world: &TileGrid, player_center: Option<Vec2>) {
+        let center = Vec2::new(
+            self.position.x + self.width as f32 * 0.5,
+            self.position.y + self.height as f32 * 0.5,
+        );
+        if self.ai0 == 0.0 {
+            self.velocity.y = -3.0;
+            self.ai0 = 1.0;
+        }
+        if self.ai0 == 1.0 {
+            self.velocity.y *= 0.95;
+            // `rotation` is presentation only and is not dumped.
+            let launch = self.ai1 <= 0.0;
+            self.ai1 -= 1.0;
+            if launch {
+                self.ai0 = 2.0;
+                if let Some(player) = player_center {
+                    let direction = safe_normalize(
+                        Vec2::new(player.x - center.x, player.y - center.y),
+                        Vec2::new(1.0, 1.0),
+                    );
+                    self.velocity = Vec2::new(direction.x * 9.0, direction.y * 9.0);
+                }
+            }
+        }
+
+        // Default HandleMovement for a tile-colliding, dry projectile.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        if self.velocity != last_velocity {
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.active = false;
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            return;
+        }
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
+    }
+
+    /// `aiStyle == 107` for the type 575 Nebula Sphere. The sprite frame
+    /// counter, `Lighting.AddLight` and the dust are presentation only.
+    fn step_ai_107(&mut self, world: &World) {
+        let num836 = 10.0f32;
+        let num837 = 5.0f32;
+        let num838 = 40.0f32;
+
+        if self.time_left > 30 && self.alpha > 0 {
+            self.alpha -= 25;
+        }
+        if self.time_left > 30
+            && self.alpha < 128
+            && solid_collision(&world.tiles, self.position, self.width, self.height)
+        {
+            self.alpha = 128;
+        }
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+
+        // `Main.player[num844].active`: the world tracks player 0 only.
+        //
+        // shortcut: player slots above 0 are treated as inactive; upgrade when
+        // a recording spawns a sphere aimed at another player.
+        let index = self.ai0 as i32;
+        if index == 0 && !world.player_dead {
+            let target = Vec2::new(
+                world.player_position.x + (world.player_width / 2) as f32,
+                world.player_position.y + (world.player_height / 2) as f32,
+            );
+            let center = self.center();
+            if vec_length(Vec2::new(target.x - center.x, target.y - center.y)) > num838 {
+                let mut direction = normalize(Vec2::new(target.x - center.x, target.y - center.y));
+                if direction.x.is_nan() || direction.y.is_nan() {
+                    direction = Vec2::new(0.0, 1.0);
+                }
+                self.velocity = Vec2::new(
+                    (self.velocity.x * (num836 - 1.0) + direction.x * num837) / num836,
+                    (self.velocity.y * (num836 - 1.0) + direction.y * num837) / num836,
+                );
+            }
+        } else {
+            if self.time_left > 30 {
+                self.time_left = 30;
+            }
+            if self.ai0 != -1.0 {
+                self.ai0 = -1.0;
+                // `netUpdate` is not modelled; the dump records no network state.
+            }
+        }
+    }
+
+    /// `aiStyle == 77` for the Sky Dragons Fury Electrosphere (type 1110):
+    /// pulse the hitbox size and fade. The active-sound handle, frame
+    /// animation and dust loop are presentation only and not modelled.
+    fn step_ai_077(&mut self) {
+        if self.ai1 == 1.0 {
+            if self.alpha < 255 {
+                self.alpha += 51;
+            }
+            if self.alpha >= 255 {
+                self.alpha = 255;
+                self.active = false;
+            }
+        } else {
+            if self.alpha > 0 {
+                self.alpha -= 50;
+            }
+            if self.alpha < 0 {
+                self.alpha = 0;
+            }
+        }
+
+        let num606 = 30.0f32;
+        let num607 = num606 * 4.0;
+        self.ai0 += 1.0;
+        if self.ai0 > num607 {
+            self.ai0 = 0.0;
+        }
+        let angle = std::f32::consts::PI * 2.0 * self.ai0 / num606;
+        let sin = f64::from(angle).sin() as f32;
+        let cos = f64::from(angle).cos() as f32;
+        // `-Vector2.UnitY.RotatedBy(angle)`.
+        let vector52 = Vec2::new(sin, -cos);
+        let val = 0.75 + vector52.y * 0.25;
+        let val2 = 0.8 - vector52.y * 0.2;
+        let num608 = val.max(val2);
+        self.position.x += self.width as f32 / 2.0;
+        self.position.y += self.height as f32 / 2.0;
+        let size = (80.0 * num608) as i32;
+        self.width = size;
+        self.height = size;
+        self.position.x -= self.width as f32 / 2.0;
+        self.position.y -= self.height as f32 / 2.0;
     }
 
     /// `AI_192_JuminoAnimation`: `ai[0]` runs the 420-tick fall and then the
