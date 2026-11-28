@@ -611,6 +611,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Dd2 Explosive Trap T2 (type 692,
+    /// `aiStyle 138`).
+    #[must_use]
+    pub fn dd2_explosive_trap_t2(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(692).expect("projectile 692 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Dd2 Win (type 713, `aiStyle 146`).
     #[must_use]
     pub fn dd2_win(position: Vec2, velocity: Vec2) -> Self {
@@ -2075,6 +2103,22 @@ impl ProjectileBody {
             // `tileCollide` is false, so UpdatePosition just advances.
             if !self.active {
                 return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 138 {
+            self.step_ai_138();
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            if self.velocity != last_velocity {
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.velocity = Vec2::ZERO;
             }
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -3602,6 +3646,18 @@ impl ProjectileBody {
         self.finish_lifetime();
     }
 
+    /// `AI_138_ExplosiveTrap` for the type 692 Dd2 Explosive Trap T2. The
+    /// frame counter, lighting and explosion scan are presentation/network
+    /// side effects; only gravity and the forced `tileCollide` feed movement.
+    ///
+    /// shortcut: the sentry-backpack pickup and NPC explosion scan need
+    /// `Main.npc`/`Main.player`; the recorded ownerless trap never picks up
+    /// and spawns no explosion, so they are not modelled.
+    fn step_ai_138(&mut self) {
+        self.tile_collide = true;
+        self.velocity.y += 0.2;
+    }
+
     /// `aiStyle == 28` for the type 129 Rune Blast. Its dust and sound do not
     /// feed back into position, velocity or lifetime.
     fn step_ai_028(&mut self) {
@@ -3966,6 +4022,22 @@ impl ProjectileBody {
             // `tileCollide` is false, so UpdatePosition just advances.
             if !self.active {
                 return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 138 {
+            self.step_ai_138();
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            if self.velocity != last_velocity {
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.velocity = Vec2::ZERO;
             }
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
