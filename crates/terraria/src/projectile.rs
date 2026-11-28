@@ -1375,6 +1375,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 734 Void Lens (aiStyle 154).
+    #[must_use]
+    pub fn void_lens(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(734).expect("projectile 734 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (currently
     /// aiStyle 122), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -1906,6 +1934,15 @@ impl ProjectileBody {
 
         if self.ai_style == 145 {
             self.step_ai_145(world);
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 154 {
+            self.step_ai_154();
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -3646,6 +3683,15 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 154 {
+            self.step_ai_154();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
         // AI_001: `flag3` is true for type 1, so `ai[0]++` each tick. Gravity
         // starts once it reaches 15 and the counter is pinned there.
         self.ai0 += 1.0;
@@ -4476,6 +4522,16 @@ impl ProjectileBody {
                 self.velocity.y = 16.0;
             }
         }
+    }
+
+    /// `AI_154_VoidLens` physics. The same-owner duplicate cleanup, frame
+    /// animation and opacity fade only affect visuals and are not modelled.
+    ///
+    /// shortcut: another active type-734 owned by the same player would make
+    /// this lens kill itself (or the other); the dump holds one projectile.
+    fn step_ai_154(&mut self) {
+        self.velocity.x *= 0.94;
+        self.velocity.y *= 0.94;
     }
 
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
