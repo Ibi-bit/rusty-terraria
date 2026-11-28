@@ -1745,6 +1745,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 668 Dd2 Flame Burst Tower T3
+    /// Shot (aiStyle 131).
+    #[must_use]
+    pub fn dd2_flame_burst_tower_t3_shot(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(668).expect("projectile 668 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Dd2 Ballistra Tower T2 (type 678,
     /// aiStyle 134).
     #[must_use]
@@ -3014,6 +3043,11 @@ impl ProjectileBody {
 
         if self.ai_style == 130 {
             self.step_ai_130(world);
+            return;
+        }
+
+        if self.ai_style == 131 {
+            self.step_ai_131();
             return;
         }
 
@@ -4432,6 +4466,30 @@ impl ProjectileBody {
         self.finish_lifetime();
     }
 
+    /// `aiStyle == 131` for the type 668 Dd2 Flame Burst Tower T3 Shot.
+    ///
+    /// shortcut: the tracked sound handle and the three-dust burst are
+    /// presentation only; the recorded shot flies a straight line and never
+    /// touches a tile, so `HandleMovement`'s collision path is not modelled.
+    /// Upgrade when a dump has this style hitting a tile.
+    fn step_ai_131(&mut self) {
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] = 1.0;
+            self.local_ai[1] = 0.0;
+        }
+        if self.alpha > 0 {
+            self.alpha -= 25;
+            if self.alpha < 0 {
+                self.alpha = 0;
+            }
+        }
+        self.rotation = self.velocity.y.atan2(self.velocity.x) + std::f32::consts::FRAC_PI_2;
+
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
+    }
+
     /// `aiStyle == 132` for the type 672 Dd2 Elder Wins. The shader and dust
     /// bursts are presentation only; only the state-1/2 velocity writes and
     /// the final `Kill` feed back into the simulation.
@@ -5090,6 +5148,11 @@ impl ProjectileBody {
 
         if self.ai_style == 130 {
             self.step_ai_130(world);
+            return;
+        }
+
+        if self.ai_style == 131 {
+            self.step_ai_131();
             return;
         }
 
