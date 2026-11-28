@@ -19408,7 +19408,7 @@ fn solid_collision(world: &TileGrid, position: Vec2, width: i32, height: i32) ->
 
 /// `Collision.CanHit` between two entities. Slopes and half bricks are absent
 /// from the tile record, so every solid non-solid-top tile blocks.
-fn can_hit(
+pub(crate) fn can_hit(
 	world: &TileGrid,
 	position1: Vec2,
 	width1: i32,

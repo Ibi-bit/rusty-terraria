@@ -21,7 +21,7 @@
 //! not dumped, so it is not modelled.
 
 use crate::data;
-use crate::npc::World;
+use crate::npc::{can_hit, World};
 use crate::utilities::UnifiedRandom;
 use crate::world::{tile_traits, TileGrid};
 
@@ -1979,6 +1979,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Nebula Arcanum (type 617, aiStyle 118).
+    #[must_use]
+    pub fn nebula_arcanum(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(617).expect("projectile 617 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Nebula Arcanum Explosion Shot (type
     /// 619, aiStyle 29).
     #[must_use]
@@ -2149,12 +2177,13 @@ impl ProjectileBody {
         }
     }
 
-    /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 110, 122 or 83),
-    /// with `Main.npc` available through the world.
+    /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 110, 118, 122
+    /// or 83), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
         if self.ai_style != 81
             && self.ai_style != 93
             && self.ai_style != 110
+            && self.ai_style != 118
             && self.ai_style != 122
             && self.ai_style != 83
             && self.ai_style != 47
@@ -2208,6 +2237,35 @@ impl ProjectileBody {
             {
                 self.active = false;
                 return;
+            }
+            if self.ai_style == 118 {
+                self.step_ai_118(world);
+                // HandleMovement's type-617 bounce, then UpdatePosition.
+                // shortcut: `GetCollisionParams` uses
+                // `(int)(20f * scale)`; the recorded flight never collides and
+                // `scale` is still near 1, so the fixed 20 px box is exact
+                // here.
+                let last_velocity = self.velocity;
+                self.velocity = tile_collision(
+                    &world.tiles,
+                    self.position,
+                    self.velocity,
+                    20,
+                    20,
+                );
+                if self.velocity.x != last_velocity.x {
+                    self.velocity.x = -last_velocity.x * 0.35;
+                }
+                if self.velocity.y != last_velocity.y {
+                    self.velocity.y = -last_velocity.y * 0.35;
+                }
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                if !self.active {
+                    return;
+                }
+                self.finish_lifetime();
+                continue;
             }
             if self.ai_style == 110 {
                 self.step_ai_110(world);
@@ -2593,6 +2651,137 @@ impl ProjectileBody {
         value16.y += 1.0;
         self.velocity = lerp(self.velocity, value16, 0.04);
         self.rotation += self.velocity.x * 0.05;
+    }
+
+    /// `aiStyle == 118` for the type 617 Nebula Arcanum: fade in, spin, coast
+    /// while fast, and home on the NPC recorded in `ai[1]` once it slows.
+    fn step_ai_118(&mut self, world: &mut World) {
+        self.ai0 += 1.0;
+
+        let mut num902 = 0;
+        if vec_length(self.velocity) <= 4.0 {
+            num902 = 1;
+        }
+
+        self.alpha -= 15;
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+
+        match num902 {
+            0 => {
+                self.rotation -= std::f32::consts::PI / 30.0;
+                // shortcut: the dust burst is presentation only.
+                if self.ai0 >= 30.0 {
+                    self.velocity.x *= 0.98;
+                    self.velocity.y *= 0.98;
+                    // `scale += 0.0074468083f` feeds only the sprite (and an
+                    // unreachable collision box); the run never collides.
+                    self.rotation -= std::f32::consts::PI / 180.0;
+                }
+                if vec_length(self.velocity) < 4.1 {
+                    let unit = normalize(self.velocity);
+                    self.velocity.x = unit.x * 4.0;
+                    self.velocity.y = unit.y * 4.0;
+                    self.ai0 = 0.0;
+                }
+            }
+            1 => {
+                self.rotation -= std::f32::consts::PI / 30.0;
+                // shortcut: the dust loop and the type-618 `NewProjectile`
+                // spawn are side effects only; the single-body model has no
+                // projectile queue and they never feed back into this body.
+                let mut vector141 = self.center();
+                let mut num904 = 800.0;
+                let mut flag61 = false;
+                let mut num905 = 0;
+                if self.ai1 == 0.0 {
+                    for (index, npc) in world.npcs.iter().enumerate() {
+                        if can_be_chased_by(npc) {
+                            let center19 = Vec2::new(
+                                npc.position.x + npc.width as f32 / 2.0,
+                                npc.position.y + npc.height as f32 / 2.0,
+                            );
+                            let distance = vec_length(Vec2::new(
+                                self.center().x - center19.x,
+                                self.center().y - center19.y,
+                            ));
+                            if distance < num904
+                                && can_hit(
+                                    &world.tiles,
+                                    Vec2::new(
+                                        self.position.x + (self.width / 2) as f32,
+                                        self.position.y + (self.height / 2) as f32,
+                                    ),
+                                    1,
+                                    1,
+                                    npc.position,
+                                    npc.width,
+                                    npc.height,
+                                )
+                            {
+                                num904 = distance;
+                                vector141 = center19;
+                                flag61 = true;
+                                num905 = index;
+                            }
+                        }
+                    }
+                    if flag61 {
+                        // `netUpdate = true` is network bookkeeping.
+                        self.ai1 = (num905 + 1) as f32;
+                    }
+                    flag61 = false;
+                }
+                if self.ai1 != 0.0 {
+                    let num907 = (self.ai1 - 1.0) as i32;
+                    if let Some(npc) = world.npcs.get(num907 as usize) {
+                        let center = Vec2::new(
+                            npc.position.x + npc.width as f32 / 2.0,
+                            npc.position.y + npc.height as f32 / 2.0,
+                        );
+                        let distance = vec_length(Vec2::new(
+                            self.center().x - center.x,
+                            self.center().y - center.y,
+                        ));
+                        if npc.active
+                            && can_be_chased_by(npc)
+                            && distance < 1000.0
+                        {
+                            flag61 = true;
+                            vector141 = center;
+                        }
+                    }
+                }
+                // The projectile is friendly, so the `!friendly` override is
+                // never taken.
+                if flag61 {
+                    let num908 = 4.0f32;
+                    let num909 = 8.0f32;
+                    let vector142 = Vec2::new(
+                        self.position.x + self.width as f32 * 0.5,
+                        self.position.y + self.height as f32 * 0.5,
+                    );
+                    let mut num910 = vector141.x - vector142.x;
+                    let mut num911 = vector141.y - vector142.y;
+                    let mut num912 = vec_length(Vec2::new(num910, num911));
+                    num912 = num908 / num912;
+                    num910 *= num912;
+                    num911 *= num912;
+                    self.velocity.x =
+                        (self.velocity.x * (num909 - 1.0) + num910) / num909;
+                    self.velocity.y =
+                        (self.velocity.y * (num909 - 1.0) + num911) / num909;
+                }
+            }
+            _ => {}
+        }
+
+        // `Lighting.AddLight` is presentation only.
+        if self.ai0 >= 600.0 {
+            self.active = false;
+            self.time_left = 0;
+        }
     }
 
     /// `Projectile.Hitbox.Intersects(npc.Hitbox)`.
@@ -7126,6 +7315,15 @@ fn golf_closest_edge_to_circle(
     } else {
         None
     }
+}
+
+/// `NPC.CanBeChasedBy`.
+///
+/// shortcut: `chaseable`, `immortal` and `dontTakeDamage` are not stored by
+/// `Npc`; the ported hostile types all pass those checks, and the recorded
+/// Nebula Arcanum run only sees town NPCs, which `friendly` rejects.
+fn can_be_chased_by(npc: &crate::npc::Npc) -> bool {
+    npc.active && npc.life_max > 5 && !npc.town_npc()
 }
 
 /// `Vector2.Length`: the sum is float, then widened for the square root.
