@@ -607,6 +607,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for Purification Powder (type 10, aiStyle 6).
+    #[must_use]
+    pub fn purification_powder(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(10).expect("projectile 10 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Crystal Leaf Shot (type 227, aiStyle
     /// 43). `SetDefaults` sets `extraUpdates = 180`, so a tick runs 181
     /// sub-updates; `hide` and `netImportant` are not modelled.
@@ -789,6 +816,11 @@ impl ProjectileBody {
 
         if self.ai_style == 5 {
             self.step_ai_005(world);
+            return;
+        }
+
+        if self.ai_style == 6 {
+            self.step_ai_006();
             return;
         }
 
@@ -1507,6 +1539,38 @@ impl ProjectileBody {
         self.position.x += self.velocity.x;
         self.position.y += self.velocity.y;
 
+        self.finish_lifetime();
+    }
+
+    /// `aiStyle == 6` for type 10 (Purification Powder): damp the velocity,
+    /// count up to 180 ticks, then die.
+    fn step_ai_006(&mut self) {
+        // Types 1019 and 1051 set `flag`/`flag2`; type 10 sets neither.
+        self.velocity.x *= 0.95;
+        self.velocity.y *= 0.95;
+        self.ai0 += 1.0;
+        let killed = self.ai0 == 180.0;
+        if killed {
+            self.active = false;
+            self.time_left = 0;
+        }
+
+        if self.ai1 == 0.0 {
+            self.ai1 = 1.0;
+            // The 30 dusts are presentation only and do not feed back into
+            // the projectile state.
+        }
+
+        // `WorldGen.Convert(x, y, 11, 1)` rewrites terrain, but the recorded
+        // projectile dump carries no tile state and type 10 has
+        // `tileCollide` false. shortcut: terrain conversion is not modelled;
+        // upgrade when a tile-hash comparison covers this projectile.
+
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        if killed {
+            return;
+        }
         self.finish_lifetime();
     }
 
