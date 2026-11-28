@@ -1773,6 +1773,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Enchanted Beam (type 173, aiStyle 27).
+    #[must_use]
+    pub fn enchanted_beam(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(173).expect("projectile 173 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (aiStyle 122 or
     /// 83), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -2158,6 +2187,11 @@ impl ProjectileBody {
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
             self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 27 {
+            self.step_ai_027(world);
             return;
         }
 
@@ -3929,6 +3963,64 @@ impl ProjectileBody {
         self.velocity.y += 0.2;
     }
 
+    /// `aiStyle == 27` for the type 173 Enchanted Beam.
+    ///
+    /// shortcut: the dust, scale and sound writes are presentation only; the
+    /// dumped state depends only on the alpha/local-AI fade and the velocity
+    /// clamp. Upgrade when visuals need replaying.
+    fn step_ai_027(&mut self, world: &TileGrid) {
+        if self.local_ai[1] < 15.0 {
+            self.local_ai[1] += 1.0;
+        } else if self.local_ai[0] == 0.0 {
+            self.alpha += 30;
+            if self.alpha >= 250 {
+                self.alpha = 255;
+                self.local_ai[0] = 1.0;
+            }
+        } else if self.local_ai[0] == 1.0 {
+            self.alpha -= 30;
+            if self.alpha <= 0 {
+                self.alpha = 0;
+                self.local_ai[0] = 0.0;
+            }
+        }
+
+        if self.ai1 == 0.0 {
+            self.ai1 = 1.0;
+        }
+
+        self.rotation =
+            f64::from(self.velocity.y).atan2(f64::from(self.velocity.x)) as f32 + 0.785;
+        if self.velocity.y > 16.0 {
+            self.velocity.y = 16.0;
+        }
+
+        // `GetCollisionParams` for aiStyle 27 uses a 4x4 box centred in the
+        // 16x16 sprite; the direct (dry) HandleMovement path also runs
+        // SlopeCollision, and the final else moves into the hit and kills.
+        let last_velocity = self.velocity;
+        let last_box = Vec2::new(self.position.x + 6.0, self.position.y + 6.0);
+        self.velocity = tile_collision(world, last_box, self.velocity, 4, 4);
+        let (box_position, velocity) =
+            slope_collision(world, last_box, self.velocity, 4, 4);
+        self.position = Vec2::new(box_position.x - 6.0, box_position.y - 6.0);
+        let collided = self.velocity != velocity || box_position != last_box;
+        self.velocity = velocity;
+
+        if collided {
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.active = false;
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            return;
+        }
+
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
+    }
+
     /// `aiStyle == 28` for the type 129 Rune Blast. Its dust and sound do not
     /// feed back into position, velocity or lifetime.
     fn step_ai_028(&mut self) {
@@ -4213,6 +4305,11 @@ impl ProjectileBody {
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
             self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 27 {
+            self.step_ai_027(world);
             return;
         }
 
