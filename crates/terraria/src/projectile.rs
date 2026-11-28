@@ -187,6 +187,39 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 16 Magic Missile (aiStyle 9).
+    ///
+    /// The type-7 constructor already owns the `magic_missile` name in this
+    /// module (type 7 is Vilethorn in `ProjectileID`), so the new one carries
+    /// its type number.
+    #[must_use]
+    pub fn magic_missile_16(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(16).expect("projectile 16 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 100`.
+            alpha: 100,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            // The oracle projectile is owned by `Main.myPlayer` (0).
+            owner: 0,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the type 7 magic missile (aiStyle 4).
     #[must_use]
     pub fn magic_missile(position: Vec2, velocity: Vec2) -> Self {
@@ -794,6 +827,11 @@ impl ProjectileBody {
 
         if self.ai_style == 8 {
             self.step_ai_008(world);
+            return;
+        }
+
+        if self.ai_style == 9 {
+            self.step_ai_009(world);
             return;
         }
 
@@ -1566,6 +1604,63 @@ impl ProjectileBody {
         }
     }
 
+    /// `aiStyle == 9` for the type 16 Magic Missile.
+    ///
+    /// shortcut: the channel/mouse path and `FindTargetWithLineOfSight` need
+    /// player and NPC state this body does not carry. The recording is owned
+    /// by player 0, is not channeling, and has no line-of-sight target, so the
+    /// local branch releases the projectile and the target lookup stays -1.
+    fn step_ai_009(&mut self, world: &TileGrid) {
+        let flag = self.ai0 == -1.0 || self.ai0 == -2.0;
+
+        if self.owner == 0 && self.ai0 >= 0.0 {
+            // `player.channel` is false and the held item no longer shoots.
+            self.ai0 = -1.0;
+            self.ai1 = -1.0;
+            if vec_length(self.velocity) < 2.0 {
+                let center = Vec2::new(
+                    self.position.x + self.width as f32 / 2.0,
+                    self.position.y + self.height as f32 / 2.0,
+                );
+                let direction = Vec2::new(
+                    center.x - self.owner_center.x,
+                    center.y - self.owner_center.y,
+                );
+                let scale = 1.0 / vec_length(direction);
+                self.velocity = Vec2::new(direction.x * scale * 32.0, direction.y * scale * 32.0);
+            } else {
+                let unit = safe_normalize(self.velocity, Vec2::ZERO);
+                self.velocity = Vec2::new(unit.x * 32.0, unit.y * 32.0);
+            }
+        }
+
+        // No line-of-sight target: `ai[1]` stays at its -1 sentinel.
+        if flag && self.ai1 < 0.0 {
+            if vec_length(self.velocity) != 32.0 {
+                let unit = safe_normalize(self.velocity, Vec2::new(0.0, 1.0));
+                let target = Vec2::new(unit.x * 32.0, unit.y * 32.0);
+                self.velocity = move_towards(self.velocity, target, 4.0);
+            }
+            if self.time_left > 300 {
+                self.time_left = 300;
+            }
+        }
+
+        // `GetCollisionParams` shrinks an aiStyle-9 body to 4x4.
+        let last_velocity = self.velocity;
+        self.velocity = tile_collision(world, self.position, self.velocity, 4, 4);
+        if self.velocity != last_velocity && self.owner == 0 {
+            self.active = false;
+        }
+
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        if !self.active {
+            return;
+        }
+        self.finish_lifetime();
+    }
+
     /// `aiStyle == 12` for the type 22 Water Stream: one sub-update of the
     /// type-22 AI, its dry `HandleMovement`, then `UpdatePosition`.
     ///
@@ -1851,6 +1946,33 @@ impl ProjectileBody {
             self.active = false;
         }
     }
+}
+
+/// `Vector2.Length`: the sum is float, then widened for the square root.
+fn vec_length(vector: Vec2) -> f32 {
+    f64::from(vector.x * vector.x + vector.y * vector.y).sqrt() as f32
+}
+
+/// `Vector2.SafeNormalize`, including XNA's reciprocal form.
+fn safe_normalize(vector: Vec2, fallback: Vec2) -> Vec2 {
+    if vector == Vec2::ZERO || vector.x.is_nan() || vector.y.is_nan() {
+        return fallback;
+    }
+    let scale = 1.0 / vec_length(vector);
+    Vec2::new(vector.x * scale, vector.y * scale)
+}
+
+/// `Vector2.MoveTowards`: step at most `max_amount`, snapping when closer.
+fn move_towards(current: Vec2, target: Vec2, max_amount: f32) -> Vec2 {
+    let delta = Vec2::new(target.x - current.x, target.y - current.y);
+    if vec_length(delta) < max_amount {
+        return target;
+    }
+    let step = safe_normalize(delta, Vec2::ZERO);
+    Vec2::new(
+        current.x + step.x * max_amount,
+        current.y + step.y * max_amount,
+    )
 }
 
 /// `Collision.SolidCollision` for `AI_037`: any active solid, non-top tile
