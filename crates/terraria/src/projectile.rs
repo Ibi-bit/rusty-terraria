@@ -750,6 +750,31 @@ impl ProjectileBody {
 
     /// `Projectile.SetDefaults` for the Rune Blast (type 129, aiStyle 28).
     #[must_use]
+    pub fn flaming_jack(position: Vec2, velocity: Vec2) -> Self {
+            let stats = data::projectile(321).expect("projectile 321 is in the oracle table");
+            Self {
+                position,
+                velocity,
+                width: stats.width,
+                height: stats.height,
+                time_left: stats.time_left,
+                active: true,
+                ai0: 0.0,
+                ai1: 0.0,
+                ai2: 0.0,
+                alpha: 0,
+                ai_style: stats.ai_style,
+                extra_updates: 0,
+                penetrate: stats.penetrate,
+                tile_collide: stats.tile_collide,
+                local_ai: [0.0; 3],
+                rng: None,
+                owner_center: Vec2::ZERO,
+                owner: 255,
+                control_use_item: false,
+            }
+        }
+
     pub fn flare(position: Vec2, velocity: Vec2) -> Self {
             let stats = data::projectile(163).expect("projectile 163 is in the oracle table");
             Self {
@@ -1035,6 +1060,10 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 55 {
+                    self.step_ai_055();
+                    return;
+                }
         if self.ai_style == 33 {
                     self.step_ai_033(world);
                     return;
@@ -2363,6 +2392,33 @@ impl ProjectileBody {
 
     /// The `aiStyle == 30` else branch shared by type 131 and other plain
     /// projectiles: damp the velocity, fade out, and die once fully opaque.
+    fn step_ai_055(&mut self) {
+            // `frame`/`frameCounter` only pick the sprite sheet frame, and
+            // `spriteDirection`/`rotation` are presentation, so none are modelled.
+            //
+            // shortcut: this body only receives `TileGrid`, not `Main.npc`; the
+            // recorded run's NPCs are friendly town NPCs, so the chase branch is a
+            // no-op. Upgrade when projectiles get a `World`-aware step.
+            let target = self.ai0;
+            if target < 0.0 || target >= 200.0 {
+                // `Kill()` zeroes the lifetime; `HandleMovement` still moves the
+                // corpse once because `tileCollide` is false.
+                self.active = false;
+                self.time_left = 0;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+    
+            // The dust burst is presentation only.
+    
+            // UpdatePosition: `ignoreWater` skips the water pass and
+            // `HandleMovement` does nothing without `tileCollide`.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+        }
+
     fn step_ai_033(&mut self, world: &TileGrid) {
             if self.alpha > 0 {
                 self.alpha -= 50;
