@@ -956,6 +956,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 525 Flying Piggy Bank (aiStyle 97).
+    #[must_use]
+    pub fn flying_piggy_bank(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(525).expect("projectile 525 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
@@ -1213,6 +1240,15 @@ impl ProjectileBody {
             if !self.active {
                 return;
             }
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 97 {
+            self.step_ai_097();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
             self.finish_lifetime();
             return;
         }
@@ -3011,6 +3047,31 @@ impl ProjectileBody {
         }
         self.velocity.y -= 0.03;
         self.velocity.x *= 0.97;
+    }
+
+    /// `aiStyle == 97` for the type 525 Flying Piggy Bank. `frameCounter`,
+    /// `frame`, `direction` and `spriteDirection` only affect presentation.
+    fn step_ai_097(&mut self) {
+        if self.ai0 == 0.0 {
+            if vec_length(self.velocity) < 0.1 {
+                self.velocity = Vec2::ZERO;
+                self.ai0 = 1.0;
+                self.ai1 = 45.0;
+                return;
+            }
+            self.velocity.x *= 0.94;
+            self.velocity.y *= 0.94;
+            return;
+        }
+        self.ai1 += 1.0;
+        if self.ai1 > 0.0 {
+            self.velocity.y -= 0.005;
+        } else {
+            self.velocity.y += 0.005;
+        }
+        if self.ai1 >= 90.0 {
+            self.ai1 *= -1.0;
+        }
     }
 
     fn step_ai_094(&mut self) {
