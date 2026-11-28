@@ -830,6 +830,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 87 Green Fairy (aiStyle 11).
+    #[must_use]
+    pub fn green_fairy(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(87).expect("projectile 87 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            // `Main.player[255]`: `new Player()` at the origin, 20x42.
+            owner_center: Vec2::new(10.0, 21.0),
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for Purification Powder (type 10, aiStyle 6).
     #[must_use]
     pub fn lost_soul_hostile(position: Vec2, velocity: Vec2) -> Self {
@@ -1845,6 +1873,15 @@ impl ProjectileBody {
             || self.position.y + self.height as f32 >= bottom
         {
             self.active = false;
+            return;
+        }
+
+        if self.ai_style == 11 {
+            self.step_ai_011();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
@@ -3159,6 +3196,38 @@ impl ProjectileBody {
         self.time_left -= 1;
         if self.time_left <= 0 {
             self.active = false;
+        }
+    }
+
+    /// `aiStyle == 11` for the type 87 Green Fairy.
+    ///
+    /// The owner is the default slot 255 player (position (0, 0), 20x42),
+    /// whose center `owner_center` already holds. That player is never dead
+    /// and has `greenFairy` false.
+    fn step_ai_011(&mut self) {
+        // type 87 sets `flag5`; presentation (sprite direction, rotation,
+        // frame counter and the dust RNG) does not feed back here.
+        let mut dx = self.owner_center.x - (self.position.x + self.width as f32 * 0.5);
+        let mut dy = self.owner_center.y - (self.position.y + self.height as f32 * 0.5);
+        let mut distance = f64::from(dx * dx + dy * dy).sqrt() as f32;
+        if distance > 800.0 {
+            self.position.x = self.owner_center.x - self.width as f32 * 0.5;
+            self.position.y = self.owner_center.y - self.height as f32 * 0.5;
+        } else if distance > 50.0 {
+            let max_move = distance - 50.0;
+            distance = 6.0 / distance;
+            dx *= distance;
+            dy *= distance;
+            self.velocity.x = dx;
+            self.velocity.y = dy;
+            if vec_length(self.velocity) > max_move {
+                let unit = safe_normalize(self.velocity, Vec2::ZERO);
+                self.velocity.x = unit.x * max_move;
+                self.velocity.y = unit.y * max_move;
+            }
+        } else {
+            self.velocity.x = 0.0;
+            self.velocity.y = 0.0;
         }
     }
 
