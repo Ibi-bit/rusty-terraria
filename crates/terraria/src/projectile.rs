@@ -1626,10 +1626,38 @@ impl ProjectileBody {
         }
     }
 
-    /// One `Projectile.Update` tick for an NPC-tracking style (currently
-    /// aiStyle 122), with `Main.npc` available through the world.
+    /// `Projectile.SetDefaults` for the Phantasmal Sphere (type 454,
+    /// aiStyle 83).
+    #[must_use]
+    pub fn phantasmal_sphere(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(454).expect("projectile 454 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
+    /// One `Projectile.Update` tick for an NPC-tracking style (aiStyle 122 or
+    /// 83), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
-        if self.ai_style != 122 {
+        if self.ai_style != 122 && self.ai_style != 83 {
             self.step(&world.tiles);
             return;
         }
@@ -1649,7 +1677,11 @@ impl ProjectileBody {
                 self.active = false;
                 return;
             }
-            self.step_ai_122(world);
+            if self.ai_style == 122 {
+                self.step_ai_122(world);
+            } else {
+                self.step_ai_083(world);
+            }
             // `tileCollide` is false, so `UpdatePosition` advances directly.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -1700,6 +1732,36 @@ impl ProjectileBody {
         );
         let unit = normalize(delta);
         self.velocity = Vec2::new(unit.x * 5.0, unit.y * 5.0);
+    }
+
+    /// `aiStyle == 83` for the type 454 Phantasmal Sphere: fade in, follow
+    /// NPC slot `ai[1]` for 30 ticks, then coast outward.
+    fn step_ai_083(&mut self, world: &World) {
+        self.alpha -= 6;
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+
+        if self.ai0 >= 0.0 {
+            self.ai0 += 1.0;
+        }
+        if self.ai0 == -1.0 {
+            // `frame = 1` only selects the sprite sheet frame.
+            self.extra_updates = 1;
+        } else if self.ai0 < 30.0 {
+            let npc = &world.npcs[self.ai1 as i32 as usize];
+            self.position.x = npc.position.x + npc.width as f32 / 2.0
+                - self.width as f32 / 2.0
+                - self.velocity.x;
+            self.position.y = npc.position.y + npc.height as f32 / 2.0
+                - self.height as f32 / 2.0
+                - self.velocity.y;
+        } else {
+            self.velocity.x *= 0.96;
+            self.velocity.y *= 0.96;
+        }
+
+        // The remaining branch only spawns cosmetic dust.
     }
 
     /// `Projectile.Hitbox.Intersects(npc.Hitbox)`.
