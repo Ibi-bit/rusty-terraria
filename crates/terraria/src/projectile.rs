@@ -928,6 +928,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Chlorophyte Claymore Spore Cloud
+    /// (type 1128, aiStyle 92).
+    #[must_use]
+    pub fn chlorophyte_claymore_spore_cloud(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(1128).expect("projectile 1128 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
@@ -1179,6 +1207,18 @@ impl ProjectileBody {
 
         if self.ai_style == 94 {
             self.step_ai_094();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 92 {
+            self.step_ai_092(world);
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -2817,6 +2857,18 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 92 {
+            self.step_ai_092(world);
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
         if self.ai_style == 55 {
                     self.step_ai_055();
                     return;
@@ -2977,6 +3029,114 @@ impl ProjectileBody {
         }
     }
 
+    fn step_ai_092(&mut self, world: &TileGrid) {
+        // `flag46` is true for type 1128; the type-1007 and 511-513 branches of
+        // the shared body do not apply.
+        self.ai0 += 1.0;
+        if self.ai1 >= 1.0 {
+            self.ai0 += 2.0;
+        }
+        let num795 = if self.ai1 == 0.0 { 220.0 } else { self.ai1 };
+        if self.ai0 > num795 {
+            // `Kill()` zeroes the lifetime; the dispatcher still moves the
+            // corpse once.
+            self.active = false;
+            self.time_left = 0;
+            self.ai0 = num795;
+            return;
+        }
+        let from_value2 = self.ai0 / num795;
+        let scale = remap_clamped(from_value2, 0.0, 0.1, 0.25, 1.1);
+        let center = Vec2::new(
+            self.position.x + self.width as f32 / 2.0,
+            self.position.y + self.height as f32 / 2.0,
+        );
+        self.width = (30.0 * scale / 1.1) as i32;
+        self.height = self.width;
+        self.position.x = center.x - self.width as f32 / 2.0;
+        self.position.y = center.y - self.height as f32 / 2.0;
+        self.velocity.y -= 0.01;
+        // `localAI[0]` and `rotation` only drive the sprite.
+        self.velocity.x *= 0.97;
+        self.velocity.y *= 0.97;
+        // `flag46` repulsion against other type-1128 projectiles; the recorded
+        // dump holds a single projectile.
+        //
+        // shortcut: `step` only receives the tile grid, not `Main.projectile`;
+        // add the pair-repulsion loop when a dump spawns overlapping clouds.
+        let direction = safe_normalize(self.velocity, Vec2::ZERO);
+        let mut point = Vec2::new(center.x + direction.x * 16.0, center.y + direction.y * 16.0);
+        if is_world_point_solid(world, point) {
+            let mut reflected = false;
+            if direction.x.abs() > direction.y.abs() {
+                let mut vector103 = Vec2::new(direction.x, 0.0 - direction.y);
+                if !is_world_point_solid(
+                    world,
+                    Vec2::new(center.x + vector103.x * 16.0, center.y + vector103.y * 16.0),
+                ) {
+                    let length = vec_length(self.velocity);
+                    self.velocity = Vec2::new(vector103.x * length, vector103.y * length);
+                    reflected = true;
+                } else if !is_world_point_solid(world, Vec2::new(point.x, point.y - 16.0)) {
+                    vector103 = Vec2::new(point.x - center.x, point.y - 16.0 - center.y);
+                    let normalized = normalize(vector103);
+                    let length = vec_length(self.velocity);
+                    self.velocity = Vec2::new(normalized.x * length, normalized.y * length);
+                    reflected = true;
+                } else if !is_world_point_solid(world, Vec2::new(point.x, point.y + 16.0)) {
+                    vector103 = Vec2::new(point.x - center.x, point.y + 16.0 - center.y);
+                    let normalized = normalize(vector103);
+                    let length = vec_length(self.velocity);
+                    self.velocity = Vec2::new(normalized.x * length, normalized.y * length);
+                    reflected = true;
+                } else if !is_world_point_solid(world, Vec2::new(point.x, point.y - 32.0)) {
+                    vector103 = Vec2::new(point.x - center.x, point.y - 32.0 - center.y);
+                    let normalized = normalize(vector103);
+                    let length = vec_length(self.velocity);
+                    self.velocity = Vec2::new(normalized.x * length, normalized.y * length);
+                    reflected = true;
+                } else if !is_world_point_solid(world, Vec2::new(point.x, point.y + 32.0)) {
+                    vector103 = Vec2::new(point.x - center.x, point.y + 32.0 - center.y);
+                    let normalized = normalize(vector103);
+                    let length = vec_length(self.velocity);
+                    self.velocity = Vec2::new(normalized.x * length, normalized.y * length);
+                    reflected = true;
+                }
+            }
+            if !reflected {
+                let mut vector103 = Vec2::new(0.0 - direction.x, direction.y);
+                point = Vec2::new(
+                    center.x + vector103.x * 16.0,
+                    center.y + vector103.y * 16.0,
+                );
+                if !is_world_point_solid(world, point) {
+                    let length = vec_length(self.velocity);
+                    self.velocity = Vec2::new(vector103.x * length, vector103.y * length);
+                    reflected = true;
+                } else if !is_world_point_solid(world, Vec2::new(point.x - 16.0, point.y)) {
+                    vector103 = Vec2::new(point.x - 16.0 - center.x, point.y - center.y);
+                    let normalized = normalize(vector103);
+                    let length = vec_length(self.velocity);
+                    self.velocity = Vec2::new(normalized.x * length, normalized.y * length);
+                    reflected = true;
+                } else if !is_world_point_solid(world, Vec2::new(point.x + 16.0, point.y)) {
+                    vector103 = Vec2::new(point.x + 16.0 - center.x, point.y - center.y);
+                    let normalized = normalize(vector103);
+                    let length = vec_length(self.velocity);
+                    self.velocity = Vec2::new(normalized.x * length, normalized.y * length);
+                    reflected = true;
+                }
+                if !reflected {
+                    let target = Vec2::new(
+                        self.velocity.x - direction.x,
+                        self.velocity.y - direction.y,
+                    );
+                    self.velocity = lerp(self.velocity, target, 0.5);
+                }
+            }
+        }
+    }
+
     fn step_ai_055(&mut self) {
             // `frame`/`frameCounter` only pick the sprite sheet frame, and
             // `spriteDirection`/`rotation` are presentation, so none are modelled.
@@ -3106,6 +3266,100 @@ fn safe_normalize(vector: Vec2, fallback: Vec2) -> Vec2 {
     }
     let scale = 1.0 / vec_length(vector);
     Vec2::new(vector.x * scale, vector.y * scale)
+}
+
+/// `Vector2.Normalize`: XNA's reciprocal form, without a zero guard.
+fn normalize(vector: Vec2) -> Vec2 {
+    let scale = 1.0 / vec_length(vector);
+    Vec2::new(vector.x * scale, vector.y * scale)
+}
+
+/// `Utils.Remap` with its default `clamped = true`.
+fn remap_clamped(value: f32, from_min: f32, from_max: f32, to_min: f32, to_max: f32) -> f32 {
+    let t = if value < from_min {
+        0.0
+    } else if value > from_max {
+        1.0
+    } else {
+        (value - from_min) / (from_max - from_min)
+    };
+    to_min + (to_max - to_min) * t
+}
+
+/// `Vector2.Lerp`.
+fn lerp(value1: Vec2, value2: Vec2, amount: f32) -> Vec2 {
+    Vec2::new(
+        value1.x + (value2.x - value1.x) * amount,
+        value1.y + (value2.y - value1.y) * amount,
+    )
+}
+
+/// `Collision.IsWorldPointSolid` with `treatPlatformsAsNonSolid`.
+///
+/// shortcut: platform detection uses `SOLID_TOP` instead of
+/// `TileID.Sets.Platforms`; upgrade when a recorded point lands on a
+/// solid-top tile that is not a platform.
+fn is_world_point_solid(world: &TileGrid, position: Vec2) -> bool {
+    let point_x = (position.x as i32) >> 4;
+    let point_y = (position.y as i32) >> 4;
+    if point_x < 1
+        || point_x >= world.width - 1
+        || point_y < 1
+        || point_y >= world.height - 1
+    {
+        return false;
+    }
+    let Some(tile) = world.get(point_x, point_y) else {
+        return false;
+    };
+    if !tile.active || world.in_active(point_x, point_y) || !tile_traits::is_solid(tile.tile_type) {
+        return false;
+    }
+    let tile_type = tile.tile_type as usize;
+    if tile.tile_type > 0
+        && tile_type < tile_traits::TILE_COUNT
+        && (tile_traits::SOLID_TOP[tile_type] || tile_type == 380)
+    {
+        return false;
+    }
+    let block_type = if world.half_brick(point_x, point_y) {
+        1
+    } else {
+        let slope = world.slope(point_x, point_y);
+        if slope > 0 {
+            i32::from(slope) + 1
+        } else {
+            0
+        }
+    };
+    let tile_x = (point_x * 16) as f32;
+    let tile_y = (point_y * 16) as f32;
+    match block_type {
+        0 => {
+            position.x >= tile_x
+                && position.x <= tile_x + 16.0
+                && position.y >= tile_y
+                && position.y <= tile_y + 16.0
+        }
+        1 => {
+            position.x >= tile_x
+                && position.x <= tile_x + 16.0
+                && position.y >= tile_y + 8.0
+                && position.y <= tile_y + 16.0
+        }
+        2..=5 => {
+            let offset_x = position.x % 16.0;
+            let offset_y = position.y % 16.0;
+            match block_type {
+                2 => offset_y >= offset_x,
+                3 => offset_x + offset_y >= 16.0,
+                4 => offset_x + offset_y <= 16.0,
+                5 => offset_y <= offset_x,
+                _ => false,
+            }
+        }
+        _ => false,
+    }
 }
 
 /// `Vector2.MoveTowards`: step at most `max_amount`, snapping when closer.
