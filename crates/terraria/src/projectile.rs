@@ -928,6 +928,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 565 Brain Of Confusion (aiStyle 104).
+    #[must_use]
+    pub fn brain_of_confusion(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(565).expect("projectile 565 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
@@ -1173,6 +1201,18 @@ impl ProjectileBody {
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 104 {
+            self.step_ai_104();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
             self.finish_lifetime();
             return;
         }
@@ -2951,6 +2991,26 @@ impl ProjectileBody {
             }
             self.velocity.x *= 0.99;
         }
+    }
+
+    fn step_ai_104(&mut self) {
+        // `scale` only feeds the sprite and the sprite frame counter is
+        // presentation, so neither is modelled.
+        if self.ai0 == 1.0 {
+            self.alpha += 3;
+            if self.alpha >= 250 {
+                self.active = false;
+                self.time_left = 0;
+            }
+        } else {
+            self.alpha -= 7;
+            if self.alpha < 0 {
+                self.alpha = 0;
+                self.ai0 = 1.0;
+            }
+        }
+        self.velocity.y -= 0.03;
+        self.velocity.x *= 0.97;
     }
 
     fn step_ai_094(&mut self) {
