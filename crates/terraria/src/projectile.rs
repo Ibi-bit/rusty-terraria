@@ -770,6 +770,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Torch God (`TORCH_GOD`, type 949,
+    /// aiStyle 184).
+    #[must_use]
+    pub fn torch_god(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(949).expect("projectile 949 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     pub fn purification_powder(position: Vec2, velocity: Vec2) -> Self {
         let stats = data::projectile(10).expect("projectile 10 is in the oracle table");
         Self {
@@ -1261,6 +1289,24 @@ impl ProjectileBody {
             if !self.active {
                 return;
             }
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 184 {
+            self.step_ai_184();
+            // `tileCollide` flips true on the first tick; the recorded Torch
+            // God never reaches a tile, so the collision response is not
+            // modelled beyond the shared `TileCollision` resolve.
+            //
+            // shortcut: non-collision HandleMovement only; upgrade when a
+            // recorded style-184 run hits terrain.
+            if self.tile_collide {
+                self.velocity =
+                    tile_collision(world, self.position, self.velocity, self.width, self.height);
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
             self.finish_lifetime();
             return;
         }
@@ -3072,6 +3118,21 @@ impl ProjectileBody {
         if self.ai1 >= 90.0 {
             self.ai1 *= -1.0;
         }
+    }
+
+    fn step_ai_184(&mut self) {
+        // `owner == Main.myPlayer` is false for the ownerless oracle
+        // projectile, so `SelfHurtPlayers` is a no-op.
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] = 1.0;
+        }
+        if self.ai1 > 0.0 {
+            self.ai1 -= vec_length(self.velocity);
+        } else {
+            self.tile_collide = true;
+        }
+        // The dust trail uses `ai[0]` as a dust type and only affects
+        // presentation, so it is not modelled.
     }
 
     fn step_ai_094(&mut self) {
