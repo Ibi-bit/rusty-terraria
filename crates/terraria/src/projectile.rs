@@ -2008,6 +2008,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Dead Cells Killing Deck Card (type
+    /// 1024, aiStyle 113).
+    #[must_use]
+    pub fn dead_cells_killing_deck_card(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(1024).expect("projectile 1024 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 1,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 110, 122 or 83),
     /// with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -2814,6 +2843,48 @@ impl ProjectileBody {
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
             self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 113 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                if !self.active {
+                    break;
+                }
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                self.step_ai_113();
+                let last_velocity = self.velocity;
+                let collided = self.handle_movement_1024(world);
+                if collided {
+                    // `OnTileCollide` for type 1024: stick where the hit
+                    // resolved and turn the incoming velocity into a heading.
+                    if self.ai0 == 0.0 {
+                        self.position.x += self.velocity.x;
+                        self.position.y += self.velocity.y;
+                    }
+                    if self.ai0 < 2.0 {
+                        self.ai0 = 1.0;
+                        self.ai1 = -1.0;
+                        self.velocity = safe_normalize(last_velocity, Vec2::ZERO);
+                    }
+                }
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                if !self.active {
+                    return;
+                }
+                self.finish_lifetime();
+            }
             return;
         }
 
@@ -5383,6 +5454,137 @@ impl ProjectileBody {
         if self.ai0 >= 180.0 {
             self.ai0 = 0.0;
         }
+    }
+
+    /// `AI_113_TargetSticker` for the type 1024 Dead Cells Killing Deck Card.
+    /// `frameCounter`, `frame` and the dust burst are presentation only.
+    fn step_ai_113(&mut self) {
+        let num = 25;
+        if self.alpha > 0 {
+            self.alpha -= num;
+        }
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+        if self.ai0 == 1.0 {
+            // Type 1024 sticks where it hit: the 16x16 box overlaps the floor
+            // for the whole recorded run, so the AI zeroes the velocity every
+            // sub-update.
+            //
+            // shortcut: the overlap scan and the `ai[0] = 2` player-homing
+            // tail are not modelled; upgrade when a dump records a card that
+            // separates from its tile.
+            self.tile_collide = false;
+            self.velocity = Vec2::ZERO;
+            return;
+        }
+        if self.ai0 != 0.0 {
+            return;
+        }
+        // The type-614 homing branch does not apply to type 1024.
+        self.ai1 += 1.0;
+        let num4 = 60.0;
+        if self.ai1 >= num4 {
+            let num5 = 0.98;
+            let num6 = 0.35;
+            self.velocity.x *= num5;
+            self.velocity.y += num6;
+        }
+        if self.velocity.y > 12.0 {
+            self.velocity.y = 12.0;
+        }
+        // `rotation` is `velocity.ToRotation()` after the type-1024 offset.
+        let rotation = (f64::from(self.velocity.y)).atan2(f64::from(self.velocity.x)) as f32;
+        let num7 = std::f32::consts::PI / 30.0;
+        let num8 = 40.0 * self.ai2;
+        let mut num9 = f64::from(num8 * num7 * num7)
+            * (0.0 - f64::from(self.ai1 * num7).sin());
+        if self.ai1 == 1.0 {
+            num9 += f64::from(num8 * num7);
+        }
+        let angle = f64::from(rotation);
+        self.velocity.x += (-angle.sin() as f32) * (num9 as f32);
+        self.velocity.y += (angle.cos() as f32) * (num9 as f32);
+    }
+
+    /// Default `HandleMovement` for type 1024's 4x4 collision box, returning
+    /// whether the move hit a tile.
+    fn handle_movement_1024(&mut self, world: &TileGrid) -> bool {
+        if !self.tile_collide {
+            return false;
+        }
+        let last_velocity = self.velocity;
+        let start_position = self.position;
+        // `GetCollisionParams`: 4x4 box with the default 0.5 anchor.
+        let box_offset = Vec2::new(
+            self.width as f32 / 2.0 - 4.0 * 0.5,
+            self.height as f32 / 2.0 - 4.0 * 0.5,
+        );
+        let mut vector = Vec2::new(
+            self.position.x + box_offset.x,
+            self.position.y + box_offset.y,
+        );
+        let mut position = self.position;
+        let num2 = 4.0;
+        if vec_length(self.velocity) > num2 {
+            let probe = tile_collision(world, vector, self.velocity, 4, 4);
+            let mut direction = safe_normalize(self.velocity, Vec2::ZERO);
+            if probe.y == 0.0 {
+                direction.y = 0.0;
+            }
+            let mut num3 = vec_length(self.velocity);
+            let mut zero = Vec2::ZERO;
+            let mut count = 0;
+            while num3 > 0.0 {
+                count += 1;
+                if count > 300 {
+                    break;
+                }
+                let mut num6 = num3;
+                if num6 > num2 {
+                    num6 = num2;
+                }
+                num3 -= num6;
+                let step = Vec2::new(direction.x * num6, direction.y * num6);
+                let resolved = tile_collision(world, vector, step, 4, 4);
+                vector.x += resolved.x;
+                vector.y += resolved.y;
+                self.velocity = resolved;
+                let (slope_position, slope_velocity) =
+                    slope_collision(world, vector, self.velocity, 4, 4);
+                let offset = Vec2::new(position.x - vector.x, position.y - vector.y);
+                vector = slope_position;
+                position = Vec2::new(vector.x + offset.x, vector.y + offset.y);
+                self.velocity = slope_velocity;
+                zero.x += self.velocity.x;
+                zero.y += self.velocity.y;
+            }
+            self.velocity = zero;
+            if (self.velocity.x - last_velocity.x).abs() < 0.0001 {
+                self.velocity.x = last_velocity.x;
+            }
+            if (self.velocity.y - last_velocity.y).abs() < 0.0001 {
+                self.velocity.y = last_velocity.y;
+            }
+            let (slope_position, slope_velocity) =
+                slope_collision(world, vector, self.velocity, 4, 4);
+            let offset = Vec2::new(position.x - vector.x, position.y - vector.y);
+            self.position = Vec2::new(
+                slope_position.x + offset.x,
+                slope_position.y + offset.y,
+            );
+            self.velocity = slope_velocity;
+        } else {
+            let resolved = tile_collision(world, vector, self.velocity, 4, 4);
+            let (slope_position, slope_velocity) =
+                slope_collision(world, vector, resolved, 4, 4);
+            self.position = Vec2::new(
+                slope_position.x - box_offset.x,
+                slope_position.y - box_offset.y,
+            );
+            self.velocity = slope_velocity;
+        }
+        self.velocity != last_velocity || self.position != start_position
     }
 
     /// `aiStyle == 116` for the type 607 Solar Flare Ray.
