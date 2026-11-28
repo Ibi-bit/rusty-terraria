@@ -1459,6 +1459,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Rainbow Crystal (type 643, aiStyle 123).
+    #[must_use]
+    pub fn rainbow_crystal(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(643).expect("projectile 643 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (currently
     /// aiStyle 122), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -2017,6 +2044,15 @@ impl ProjectileBody {
 
         if self.ai_style == 192 {
             self.step_ai_192();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 123 {
+            self.step_ai_123();
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -3341,6 +3377,24 @@ impl ProjectileBody {
         self.local_ai[0] += 1.0;
     }
 
+    /// `aiStyle == 123` for the type 643 Rainbow Crystal. `AI_123_FloatingTurrets`
+    /// zeroes the velocity, fades the alpha by five each tick and advances its
+    /// idle timers. The sentry-backpack grab, NPC target acquisition (town NPCs
+    /// in the recording cannot be chased) and dust/frame animation do not feed
+    /// back into the dumped state.
+    fn step_ai_123(&mut self) {
+        self.velocity = Vec2::ZERO;
+        self.alpha -= 5;
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+        self.local_ai[0] += 1.0;
+        if self.local_ai[0] >= 60.0 {
+            self.local_ai[0] = 0.0;
+        }
+        self.local_ai[1] += 1.0;
+    }
+
     /// `aiStyle == 28` for the type 129 Rune Blast. Its dust and sound do not
     /// feed back into position, velocity or lifetime.
     fn step_ai_028(&mut self) {
@@ -3777,6 +3831,15 @@ impl ProjectileBody {
 
         if self.ai_style == 192 {
             self.step_ai_192();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 123 {
+            self.step_ai_123();
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
