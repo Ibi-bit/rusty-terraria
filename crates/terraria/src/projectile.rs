@@ -1347,6 +1347,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 704 Dd2 Apprentice Storm
+    /// (aiStyle 145).
+    #[must_use]
+    pub fn dd2_apprentice_storm(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(704).expect("projectile 704 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (currently
     /// aiStyle 122), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -1873,6 +1901,15 @@ impl ProjectileBody {
 
         if self.ai_style == 149 {
             self.step_ai_149(world);
+            return;
+        }
+
+        if self.ai_style == 145 {
+            self.step_ai_145(world);
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
@@ -3600,6 +3637,15 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 145 {
+            self.step_ai_145(world);
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
         // AI_001: `flag3` is true for type 1, so `ai[0]++` each tick. Gravity
         // starts once it reaches 15 and the counter is pinned there.
         self.ai0 += 1.0;
@@ -4378,6 +4424,60 @@ impl ProjectileBody {
         }
     }
 
+    /// `AI_145_BookStaffStorm` for type 704: rise or fall two pixels per tick
+    /// based on a 16x160 probe under the center, and die after 300 ticks.
+    /// Sound, dust and gore are visual only and do not feed back into motion.
+    fn step_ai_145(&mut self, world: &TileGrid) {
+        let num = 300.0f32;
+        if self.local_ai[0] >= 16.0 && self.ai0 < num - 15.0 {
+            self.ai0 = num - 15.0;
+        }
+        self.ai0 += 1.0;
+        if self.ai0 >= num {
+            self.active = false;
+            self.time_left = 0;
+        }
+
+        let num2 = 16;
+        let num3 = 160;
+        let probe = Vec2::new(
+            self.position.x + self.width as f32 * 0.5 - num2 as f32 / 2.0,
+            self.position.y + self.height as f32 - num3 as f32,
+        );
+        if solid_collision_145(world, probe, num2, num3)
+            || wet_collision_145(world, probe, num2, num3)
+        {
+            if self.velocity.y > 0.0 {
+                self.velocity.y = 0.0;
+            }
+            if self.velocity.y > -4.0 {
+                self.velocity.y -= 2.0;
+            } else {
+                self.velocity.y -= 4.0;
+                self.local_ai[0] += 2.0;
+            }
+            if self.velocity.y < -16.0 {
+                self.velocity.y = -16.0;
+            }
+        } else {
+            self.local_ai[0] -= 1.0;
+            if self.local_ai[0] < 0.0 {
+                self.local_ai[0] = 0.0;
+            }
+            if self.velocity.y < 0.0 {
+                self.velocity.y = 0.0;
+            }
+            if self.velocity.y < 4.0 {
+                self.velocity.y += 2.0;
+            } else {
+                self.velocity.y += 4.0;
+            }
+            if self.velocity.y > 16.0 {
+                self.velocity.y = 16.0;
+            }
+        }
+    }
+
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
     fn finish_lifetime(&mut self) {
         self.time_left -= 1;
@@ -5041,6 +5141,113 @@ fn solid_collision(world: &TileGrid, position: Vec2, width: i32, height: i32) ->
                 && position.y < tile_y + 16f32
             {
                 return true;
+            }
+        }
+    }
+    false
+}
+
+/// `Collision.SolidCollision` for `AI_145`: active, non-inactive solid tiles
+/// that are not top-only, with half-brick tops raised by eight pixels.
+fn solid_collision_145(world: &TileGrid, position: Vec2, width: i32, height: i32) -> bool {
+    let start_x = ((position.x / 16.0) as i32 - 1).clamp(0, world.width - 1);
+    let end_x = (((position.x + width as f32) / 16.0) as i32 + 2).clamp(0, world.width - 1);
+    let start_y = ((position.y / 16.0) as i32 - 1).clamp(0, world.height - 40);
+    let end_y = (((position.y + height as f32) / 16.0) as i32 + 2).clamp(0, world.height - 40);
+
+    for x in start_x..end_x {
+        for y in start_y..end_y {
+            let Some(tile) = world.get(x, y) else {
+                continue;
+            };
+            if world.in_active(x, y)
+                || !tile.active
+                || !tile_traits::is_solid(tile.tile_type)
+                || tile_traits::SOLID_TOP
+                    .get(tile.tile_type as usize)
+                    .copied()
+                    .unwrap_or(false)
+            {
+                continue;
+            }
+            let tile_x = (x * 16) as f32;
+            let mut tile_y = (y * 16) as f32;
+            let mut tile_height = 16.0f32;
+            if world.half_brick(x, y) {
+                tile_y += 8.0;
+                tile_height -= 8.0;
+            }
+            if position.x + width as f32 > tile_x
+                && position.x < tile_x + 16.0
+                && position.y + height as f32 > tile_y
+                && position.y < tile_y + tile_height
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// `Collision.WetCollision` for `AI_145`'s 16x160 probe, including the
+/// sloped-tile-with-liquid-above case. `honey`/`shimmer` side outputs are
+/// unused by the AI.
+fn wet_collision_145(world: &TileGrid, position: Vec2, width: i32, height: i32) -> bool {
+    let center = Vec2::new(
+        position.x + (width / 2) as f32,
+        position.y + (height / 2) as f32,
+    );
+    let mut probe_width = 10;
+    let mut probe_height = height / 2;
+    if probe_width > width {
+        probe_width = width;
+    }
+    if probe_height > height {
+        probe_height = height;
+    }
+    let probe = Vec2::new(
+        center.x - (probe_width / 2) as f32,
+        center.y - (probe_height / 2) as f32,
+    );
+
+    let start_x = ((position.x / 16.0) as i32 - 1).clamp(0, world.width - 1);
+    let end_x = (((position.x + width as f32) / 16.0) as i32 + 2).clamp(0, world.width - 1);
+    let start_y = ((position.y / 16.0) as i32 - 1).clamp(0, world.height - 40);
+    let end_y = (((position.y + height as f32) / 16.0) as i32 + 2).clamp(0, world.height - 40);
+
+    for x in start_x..end_x {
+        for y in start_y..end_y {
+            let Some(tile) = world.get(x, y) else {
+                continue;
+            };
+            let tile_x = (x * 16) as f32;
+            let tile_y = (y * 16) as f32;
+            if tile.liquid > 0 {
+                let shrink = (256 - i32::from(tile.liquid)) as f32 / 32.0;
+                let liquid_y = tile_y + shrink * 2.0;
+                let liquid_height = 16 - (shrink * 2.0) as i32;
+                if probe.x + probe_width as f32 > tile_x
+                    && probe.x < tile_x + 16.0
+                    && probe.y + probe_height as f32 > liquid_y
+                    && probe.y < liquid_y + liquid_height as f32
+                {
+                    return true;
+                }
+            } else {
+                if !tile.active || world.slope(x, y) == 0 || y <= 0 {
+                    continue;
+                }
+                let above = world.get(x, y - 1);
+                if !above.is_some_and(|above| above.liquid > 0) {
+                    continue;
+                }
+                if probe.x + probe_width as f32 > tile_x
+                    && probe.x < tile_x + 16.0
+                    && probe.y + probe_height as f32 > tile_y
+                    && probe.y < tile_y + 16.0
+                {
+                    return true;
+                }
             }
         }
     }
