@@ -50,21 +50,21 @@ Model traffic for this port, from the local OpenCode database. It includes main 
 <!-- tokens:start -->
 | Category | Tokens | Share |
 |---|---:|---:|
-| Input | 67,038,563 | 1.9% |
-| Output | 6,310,072 | 0.2% |
-| Reasoning | 8,455,888 | 0.2% |
-| Cache read | 3,384,749,412 | 97.6% |
+| Input | 67,041,103 | 1.9% |
+| Output | 6,310,849 | 0.2% |
+| Reasoning | 8,456,564 | 0.2% |
+| Cache read | 3,386,160,996 | 97.6% |
 | Cache write | 9,262 | 0.0% |
-| **Total** | **3,466,563,197** | **100%** |
+| **Total** | **3,467,978,774** | **100%** |
 
 | Metric | Value |
 |---|---:|
-| Uncached tokens | 81,804,523 (2.4%) |
+| Uncached tokens | 81,808,516 (2.4%) |
 | Cache hit rate | 98.1% |
-| Active generation | 37h 23m |
+| Active generation | 37h 24m |
 | Output rate | 46.8 tok/s |
 | Generated rate | 109.6 tok/s |
-| Sessions / subagents / steps | 303 / 6 / 27,262 |
+| Sessions / subagents / steps | 303 / 6 / 27,266 |
 | DCP saved (project / all time) | 6,242,239 / 66,153,597 |
 | Recorded cost | $0.00 |
 

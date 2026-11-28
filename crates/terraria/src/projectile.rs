@@ -1862,10 +1862,38 @@ impl ProjectileBody {
         }
     }
 
-    /// One `Projectile.Update` tick for an NPC-tracking style (aiStyle 81,
-    /// 122 or 83), with `Main.npc` available through the world.
+    /// `Projectile.SetDefaults` for the Nail Friendly (type 514, aiStyle 93).
+    #[must_use]
+    pub fn nail_friendly(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(514).expect("projectile 514 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
+    /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 122 or 83),
+    /// with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
-        if self.ai_style != 81 && self.ai_style != 122 && self.ai_style != 83 {
+        if self.ai_style != 81 && self.ai_style != 93 && self.ai_style != 122 && self.ai_style != 83 {
             self.step(&world.tiles);
             return;
         }
@@ -1889,8 +1917,16 @@ impl ProjectileBody {
                 self.step_ai_081(world);
             } else if self.ai_style == 122 {
                 self.step_ai_122(world);
-            } else {
+            } else if self.ai_style == 83 {
                 self.step_ai_083(world);
+            } else {
+                self.step_ai_093(world);
+                // aiStyle 93 starts with `tileCollide` true and only clears it
+                // while attached to an NPC.
+                if self.tile_collide {
+                    self.velocity =
+                        tile_collision(&world.tiles, self.position, self.velocity, self.width, self.height);
+                }
             }
             if self.ai_style == 81 && self.tile_collide {
                 self.velocity = tile_collision(
@@ -5223,6 +5259,66 @@ impl ProjectileBody {
                     );
                     self.velocity = lerp(self.velocity, target, 0.5);
                 }
+            }
+        }
+    }
+
+    /// `aiStyle == 93` for the Nail Friendly: fade in, clamp the fall speed,
+    /// then either ballistic flight or track the NPC slot encoded in `ai[0]`.
+    fn step_ai_093(&mut self, world: &World) {
+        if self.alpha > 0 {
+            self.alpha -= 25;
+            if self.alpha <= 0 {
+                self.alpha = 0;
+            }
+        }
+        if self.velocity.y > 18.0 {
+            self.velocity.y = 18.0;
+        }
+        if self.ai0 == 0.0 {
+            self.ai1 += 1.0;
+            if self.ai1 > 20.0 {
+                self.velocity.y += 0.1;
+                self.velocity.x *= 0.992;
+            }
+            self.rotation = self.velocity.y.atan2(self.velocity.x) + 1.57;
+            return;
+        }
+        self.tile_collide = false;
+        if self.ai0 == 1.0 {
+            self.tile_collide = false;
+            self.velocity = Vec2::new(self.velocity.x * 0.6, self.velocity.y * 0.6);
+        } else {
+            self.tile_collide = false;
+            let mut num803 = (0.0 - self.ai0) as i32;
+            num803 -= 1;
+            let npc = &world.npcs[num803 as usize];
+            let center = Vec2::new(
+                npc.position.x + npc.width as f32 / 2.0,
+                npc.position.y + npc.height as f32 / 2.0,
+            );
+            self.position = Vec2::new(center.x - self.velocity.x, center.y - self.velocity.y);
+            self.position.x -= self.width as f32 / 2.0;
+            self.position.y -= self.height as f32 / 2.0;
+            if !npc.active || npc.life < 0 {
+                self.tile_collide = true;
+                self.ai0 = 0.0;
+                self.ai1 = 20.0;
+                let rng = self.rng.as_mut().expect("style 93 carries its RNG");
+                let vx = rng.next_range(-100, 101) as f32;
+                let vy = rng.next_range(-100, 101) as f32;
+                self.velocity = normalize(Vec2::new(vx, vy));
+                self.velocity = Vec2::new(self.velocity.x * 6.0, self.velocity.y * 6.0);
+                // `netUpdate = true` is network bookkeeping only.
+            } else if vec_length(self.velocity) > ((npc.width + npc.height) / 3) as f32 {
+                self.velocity = Vec2::new(self.velocity.x * 0.99, self.velocity.y * 0.99);
+            }
+        }
+        if self.ai0 != 0.0 {
+            self.ai1 += 1.0;
+            if self.ai1 > 90.0 {
+                self.active = false;
+                self.time_left = 0;
             }
         }
     }
