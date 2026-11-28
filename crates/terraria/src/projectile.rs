@@ -1427,6 +1427,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 523 Toxic Bubble (aiStyle 95).
+    #[must_use]
+    pub fn toxic_bubble(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(523).expect("projectile 523 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the type 465 Cultist Boss Lightning Orb
     /// (aiStyle 88).
     #[must_use]
@@ -2268,6 +2297,18 @@ impl ProjectileBody {
             if !self.active {
                 return;
             }
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 95 {
+            self.step_ai_095();
+            // `tileCollide` is true; the recorded bubble has no leading-edge
+            // tile hit, so the shared collision resolve leaves velocity intact.
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
             self.finish_lifetime();
             return;
         }
@@ -4764,6 +4805,34 @@ impl ProjectileBody {
                 self.active = false;
             }
         }
+    }
+
+    /// `aiStyle == 95` for the Toxic Bubble (type 523): fade in over the first
+    /// three ticks, then accelerate upward while drag slows it horizontally.
+    fn step_ai_095(&mut self) {
+        if self.local_ai[0] > 2.0 {
+            self.alpha -= 20;
+            if self.alpha < 100 {
+                self.alpha = 100;
+            }
+        } else {
+            self.local_ai[0] += 1.0;
+        }
+
+        if self.ai0 > 30.0 {
+            if self.velocity.y > -8.0 {
+                self.velocity.y -= 0.05;
+            }
+            self.velocity.x *= 0.98;
+        } else {
+            self.ai0 += 1.0;
+        }
+
+        self.rotation = self.velocity.x * 0.1;
+
+        // shortcut: the `wet` branch (water drag and stronger upward
+        // acceleration) is not ported; the recorded path never touches water.
+        // Upgrade when a wet dump exists.
     }
 
     fn step_ai_092(&mut self, world: &TileGrid) {
