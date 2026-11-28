@@ -577,6 +577,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Bomb (type 28, `aiStyle 16`).
+    #[must_use]
+    pub fn bomb(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(28).expect("projectile 28 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Mushroom (type 131, `aiStyle 30`).
     ///
     /// `SetDefaults` leaves `alpha` at 0 and disables tile collision; the
@@ -764,6 +791,11 @@ impl ProjectileBody {
             || self.position.y + self.height as f32 >= bottom
         {
             self.active = false;
+            return;
+        }
+
+        if self.ai_style == 16 {
+            self.step_ai_016(world);
             return;
         }
 
@@ -1670,6 +1702,52 @@ impl ProjectileBody {
         self.position.x += self.velocity.x;
         self.position.y += self.velocity.y;
 
+        self.finish_lifetime();
+    }
+
+    /// `aiStyle == 16` for the type 28 Bomb: fly for five ticks, then fall
+    /// with 0.97 horizontal friction while resting and 0.2 gravity per tick.
+    /// Tile hits bounce the changed axis back at -0.4 of the pre-hit speed.
+    fn step_ai_016(&mut self, world: &TileGrid) {
+        // `timeLeft < 5 && owner != Main.myPlayer` pins a remote bomb's fuse.
+        if self.time_left < 5 && self.owner != 0 {
+            self.time_left = 5;
+        }
+
+        self.ai0 += 1.0;
+        if self.ai0 > 5.0 {
+            self.ai0 = 10.0;
+            if self.velocity.y == 0.0 && self.velocity.x != 0.0 {
+                self.velocity.x *= 0.97;
+                if self.velocity.x > -0.01 && self.velocity.x < 0.01 {
+                    self.velocity.x = 0.0;
+                }
+            }
+            self.velocity.y += 0.2;
+        }
+
+        // `HandleMovement` collides a 14x14 box centred on the 22x22 sprite.
+        let last_velocity = self.velocity;
+        let box_position = Vec2::new(self.position.x + 4.0, self.position.y + 4.0);
+        self.velocity = tile_collision(world, box_position, self.velocity, 14, 14);
+        let (box_position, velocity) =
+            slope_collision(world, box_position, self.velocity, 14, 14);
+        self.velocity = velocity;
+        self.position = Vec2::new(box_position.x - 4.0, box_position.y - 4.0);
+
+        // The `aiStyle == 16` collision response.
+        if self.velocity.x != last_velocity.x {
+            self.velocity.x = last_velocity.x * -0.4;
+        }
+        if self.velocity.y != last_velocity.y && last_velocity.y > 0.7 {
+            self.velocity.y = last_velocity.y * -0.4;
+        }
+
+        // `owner == Main.myPlayer && timeLeft <= 3` would kill a local bomb;
+        // the dumped bomb is ownerless (255), so it runs the lifetime tail.
+        // Rotation is presentation only and is not dumped.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
         self.finish_lifetime();
     }
 
