@@ -12,7 +12,7 @@ Private, agent-driven port of Terraria **1.4.6.1** from C# to Rust, checked tick
 | 2. Determinism harness | Headless oracle with recorded input; repeated runs produce byte-identical dumps |
 | 3. Dump format | v1 frozen; v2 adds frames, slope, half-brick, in-active and liquid type. The Rust codec reads both |
 | 4. Recordings | Worldgen for seed oracle-1, player movement, mining, placement, NPC AI and projectiles; all repeat byte-identically |
-| 5. Rust port | RNG, IDs, data tables, 32+ worldgen passes, player, 60+ NPC styles, projectiles, local textures, controllable debug runtime |
+| 5. Rust port | RNG, IDs, data tables, 104/107 worldgen passes, player movement, 89 NPC AI styles, 82 projectile AI styles, local textures, controllable debug runtime |
 
 The installed game is 1.4.6.1. tModLoader's setup is pinned to 1.4.4.9 and refuses it, so the oracle is produced by decompiling `TerrariaServer.exe` directly with ILSpy. Details in [docs/ORACLE.md](docs/ORACLE.md).
 
@@ -50,25 +50,25 @@ Model traffic for this port, from the local OpenCode database. It includes main 
 <!-- tokens:start -->
 | Category | Tokens | Share |
 |---|---:|---:|
-| Input | 68,565,398 | 1.9% |
-| Output | 6,481,717 | 0.2% |
-| Reasoning | 8,667,316 | 0.2% |
-| Cache read | 3,470,637,924 | 97.6% |
+| Input | 68,571,302 | 1.9% |
+| Output | 6,483,049 | 0.2% |
+| Reasoning | 8,668,354 | 0.2% |
+| Cache read | 3,473,590,372 | 97.6% |
 | Cache write | 9,262 | 0.0% |
-| **Total** | **3,554,361,617** | **100%** |
+| **Total** | **3,557,322,339** | **100%** |
 
 | Metric | Value |
 |---|---:|
-| Uncached tokens | 83,714,431 (2.4%) |
+| Uncached tokens | 83,722,705 (2.4%) |
 | Cache hit rate | 98.1% |
-| Active generation | 38h 12m |
-| Output rate | 47.1 tok/s |
+| Active generation | 38h 14m |
+| Output rate | 47.0 tok/s |
 | Generated rate | 110.0 tok/s |
-| Sessions / subagents / steps | 322 / 6 / 28,205 |
-| DCP saved (project / all time) | 6,284,655 / 66,196,013 |
+| Sessions / subagents / steps | 322 / 6 / 28,213 |
+| DCP saved (project / all time) | 6,298,451 / 66,209,809 |
 | Recorded cost | $0.00 |
 
-As of 2026-11-28 05:31 UTC.
+As of 2026-11-28 05:32 UTC.
 <!-- tokens:end -->
 
 Updated from the local OpenCode DB and DCP state: `scripts/token-stats.py --write`, checked with `--check`. The pre-commit hook refreshes both blocks.
