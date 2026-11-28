@@ -901,6 +901,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Golf Ball Dyed Yellow (type 752,
+    /// aiStyle 149).
+    #[must_use]
+    pub fn golf_ball_dyed_yellow(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(752).expect("projectile 752 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the type 291 Inferno Hostile Bolt (aiStyle 50).
     #[must_use]
     pub fn inferno_hostile_bolt(position: Vec2, velocity: Vec2) -> Self {
@@ -1219,6 +1247,11 @@ impl ProjectileBody {
 
         if self.ai_style == 37 {
             self.step_ai_037(world);
+            return;
+        }
+
+        if self.ai_style == 149 {
+            self.step_ai_149(world);
             return;
         }
 
@@ -2850,6 +2883,11 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 149 {
+            self.step_ai_149(world);
+            return;
+        }
+
         // AI_001: `flag3` is true for type 1, so `ai[0]++` each tick. Gravity
         // starts once it reaches 15 and the counter is pinned there.
         self.ai0 += 1.0;
@@ -3085,12 +3123,609 @@ impl ProjectileBody {
         self.local_ai[0] += speed;
     }
 
+    /// `AI_149_GolfBall`: hand the body to the golf-ball collision stepper.
+    /// Rotation, network flags, damage and section tracking are cosmetic or
+    /// bookkeeping; the stepper owns position, velocity and angular velocity.
+    fn step_ai_149(&mut self, world: &TileGrid) {
+        if self.time_left < 10 {
+            self.time_left = 10;
+        }
+        if self.ai1 == -1.0 {
+            let bx = ((self.position.x + self.width as f32 * 0.5) as i32) >> 4;
+            let by = ((self.position.y + self.height as f32) as i32) >> 4;
+            let on_tee = world.get(bx, by).is_some_and(|tile| {
+                tile.active && !world.in_active(bx, by) && tile.tile_type == 494
+            });
+            if !on_tee {
+                self.ai1 = 0.0;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
+        let state = self.step_golf_ball(world);
+        // `Resting` clears damage; the debug dump does not record it.
+        self.local_ai[1] = f32::from(state as u8);
+        if self.velocity.y != 0.0 && state == GolfBallState::Moving {
+            // Rotation is not dumped, so the accumulated spin is not modelled.
+        }
+        self.finish_lifetime();
+    }
+
+    /// `BallCollision.Step` with `GolfHelper.PhysicsProperties` (gravity 0.3,
+    /// drag 0.99) and the golf contact listener.
+    fn step_golf_ball(&mut self, world: &TileGrid) -> GolfBallState {
+        let mut position = self.position;
+        let mut velocity = self.velocity;
+        let size = Vec2::new(self.width as f32, self.height as f32);
+        let mut angular = self.local_ai[0];
+        let radius = size.x * 0.5;
+
+        angular *= 0.99;
+        velocity.x *= 0.99;
+        velocity.y *= 0.99;
+        let mut speed = vec_length(velocity);
+        if speed > 1000.0 {
+            let normal = golf_normalize(velocity);
+            velocity = Vec2::new(1000.0 * normal.x, 1000.0 * normal.y);
+            speed = 1000.0;
+        }
+        let steps = ((speed / 2.0).ceil() as i32).max(1);
+        let time_scale = 1.0 / steps as f32;
+        velocity.x *= time_scale;
+        velocity.y *= time_scale;
+        angular *= time_scale;
+        let gravity = 0.3 / ((steps * steps) as f32);
+        let mut flag = false;
+
+        for _ in 0..steps {
+            velocity.y += gravity;
+            let center = Vec2::new(
+                position.x + size.x * 0.5,
+                position.y + size.y * 0.5,
+            );
+            if let Some(pass) = golf_check_for_pass_through(world, center) {
+                if pass.kind == GolfPassThrough::Tile
+                    && tile_traits::is_solid(pass.tile_type)
+                    && !tile_traits::SOLID_TOP
+                        .get(pass.tile_type as usize)
+                        .copied()
+                        .unwrap_or(false)
+                {
+                    velocity = Vec2::ZERO;
+                    angular = 0.0;
+                    flag = true;
+                } else {
+                    golf_on_pass_through(&mut velocity, &mut angular, pass.kind, pass.tile_type);
+                }
+            }
+
+            position.x += velocity.x;
+            position.y += velocity.y;
+            if !golf_is_ball_in_world(world, position, size) {
+                return GolfBallState::OutOfBounds;
+            }
+
+            if let Some((collision_point, tile_type)) =
+                golf_closest_edge_to_circle(world, position, size, velocity)
+            {
+                let delta = Vec2::new(
+                    position.x + size.x * 0.5 - collision_point.x,
+                    position.y + size.y * 0.5 - collision_point.y,
+                );
+                let normal = golf_normalize(delta);
+                position = Vec2::new(
+                    collision_point.x + normal.x * (radius + 0.0001) - size.x * 0.5,
+                    collision_point.y + normal.y * (radius + 0.0001) - size.y * 0.5,
+                );
+                flag = true;
+                velocity = golf_reflect(velocity, normal);
+                golf_on_collision(&mut velocity, normal, tile_type, time_scale);
+                angular = (normal.x * velocity.y - normal.y * velocity.x) / radius;
+            }
+        }
+
+        velocity.x /= time_scale;
+        velocity.y /= time_scale;
+        angular /= time_scale;
+        let result = if flag
+            && velocity.x > -0.01
+            && velocity.x < 0.01
+            && velocity.y <= 0.0
+            && velocity.y > -0.3
+        {
+            GolfBallState::Resting
+        } else {
+            GolfBallState::Moving
+        };
+
+        self.position = position;
+        self.velocity = velocity;
+        self.local_ai[0] = angular;
+        result
+    }
+
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
     fn finish_lifetime(&mut self) {
         self.time_left -= 1;
         if self.time_left <= 0 {
             self.active = false;
         }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GolfBallState {
+    Resting = 0,
+    Moving = 1,
+    OutOfBounds = 2,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GolfPassThrough {
+    Tile,
+    Water,
+    Honey,
+    Lava,
+}
+
+struct GolfPass {
+    kind: GolfPassThrough,
+    tile_type: u16,
+}
+
+/// `Vector2.Normalize`, matching XNA's reciprocal form.
+fn golf_normalize(vector: Vec2) -> Vec2 {
+    let scale = 1.0 / vec_length(vector);
+    Vec2::new(vector.x * scale, vector.y * scale)
+}
+
+/// `Vector2.Reflect`: `vector - 2 * dot * normal`.
+fn golf_reflect(vector: Vec2, normal: Vec2) -> Vec2 {
+    let dot = vector.x * normal.x + vector.y * normal.y;
+    Vec2::new(
+        vector.x - 2.0 * dot * normal.x,
+        vector.y - 2.0 * dot * normal.y,
+    )
+}
+
+fn golf_material(tile_type: u16) -> (f32, f32, f32) {
+    match tile_type {
+        0 => (0.95, 0.9, 1.0),
+        2 | 23 | 109 | 199 | 477 | 492 => (0.95, 0.9, 1.0),
+        3 | 73 | 82 => (0.98, 0.98, 0.99),
+        _ => (0.98, 0.95, 1.0),
+    }
+}
+
+fn golf_on_pass_through(
+    velocity: &mut Vec2,
+    angular: &mut f32,
+    kind: GolfPassThrough,
+    tile_type: u16,
+) {
+    match kind {
+        GolfPassThrough::Water => {
+            velocity.x *= 0.91;
+            velocity.y *= 0.91;
+            *angular *= 0.91;
+        }
+        GolfPassThrough::Honey => {
+            velocity.x *= 0.8;
+            velocity.y *= 0.8;
+            *angular *= 0.8;
+        }
+        GolfPassThrough::Tile => {
+            let pass_through = golf_material(tile_type).2;
+            velocity.x *= pass_through;
+            velocity.y *= pass_through;
+            *angular *= pass_through;
+        }
+        GolfPassThrough::Lava => {}
+    }
+}
+
+fn golf_on_collision(
+    velocity: &mut Vec2,
+    normal: Vec2,
+    tile_type: u16,
+    time_scale: f32,
+) {
+    let (side, direct, _) = golf_material(tile_type);
+    let vector = Vec2::new(velocity.x * side, velocity.y * side);
+    let dot = velocity.x * normal.x + velocity.y * normal.y;
+    let scaled = Vec2::new(normal.x * dot, normal.y * dot);
+    let difference = direct - side;
+    let vector2 = Vec2::new(scaled.x * difference, scaled.y * difference);
+    velocity.x = vector.x + vector2.x;
+    velocity.y = vector.y + vector2.y;
+
+    match tile_type {
+        421 | 422 => {
+            let num2 = 2.5 * time_scale;
+            let mut tangent = Vec2::new(-normal.y, normal.x);
+            if tile_type == 422 {
+                tangent = Vec2::new(-tangent.x, -tangent.y);
+            }
+            let num3 = velocity.x * tangent.x + velocity.y * tangent.y;
+            if num3 < num2 {
+                let add = (num2 - num3).clamp(0.0, num2 * 0.5);
+                velocity.x += tangent.x * add;
+                velocity.y += tangent.y * add;
+            }
+        }
+        476 => {
+            let num = vec_length(*velocity) / time_scale;
+            if normal.y <= -0.01 && num <= 100.0 {
+                velocity.x = 0.0;
+                velocity.y = 0.0;
+            }
+        }
+        _ => {}
+    }
+}
+
+fn golf_check_for_pass_through(world: &TileGrid, center: Vec2) -> Option<GolfPass> {
+    let x = (center.x as i32) >> 4;
+    let y = (center.y as i32) >> 4;
+    let tile = world.get(x, y)?;
+
+    if tile.active && !world.in_active(x, y) {
+        if golf_position_inside_tile(world, center, x, y) {
+            return Some(GolfPass {
+                kind: GolfPassThrough::Tile,
+                tile_type: tile.tile_type,
+            });
+        }
+        return None;
+    }
+
+    if tile.liquid > 0 {
+        let surface = (y + 1) as f32 * 16.0 - (tile.liquid as f32) / 255.0 * 16.0;
+        if surface < center.y {
+            let kind = match tile.liquid_type {
+                1 => GolfPassThrough::Lava,
+                2 => GolfPassThrough::Honey,
+                _ => GolfPassThrough::Water,
+            };
+            return Some(GolfPass {
+                kind,
+                tile_type: tile.tile_type,
+            });
+        }
+    }
+    None
+}
+
+fn golf_position_inside_tile(world: &TileGrid, position: Vec2, x: i32, y: i32) -> bool {
+    if world.slope(x, y) == 0 && !world.half_brick(x, y) {
+        return true;
+    }
+    let local_x = position.x / 16.0 - x as f32;
+    let local_y = position.y / 16.0 - y as f32;
+    match world.slope(x, y) {
+        0 => local_y > 0.5,
+        1 => local_y > local_x,
+        2 => local_y > 1.0 - local_x,
+        3 => local_y < 1.0 - local_x,
+        4 => local_y < local_x,
+        _ => false,
+    }
+}
+
+fn golf_is_ball_in_world(world: &TileGrid, position: Vec2, size: Vec2) -> bool {
+    position.x > 32.0
+        && position.y > 32.0
+        && position.x + size.x < world.width as f32 * 16.0 - 32.0
+        && position.y + size.y < world.height as f32 * 16.0 - 32.0
+}
+
+fn golf_is_neighbor_solid(world: &TileGrid, x: i32, y: i32) -> bool {
+    world.get(x, y).is_some_and(|tile| {
+        tile.active
+            && !world.in_active(x, y)
+            && tile_traits::is_solid(tile.tile_type)
+            && !tile_traits::SOLID_TOP
+                .get(tile.tile_type as usize)
+                .copied()
+                .unwrap_or(false)
+    })
+}
+
+struct GolfLine {
+    start: Vec2,
+    end: Vec2,
+}
+
+fn golf_closest_point(point: Vec2, line: GolfLine) -> Vec2 {
+    let value = Vec2::new(point.x - line.start.x, point.y - line.start.y);
+    let vector = Vec2::new(line.end.x - line.start.x, line.end.y - line.start.y);
+    let length_squared = vector.x * vector.x + vector.y * vector.y;
+    let dot = value.x * vector.x + value.y * vector.y;
+    let num = dot / length_squared;
+    if num < 0.0 {
+        line.start
+    } else if num > 1.0 {
+        line.end
+    } else {
+        Vec2::new(
+            line.start.x + vector.x * num,
+            line.start.y + vector.y * num,
+        )
+    }
+}
+
+const GOLF_TOP: u32 = 1;
+const GOLF_BOTTOM: u32 = 2;
+const GOLF_LEFT: u32 = 4;
+const GOLF_RIGHT: u32 = 8;
+const GOLF_TOP_LEFT_SLOPE: u32 = 0x10;
+const GOLF_TOP_RIGHT_SLOPE: u32 = 0x20;
+const GOLF_BOTTOM_LEFT_SLOPE: u32 = 0x40;
+const GOLF_BOTTOM_RIGHT_SLOPE: u32 = 0x80;
+
+fn golf_slope_edge(
+    world: &TileGrid,
+    edges: &mut u32,
+    x: i32,
+    y: i32,
+    tile_position: Vec2,
+) -> Option<GolfLine> {
+    match world.slope(x, y) {
+        1 => {
+            *edges &= GOLF_BOTTOM | GOLF_LEFT | GOLF_BOTTOM_LEFT_SLOPE;
+            if *edges & GOLF_BOTTOM_LEFT_SLOPE == 0 {
+                return None;
+            }
+            Some(GolfLine {
+                start: tile_position,
+                end: Vec2::new(tile_position.x + 16.0, tile_position.y + 16.0),
+            })
+        }
+        2 => {
+            *edges &= GOLF_BOTTOM | GOLF_RIGHT | GOLF_BOTTOM_RIGHT_SLOPE;
+            if *edges & GOLF_BOTTOM_RIGHT_SLOPE == 0 {
+                return None;
+            }
+            Some(GolfLine {
+                start: Vec2::new(tile_position.x, tile_position.y + 16.0),
+                end: Vec2::new(tile_position.x + 16.0, tile_position.y),
+            })
+        }
+        3 => {
+            *edges &= GOLF_TOP | GOLF_LEFT | GOLF_TOP_LEFT_SLOPE;
+            if *edges & GOLF_TOP_LEFT_SLOPE == 0 {
+                return None;
+            }
+            Some(GolfLine {
+                start: Vec2::new(tile_position.x, tile_position.y + 16.0),
+                end: Vec2::new(tile_position.x + 16.0, tile_position.y),
+            })
+        }
+        4 => {
+            *edges &= GOLF_TOP | GOLF_RIGHT | GOLF_TOP_RIGHT_SLOPE;
+            if *edges & GOLF_TOP_RIGHT_SLOPE == 0 {
+                return None;
+            }
+            Some(GolfLine {
+                start: tile_position,
+                end: Vec2::new(tile_position.x + 16.0, tile_position.y + 16.0),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn golf_top_or_bottom_edge(
+    world: &TileGrid,
+    edges: u32,
+    x: i32,
+    y: i32,
+    mut tile_position: Vec2,
+) -> Option<GolfLine> {
+    if edges & GOLF_BOTTOM != 0 {
+        let neighbor = world.slope(x, y + 1);
+        if golf_is_neighbor_solid(world, x, y + 1)
+            && neighbor != 1
+            && neighbor != 2
+            && !world.half_brick(x, y + 1)
+        {
+            return None;
+        }
+        return Some(GolfLine {
+            start: Vec2::new(tile_position.x, tile_position.y + 16.0),
+            end: Vec2::new(tile_position.x + 16.0, tile_position.y + 16.0),
+        });
+    }
+    if edges & GOLF_TOP != 0 {
+        let neighbor = world.slope(x, y - 1);
+        if !world.half_brick(x, y)
+            && golf_is_neighbor_solid(world, x, y - 1)
+            && neighbor != 3
+            && neighbor != 4
+        {
+            return None;
+        }
+        if world.half_brick(x, y) {
+            tile_position.y += 8.0;
+        }
+        return Some(GolfLine {
+            start: Vec2::new(tile_position.x, tile_position.y),
+            end: Vec2::new(tile_position.x + 16.0, tile_position.y),
+        });
+    }
+    None
+}
+
+fn golf_left_or_right_edge(
+    world: &TileGrid,
+    edges: u32,
+    x: i32,
+    y: i32,
+    tile_position: Vec2,
+) -> Option<GolfLine> {
+    if edges & GOLF_LEFT != 0 {
+        let neighbor = world.slope(x - 1, y);
+        if golf_is_neighbor_solid(world, x - 1, y)
+            && neighbor != 1
+            && neighbor != 3
+            && (!world.half_brick(x - 1, y) || world.half_brick(x, y))
+        {
+            return None;
+        }
+        let mut start = tile_position;
+        if world.half_brick(x, y) {
+            start.y += 8.0;
+        }
+        return Some(GolfLine {
+            start,
+            end: Vec2::new(tile_position.x, tile_position.y + 16.0),
+        });
+    }
+    if edges & GOLF_RIGHT != 0 {
+        let neighbor = world.slope(x + 1, y);
+        if golf_is_neighbor_solid(world, x + 1, y)
+            && neighbor != 2
+            && neighbor != 4
+            && (!world.half_brick(x + 1, y) || world.half_brick(x, y))
+        {
+            return None;
+        }
+        let mut start = Vec2::new(tile_position.x + 16.0, tile_position.y);
+        if world.half_brick(x, y) {
+            start.y += 8.0;
+        }
+        return Some(GolfLine {
+            start,
+            end: Vec2::new(tile_position.x + 16.0, tile_position.y + 16.0),
+        });
+    }
+    None
+}
+
+fn golf_collision_point(
+    world: &TileGrid,
+    edges: u32,
+    x: i32,
+    y: i32,
+    center: Vec2,
+) -> Option<(Vec2, f32, u16)> {
+    let tile = world.get(x, y)?;
+    let tile_type = tile.tile_type;
+    if !(tile.active && !world.in_active(x, y))
+        || (!tile_traits::is_solid(tile_type)
+            && !tile_traits::SOLID_TOP
+                .get(tile_type as usize)
+                .copied()
+                .unwrap_or(false))
+    {
+        return None;
+    }
+    let solid = tile_traits::is_solid(tile_type);
+    let solid_top = tile_traits::SOLID_TOP
+        .get(tile_type as usize)
+        .copied()
+        .unwrap_or(false);
+    if !solid && solid_top && world.frame_y(x, y) != 0 {
+        return None;
+    }
+    let mut edges = edges;
+    if solid_top {
+        edges &= GOLF_TOP | GOLF_BOTTOM_LEFT_SLOPE | GOLF_BOTTOM_RIGHT_SLOPE;
+    }
+
+    let tile_position = Vec2::new(x as f32 * 16.0, y as f32 * 16.0);
+    let mut result = None;
+    if let Some(edge) = golf_slope_edge(world, &mut edges, x, y, tile_position) {
+        let point = golf_closest_point(center, edge);
+        let dx = point.x - center.x;
+        let dy = point.y - center.y;
+        result = Some((point, dx * dx + dy * dy, tile_type));
+    }
+    if let Some(edge) = golf_top_or_bottom_edge(world, edges, x, y, tile_position) {
+        let point = golf_closest_point(center, edge);
+        let dx = point.x - center.x;
+        let dy = point.y - center.y;
+        let distance_squared = dx * dx + dy * dy;
+        if result.is_none_or(|existing| distance_squared < existing.1) {
+            result = Some((point, distance_squared, tile_type));
+        }
+    }
+    if let Some(edge) = golf_left_or_right_edge(world, edges, x, y, tile_position) {
+        let point = golf_closest_point(center, edge);
+        let dx = point.x - center.x;
+        let dy = point.y - center.y;
+        let distance_squared = dx * dx + dy * dy;
+        if result.is_none_or(|existing| distance_squared < existing.1) {
+            result = Some((point, distance_squared, tile_type));
+        }
+    }
+    result
+}
+
+fn golf_closest_edge_to_circle(
+    world: &TileGrid,
+    position: Vec2,
+    size: Vec2,
+    velocity: Vec2,
+) -> Option<(Vec2, u16)> {
+    let start_x = (position.x / 16.0).floor() as i32;
+    let start_y = (position.y / 16.0).floor() as i32;
+    let right = ((position.x + size.x) / 16.0).floor() as i32 + 1;
+    let bottom = ((position.y + size.y) / 16.0).floor() as i32 + 1;
+    let center = Vec2::new(position.x + size.x * 0.5, position.y + size.y * 0.5);
+
+    let mut edges = 0;
+    if velocity.y < 0.0 {
+        edges |= GOLF_BOTTOM;
+    } else {
+        edges |= GOLF_TOP;
+    }
+    if velocity.x < 0.0 {
+        edges |= GOLF_RIGHT;
+    } else {
+        edges |= GOLF_LEFT;
+    }
+    if velocity.y > velocity.x {
+        edges |= GOLF_BOTTOM_LEFT_SLOPE;
+    } else {
+        edges |= GOLF_TOP_RIGHT_SLOPE;
+    }
+    if velocity.y > -velocity.x {
+        edges |= GOLF_BOTTOM_RIGHT_SLOPE;
+    } else {
+        edges |= GOLF_TOP_LEFT_SLOPE;
+    }
+
+    let mut best = f32::MAX;
+    let mut best_point = Vec2::ZERO;
+    let mut best_type = 0;
+    for x in start_x..right {
+        for y in start_y..bottom {
+            let Some((point, distance_squared, tile_type)) =
+                golf_collision_point(world, edges, x, y, center)
+            else {
+                continue;
+            };
+            if distance_squared >= best {
+                continue;
+            }
+            let dx = center.x - point.x;
+            let dy = center.y - point.y;
+            if velocity.x * dx + velocity.y * dy > 0.0 {
+                continue;
+            }
+            best = distance_squared;
+            best_point = point;
+            best_type = tile_type;
+        }
+    }
+
+    let radius = size.x * 0.5;
+    if best < radius * radius {
+        Some((best_point, best_type))
+    } else {
+        None
     }
 }
 
