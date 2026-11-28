@@ -1542,6 +1542,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 689 Dd2 Lightning Aura T2
+    /// (aiStyle 137).
+    #[must_use]
+    pub fn dd2_lightning_aura_t2(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(689).expect("projectile 689 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (currently
     /// aiStyle 122), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -1633,6 +1661,25 @@ impl ProjectileBody {
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
+            return;
+        }
+
+        if self.ai_style == 137 {
+            self.step_ai_137(world);
+            // HandleMovement: `tileCollide` is set true by the AI. This style
+            // only adopts the slope-collision Y result.
+            let width = self.width;
+            let height = self.height;
+            let mut velocity =
+                tile_collision(world, self.position, self.velocity, width, height);
+            let (adjusted, slope_velocity) =
+                slope_collision(world, self.position, velocity, width, height);
+            self.position.y = adjusted.y;
+            velocity.y = slope_velocity.y;
+            self.velocity = velocity;
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
@@ -4885,6 +4932,93 @@ impl ProjectileBody {
         if self.ai0 < num {
             self.ai0 += num / num2;
         }
+    }
+
+    /// `AI_137_LightningAura` for type 689. The sentry snaps onto the floor
+    /// under its centre once, resizes to the aura column, then only applies
+    /// gravity (stopped by tile collision).
+    ///
+    /// shortcut: the dust/sound branches only consume the shared RNG and are
+    /// not dumped. Sentry-backpack pickup needs player accessory state and is
+    /// not modelled; the recorded aura stays a placed sentry.
+    fn step_ai_137(&mut self, world: &TileGrid) {
+        let num = 10i32;
+        let num2 = 999i32;
+        let num3 = 30i32;
+        let num5 = 4i32;
+
+        self.ai0 += 1.0;
+        if self.ai0 >= num3 as f32 {
+            self.ai0 = 0.0;
+        }
+
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] = 1.0;
+            self.velocity = Vec2::ZERO;
+            let origin_x = ((self.position.x + self.width as f32 * 0.5) as i32) >> 4;
+            let origin_y = ((self.position.y + self.height as f32 * 0.5) as i32) >> 4;
+            let solid = |x: i32, y: i32| {
+                x >= 10
+                    && x < world.width - 10
+                    && y >= 10
+                    && y < world.height - 10
+                    && world.get(x, y).is_some_and(|tile| {
+                        tile.active && tile_traits::is_solid(tile.tile_type)
+                    })
+            };
+            let mut result_y = None;
+            for i in 0..500 {
+                let y = origin_y + i;
+                if y >= world.height {
+                    break;
+                }
+                if solid(origin_x, y) {
+                    result_y = Some(y);
+                    break;
+                }
+            }
+            let Some(result_y) = result_y else {
+                self.position.y += 16.0;
+                return;
+            };
+            let mut result2 = (origin_x, origin_y - num - 1);
+            for i in 0..num {
+                let y = result_y - 1 - i;
+                if solid(origin_x, y) {
+                    result2 = (origin_x, y);
+                    break;
+                }
+            }
+            let mut num6 = 0;
+            if world.half_brick(origin_x, result_y) {
+                num6 += 8;
+            }
+            let center = Vec2::new(
+                origin_x as f32 * 16.0 + 8.0,
+                result_y as f32 * 16.0 + num6 as f32,
+            );
+            let vector = Vec2::new(result2.0 as f32 * 16.0 + 8.0, result2.1 as f32 * 16.0);
+            self.width = 1;
+            self.height = (center.y - vector.y) as i32;
+            if self.height > num * 16 {
+                self.height = num * 16;
+            }
+            if self.height < num5 * 16 {
+                self.height = num5 * 16;
+            }
+            self.height *= 2;
+            self.width = self.height;
+            if self.width > num2 {
+                self.width = num2;
+            }
+            self.position = Vec2::new(
+                center.x - self.width as f32 / 2.0,
+                center.y - self.height as f32 / 2.0,
+            );
+        }
+
+        self.tile_collide = true;
+        self.velocity.y += 0.2;
     }
 
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
