@@ -694,6 +694,82 @@ impl ProjectileBody {
 
     /// `Projectile.SetDefaults` for Purification Powder (type 10, aiStyle 6).
     #[must_use]
+    pub fn lost_soul_hostile(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(293).expect("projectile 293 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 1,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
+    pub fn present(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(351).expect("projectile 351 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
+    pub fn coin_portal(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(518).expect("projectile 518 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     pub fn purification_powder(position: Vec2, velocity: Vec2) -> Self {
         let stats = data::projectile(10).expect("projectile 10 is in the oracle table");
         Self {
@@ -1089,6 +1165,27 @@ impl ProjectileBody {
 
         if self.ai_style == 50 {
             self.step_ai_050();
+            return;
+        }
+
+        if self.ai_style == 58 {
+            self.step_ai_058();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 94 {
+            self.step_ai_094();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
             return;
         }
 
@@ -2459,6 +2556,427 @@ impl ProjectileBody {
 
     /// The `aiStyle == 30` else branch shared by type 131 and other plain
     /// projectiles: damp the velocity, fade out, and die once fully opaque.
+    pub fn step_with_player(&mut self, world: &TileGrid, player_center: Vec2) {
+        self.step_with_target(world, Some(player_center));
+    }
+
+    fn step_with_target(&mut self, world: &TileGrid, player_center: Option<Vec2>) {
+        if !self.active {
+            return;
+        }
+
+        // `Update` runs `extraUpdates + 1` sub-steps; aiStyle 3 is exempt from
+        // the world-bounds despawn at the top of each sub-step.
+        if self.ai_style == 3 {
+            for _ in 0..=self.extra_updates {
+                if !self.active {
+                    break;
+                }
+                self.step_ai_003(world);
+            }
+            return;
+        }
+
+        // aiStyle 36 has its own sub-update loop because the bee's alpha fade
+        // changes `extraUpdates`; `Update` captures the count before the loop.
+        if self.ai_style == 36 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                if !self.active {
+                    break;
+                }
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                self.step_ai_036(world);
+            }
+            return;
+        }
+
+        // aiStyle 12 has two `extraUpdates`, so a tick runs three sub-updates,
+        // each with its own world-bounds despawn before the AI.
+        if self.ai_style == 12 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                if !self.active {
+                    break;
+                }
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                self.step_ai_012(world);
+            }
+            return;
+        }
+
+        // aiStyle 41 has two `extraUpdates`, so a tick runs three sub-updates,
+        // each with its own world-bounds despawn before the AI.
+        if self.ai_style == 41 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                if !self.active {
+                    break;
+                }
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                self.step_ai_041();
+            }
+            return;
+        }
+
+        // aiStyle 43 (Crystal Leaf Shot) runs `extraUpdates + 1` sub-updates
+        // with a world-bounds despawn per sub-update. `timeLeft` is only 180,
+        // so the body is killed mid-loop while the remaining sub-updates keep
+        // moving it: after `Kill`, the next sub-update skips `AI()` (gated on
+        // `active`) but still runs the movement and the lifetime tail.
+        if self.ai_style == 43 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                if self.active {
+                    self.step_ai_043();
+                }
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.time_left -= 1;
+                if self.time_left <= 0 && self.active {
+                    self.time_left = 0;
+                    self.active = false;
+                }
+            }
+            return;
+        }
+
+        // Update despawns a projectile that leaves the world before its AI runs.
+        let right = (world.width * 16) as f32;
+        let bottom = (world.height * 16) as f32;
+        if self.position.x <= 0.0
+            || self.position.x + self.width as f32 >= right
+            || self.position.y <= 0.0
+            || self.position.y + self.height as f32 >= bottom
+        {
+            self.active = false;
+            return;
+        }
+
+        if self.ai_style == 16 {
+            self.step_ai_016(world);
+            return;
+        }
+
+        if self.ai_style == 17 {
+            self.step_ai_017(world);
+            return;
+        }
+
+        if self.ai_style == 13 {
+            self.step_ai_013(world);
+            return;
+        }
+
+        if self.ai_style == 2 {
+            self.step_ai_002(world);
+            return;
+        }
+
+        if self.ai_style == 4 {
+            self.step_ai_004();
+            return;
+        }
+
+        if self.ai_style == 5 {
+            self.step_ai_005(world);
+            return;
+        }
+
+        if self.ai_style == 6 {
+            self.step_ai_006();
+            return;
+        }
+
+        if self.ai_style == 8 {
+            self.step_ai_008(world);
+            return;
+        }
+
+        if self.ai_style == 9 {
+            self.step_ai_009(world);
+            return;
+        }
+
+        if self.ai_style == 14 {
+            self.step_ai_014(world);
+            return;
+        }
+
+        if self.ai_style == 36 {
+            self.step_ai_036(world);
+            return;
+        }
+
+        if self.ai_style == 40 {
+            self.step_ai_040();
+            // HandleMovement still runs after `AI()` even when the AI killed
+            // the projectile; only the lifetime tail is skipped.
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            if self.velocity != last_velocity {
+                // aiStyle 40 has no bounce case, so HandleMovement's final
+                // else moves by the resolved step and kills. UpdatePosition
+                // then adds the resolved velocity once more.
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.active = false;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 22 {
+            self.step_ai_022(world);
+            if !self.active {
+                return;
+            }
+            // `tileCollide` is false, so HandleMovement leaves the velocity
+            // alone; UpdatePosition then advances it.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 28 {
+            self.step_ai_028();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        // aiStyle 51 has one `extraUpdates`, so a tick runs two sub-updates,
+        // each with its own world-bounds despawn before the AI.
+        if self.ai_style == 51 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                if !self.active {
+                    break;
+                }
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                self.step_ai_051(player_center);
+            }
+            return;
+        }
+
+        if self.ai_style == 55 {
+                    self.step_ai_055();
+                    return;
+                }
+        if self.ai_style == 33 {
+                    self.step_ai_033(world);
+                    return;
+                }
+        if self.ai_style == 30 {
+            self.step_ai_030();
+            return;
+        }
+
+        if self.ai_style == 32 {
+            self.step_ai_032(world);
+            return;
+        }
+
+        if self.ai_style == 21 {
+            self.step_ai_021(world);
+            return;
+        }
+
+        if self.ai_style == 25 {
+            self.step_ai_025(world);
+            return;
+        }
+
+        if self.ai_style == 37 {
+            self.step_ai_037(world);
+            return;
+        }
+
+        // AI_001: `flag3` is true for type 1, so `ai[0]++` each tick. Gravity
+        // starts once it reaches 15 and the counter is pinned there.
+        self.ai0 += 1.0;
+        if self.ai0 >= 15.0 {
+            self.ai0 = 15.0;
+            self.velocity.y += 0.1;
+        }
+        // AI_001 tail: only the downward terminal velocity is clamped for type 1.
+        if self.velocity.y > 16.0 {
+            self.velocity.y = 16.0;
+        }
+
+        // HandleMovement: `tileCollide` is true and the arrow is dry, so it
+        // takes the direct (non-substepped) `Collision.TileCollision` path.
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let collided = self.velocity != last_velocity;
+
+        if collided {
+            // `aiStyle == 1` falls through to HandleMovement's final else:
+            // move into the tile, then kill. HandleMovement still runs
+            // UpdatePosition, which adds the resolved velocity once more
+            // before Update returns on the now-inactive projectile.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.active = false;
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            return;
+        }
+
+        // UpdatePosition.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+
+        self.time_left -= 1;
+        if self.time_left <= 0 {
+            self.active = false;
+        }
+    }
+
+    fn step_ai_051(&mut self, player_center: Option<Vec2>) {
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] += 1.0;
+        }
+
+        let center = Vec2::new(
+            self.position.x + self.width as f32 * 0.5,
+            self.position.y + self.height as f32 * 0.5,
+        );
+        let mut target_x = center.x;
+        let mut target_y = center.y;
+        let mut chased = false;
+        if let Some(player) = player_center {
+            let distance = (center.x - player.x).abs() + (center.y - player.y).abs();
+            if distance < 200.0 {
+                target_x = player.x;
+                target_y = player.y;
+                chased = true;
+            }
+        }
+        if chased {
+            let mut dx = target_x - center.x;
+            let mut dy = target_y - center.y;
+            let length = f64::from(dx * dx + dy * dy).sqrt() as f32;
+            let scale = 3.0 / length;
+            dx *= scale;
+            dy *= scale;
+            self.velocity.x = (self.velocity.x * 100.0 + dx) / 101.0;
+            self.velocity.y = (self.velocity.y * 100.0 + dy) / 101.0;
+        }
+
+        // `tileCollide` is false, so `HandleMovement` leaves the velocity
+        // alone; `UpdatePosition` then advances it.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
+    }
+
+    fn step_ai_058(&mut self) {
+        self.alpha -= 50;
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+        if self.ai0 == 0.0 {
+            self.ai1 += 1.0;
+            if self.ai1 > 30.0 {
+                self.velocity.y += 0.1;
+            }
+            if self.velocity.y >= 0.0 {
+                self.ai0 = 1.0;
+            }
+        }
+        if self.ai0 == 1.0 {
+            self.velocity.y += 0.1;
+            if self.velocity.y > 3.0 {
+                self.velocity.y = 3.0;
+            }
+            self.velocity.x *= 0.99;
+        }
+    }
+
+    fn step_ai_094(&mut self) {
+        self.ai0 += 1.0;
+        if self.ai0 <= 40.0 {
+            self.alpha -= 5;
+            if self.alpha < 0 {
+                self.alpha = 0;
+            }
+            self.velocity.x *= 0.85;
+            self.velocity.y *= 0.85;
+        } else if self.ai0 <= 60.0 {
+            self.velocity = Vec2::ZERO;
+        } else if self.ai0 <= 210.0 {
+            self.local_ai[0] += 1.0;
+            if self.local_ai[0] >= self.ai1 {
+                self.local_ai[0] = 0.0;
+            }
+        } else {
+            self.alpha += 15;
+            if self.ai0 == 240.0 {
+                self.active = false;
+            }
+        }
+    }
+
     fn step_ai_055(&mut self) {
             // `frame`/`frameCounter` only pick the sprite sheet frame, and
             // `spriteDirection`/`rotation` are presentation, so none are modelled.
