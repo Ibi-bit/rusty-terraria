@@ -14356,7 +14356,7 @@ fn ai_095_stardust_cell_small(&mut self, world: &mut World) {
 	}
 
 	/// `NPC.townNPC` for the ported town-NPC types.
-	fn town_npc(&self) -> bool {
+	pub(crate) fn town_npc(&self) -> bool {
 		matches!(self.npc_type, npc::MERCHANT | npc::GUIDE | npc::OLD_MAN)
 	}
 

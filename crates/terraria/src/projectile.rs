@@ -1921,6 +1921,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 584 Nurse Syringe Heal
+    /// (aiStyle 110).
+    #[must_use]
+    pub fn nurse_syringe_heal(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(584).expect("projectile 584 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Nail Friendly (type 514, aiStyle 93).
     #[must_use]
     pub fn nail_friendly(position: Vec2, velocity: Vec2) -> Self {
@@ -1949,10 +1978,10 @@ impl ProjectileBody {
         }
     }
 
-    /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 122 or 83),
+    /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 110, 122 or 83),
     /// with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
-        if self.ai_style != 81 && self.ai_style != 93 && self.ai_style != 122 && self.ai_style != 83 {
+        if self.ai_style != 81 && self.ai_style != 93 && self.ai_style != 110 && self.ai_style != 122 && self.ai_style != 83 {
             self.step(&world.tiles);
             return;
         }
@@ -1971,6 +2000,45 @@ impl ProjectileBody {
             {
                 self.active = false;
                 return;
+            }
+            if self.ai_style == 110 {
+                self.step_ai_110(world);
+                // HandleMovement's type-584 bounce, then UpdatePosition.
+                let last_velocity = self.velocity;
+                self.velocity = tile_collision(
+                    &world.tiles,
+                    self.position,
+                    self.velocity,
+                    self.width,
+                    self.height,
+                );
+                let mut bounced = false;
+                if self.velocity.x != last_velocity.x {
+                    self.velocity.x = last_velocity.x * -0.75;
+                    bounced = true;
+                }
+                if (self.velocity.y != last_velocity.y && last_velocity.y > 2.0)
+                    || self.velocity.y == 0.0
+                {
+                    self.velocity.y = last_velocity.y * -0.75;
+                    bounced = true;
+                }
+                if bounced {
+                    let mut num17 = vec_length(last_velocity) / vec_length(self.velocity);
+                    if num17 == 0.0 {
+                        num17 = 1.0;
+                    }
+                    self.velocity.x /= num17;
+                    self.velocity.y /= num17;
+                    self.penetrate -= 1;
+                }
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                if !self.active {
+                    return;
+                }
+                self.finish_lifetime();
+                continue;
             }
             if self.ai_style == 81 {
                 self.step_ai_081(world);
@@ -2242,6 +2310,60 @@ impl ProjectileBody {
             self.position.x + self.width as f32 * 0.5,
             self.position.y + self.height as f32 * 0.5,
         )
+    }
+
+    /// `aiStyle == 110` for the type 584 Nurse Syringe Heal: home on the town
+    /// NPC in slot `ai[0]` at its initial launch speed, or heal and die.
+    fn step_ai_110(&mut self, world: &mut World) {
+        let target = self.ai0 as i32;
+        let valid = target >= 0
+            && world
+                .npcs
+                .get(target as usize)
+                .is_some_and(|npc| npc.active && npc.town_npc());
+        if !valid {
+            self.active = false;
+            self.time_left = 0;
+            return;
+        }
+
+        let npc = &world.npcs[target as usize];
+        if self.local_ai[1] == 0.0 {
+            self.local_ai[1] = vec_length(self.velocity);
+        }
+        let npc_center = Vec2::new(
+            npc.position.x + npc.width as f32 / 2.0,
+            npc.position.y + npc.height as f32 / 2.0,
+        );
+        let center = Vec2::new(
+            self.position.x + self.width as f32 / 2.0,
+            self.position.y + self.height as f32 / 2.0,
+        );
+        let mut value16 = Vec2::new(npc_center.x - center.x, npc_center.y - center.y);
+        let num856 = self.local_ai[1];
+        if vec_length(value16) < num856 || self.hitbox_intersects(npc) {
+            self.active = false;
+            self.time_left = 0;
+            let mut num857 = npc.life_max - npc.life;
+            if num857 > 20 {
+                num857 = 20;
+            }
+            if num857 > 0 {
+                let npc = &mut world.npcs[target as usize];
+                npc.life += num857;
+                // `NPC.HealEffect` is visual and network only.
+            }
+            return;
+        }
+
+        let unit = normalize(value16);
+        value16 = Vec2::new(unit.x * num856, unit.y * num856);
+        if value16.y < self.velocity.y {
+            value16.y = self.velocity.y;
+        }
+        value16.y += 1.0;
+        self.velocity = lerp(self.velocity, value16, 0.04);
+        self.rotation += self.velocity.x * 0.05;
     }
 
     /// `Projectile.Hitbox.Intersects(npc.Hitbox)`.
