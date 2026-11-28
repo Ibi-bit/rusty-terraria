@@ -1862,6 +1862,36 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Ichor Splash (type 524, aiStyle 96).
+    #[must_use]
+    pub fn ichor_splash(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(524).expect("projectile 524 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            // `SetDefaults` sets `extraUpdates = 5`.
+            extra_updates: 5,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Nebula Arcanum Explosion Shot (type
     /// 619, aiStyle 29).
     #[must_use]
@@ -2359,6 +2389,56 @@ impl ProjectileBody {
                 if self.time_left <= 0 && self.active {
                     self.time_left = 0;
                     self.active = false;
+                }
+            }
+            return;
+        }
+
+        // aiStyle 96 has five `extraUpdates`, so a tick runs six sub-updates,
+        // each with its own world-bounds despawn, gravity, movement and
+        // lifetime decrement.
+        if self.ai_style == 96 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                self.ai0 += 0.6;
+                if self.ai0 > 500.0 {
+                    // `Kill()` still lets this sub-update's gravity and
+                    // movement run before `Update` returns.
+                    self.active = false;
+                    self.time_left = 0;
+                }
+                self.velocity.y += 0.008;
+                let last_velocity = self.velocity;
+                self.velocity =
+                    tile_collision(world, self.position, self.velocity, self.width, self.height);
+                if self.velocity != last_velocity {
+                    self.position.x += self.velocity.x;
+                    self.position.y += self.velocity.y;
+                    self.active = false;
+                    self.position.x += self.velocity.x;
+                    self.position.y += self.velocity.y;
+                    return;
+                }
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                if !self.active {
+                    return;
+                }
+                self.time_left -= 1;
+                if self.time_left <= 0 {
+                    self.time_left = 0;
+                    self.active = false;
+                    return;
                 }
             }
             return;
@@ -4517,6 +4597,56 @@ impl ProjectileBody {
                 if self.time_left <= 0 && self.active {
                     self.time_left = 0;
                     self.active = false;
+                }
+            }
+            return;
+        }
+
+        // aiStyle 96 has five `extraUpdates`, so a tick runs six sub-updates,
+        // each with its own world-bounds despawn, gravity, movement and
+        // lifetime decrement.
+        if self.ai_style == 96 {
+            let updates = self.extra_updates;
+            for _ in 0..=updates {
+                let right = (world.width * 16) as f32;
+                let bottom = (world.height * 16) as f32;
+                if self.position.x <= 0.0
+                    || self.position.x + self.width as f32 >= right
+                    || self.position.y <= 0.0
+                    || self.position.y + self.height as f32 >= bottom
+                {
+                    self.active = false;
+                    return;
+                }
+                self.ai0 += 0.6;
+                if self.ai0 > 500.0 {
+                    // `Kill()` still lets this sub-update's gravity and
+                    // movement run before `Update` returns.
+                    self.active = false;
+                    self.time_left = 0;
+                }
+                self.velocity.y += 0.008;
+                let last_velocity = self.velocity;
+                self.velocity =
+                    tile_collision(world, self.position, self.velocity, self.width, self.height);
+                if self.velocity != last_velocity {
+                    self.position.x += self.velocity.x;
+                    self.position.y += self.velocity.y;
+                    self.active = false;
+                    self.position.x += self.velocity.x;
+                    self.position.y += self.velocity.y;
+                    return;
+                }
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                if !self.active {
+                    return;
+                }
+                self.time_left -= 1;
+                if self.time_left <= 0 {
+                    self.time_left = 0;
+                    self.active = false;
+                    return;
                 }
             }
             return;
