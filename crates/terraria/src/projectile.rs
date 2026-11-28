@@ -1399,6 +1399,36 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 578 Vortex Vortex Lightning
+    /// (aiStyle 108).
+    #[must_use]
+    pub fn vortex_vortex_lightning(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(578).expect("projectile 578 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the type 525 Flying Piggy Bank (aiStyle 97).
     #[must_use]
     pub fn flying_piggy_bank(position: Vec2, velocity: Vec2) -> Self {
@@ -2756,6 +2786,18 @@ impl ProjectileBody {
 
         if self.ai_style == 104 {
             self.step_ai_104();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 108 {
+            self.step_ai_108();
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -5294,6 +5336,29 @@ impl ProjectileBody {
         }
         self.velocity.y -= 0.03;
         self.velocity.x *= 0.97;
+    }
+
+    /// `aiStyle == 108` for the type 578 Vortex Vortex Lightning. The dust,
+    /// sound and the type-580 spawn at tick 90 are presentation/other bodies;
+    /// only the fade timer and rotation are modelled.
+    fn step_ai_108(&mut self) {
+        self.ai0 += 1.0;
+        if self.ai0 > 120.0 {
+            let scale = 1.0 - (self.ai0 - 120.0) / 60.0;
+            self.alpha = 255 - (255.0 * scale) as i32;
+            self.rotation -= std::f32::consts::PI / 30.0;
+            if self.alpha >= 255 {
+                self.active = false;
+                self.time_left = 0;
+            }
+        } else if self.ai0 > 90.0 {
+            self.alpha = 0;
+            self.rotation -= std::f32::consts::PI / 60.0;
+        } else if self.ai0 > 50.0 {
+            let scale = (self.ai0 - 50.0) / 40.0;
+            self.alpha = 255 - (255.0 * scale) as i32;
+            self.rotation -= std::f32::consts::PI / 20.0;
+        }
     }
 
     /// `aiStyle == 112` for the type 590 Truffle Spore. `frameCounter` and
