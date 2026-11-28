@@ -1773,6 +1773,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Nebula Arcanum Explosion Shot (type
+    /// 619, aiStyle 29).
+    #[must_use]
+    pub fn nebula_arcanum_explosion_shot(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(619).expect("projectile 619 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (aiStyle 122 or
     /// 83), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -2310,6 +2339,25 @@ impl ProjectileBody {
                     self.step_ai_033(world);
                     return;
                 }
+        if self.ai_style == 29 {
+            self.step_ai_029();
+            // Default HandleMovement for a tile-colliding, dry projectile.
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            if self.velocity != last_velocity {
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.active = false;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
         if self.ai_style == 30 {
             self.step_ai_030();
             return;
@@ -4945,6 +4993,10 @@ impl ProjectileBody {
             self.position.y += self.velocity.y;
             self.finish_lifetime();
         }
+
+    /// `AI_029_GemStaffs` for the type 619 Nebula Arcanum Explosion Shot. The
+    /// branch only spawns dust, which is presentation and not modelled.
+    fn step_ai_029(&mut self) {}
 
     fn step_ai_030(&mut self) {
         self.velocity.x *= 0.8;
