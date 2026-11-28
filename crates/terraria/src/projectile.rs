@@ -631,6 +631,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 1114 Daybloom Staff Shot
+    /// (aiStyle 24).
+    #[must_use]
+    pub fn daybloom_staff_shot(position: Vec2, velocity: Vec2) -> Self {
+        Self {
+            position,
+            velocity,
+            width: 8,
+            height: 8,
+            time_left: 600,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 50,
+            ai_style: 24,
+            extra_updates: 0,
+            penetrate: 1,
+            tile_collide: true,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Dd2 Explosive Trap T2 (type 692,
     /// `aiStyle 138`).
     #[must_use]
@@ -2093,6 +2121,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Houndius Shootius (type 966, aiStyle 53).
+    #[must_use]
+    pub fn houndius_shootius(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(966).expect("projectile 966 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 110, 122 or 83),
     /// with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -2867,6 +2923,15 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 24 {
+            self.step_ai_024(world);
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
         if self.ai_style == 27 {
             self.step_ai_027(world);
             return;
@@ -2906,6 +2971,11 @@ impl ProjectileBody {
 
         if self.ai_style == 50 {
             self.step_ai_050();
+            return;
+        }
+
+        if self.ai_style == 53 {
+            self.step_ai_053(world);
             return;
         }
 
@@ -3812,6 +3882,41 @@ impl ProjectileBody {
             self.active = false;
             self.time_left = 0;
         }
+    }
+
+    /// `aiStyle == 24` for the type 1114 Daybloom Staff Shot.
+    fn step_ai_024(&mut self, world: &TileGrid) {
+        self.rotation += self.velocity.x * 0.2;
+        self.ai1 += 1.0;
+        self.velocity.x *= 0.985;
+        self.velocity.y *= 0.985;
+        if self.ai1 > 130.0 {
+            let mut scale = 1.2f32;
+            let ticks = (self.ai1 - 130.0) as i32;
+            for _ in 0..ticks {
+                scale -= 0.05;
+                if f64::from(scale) <= 0.2 {
+                    self.active = false;
+                    break;
+                }
+            }
+        }
+
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let (position, velocity) =
+            slope_collision(world, self.position, self.velocity, self.width, self.height);
+        self.position = position;
+        self.velocity = velocity;
+        if self.velocity != last_velocity {
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.active = false;
+        }
+
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
     }
 
     fn step_ai_021(&mut self, world: &TileGrid) {
@@ -4819,6 +4924,40 @@ impl ProjectileBody {
         self.finish_lifetime();
     }
 
+    /// `aiStyle == 53` for the type 966 Houndius Shootius. `AI_053_FrostHydra`
+    /// initialises its frame once, then the non-carried sentry falls with
+    /// gravity. Type 966 has no collision response in `HandleMovement`, so the
+    /// resolved tile/slope velocity is left intact for `UpdatePosition`.
+    fn step_ai_053(&mut self, world: &TileGrid) {
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[1] = 1.0;
+            self.local_ai[0] = 1.0;
+            self.ai0 = 120.0;
+            self.ai1 = -1.0;
+        }
+
+        self.velocity.x = 0.0;
+        self.velocity.y += 0.2;
+        if self.velocity.y > 16.0 {
+            self.velocity.y = 16.0;
+        }
+
+        if self.ai0 > 0.0 {
+            self.ai0 -= 1.0;
+        }
+
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let (position, velocity) =
+            slope_collision(world, self.position, self.velocity, self.width, self.height);
+        self.position = position;
+        self.velocity = velocity;
+
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
+    }
+
     /// The `aiStyle == 30` else branch shared by type 131 and other plain
     /// projectiles: damp the velocity, fade out, and die once fully opaque.
     pub fn step_with_player(&mut self, world: &TileGrid, player_center: Vec2) {
@@ -5108,6 +5247,15 @@ impl ProjectileBody {
             // alone; UpdatePosition then advances it.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 24 {
+            self.step_ai_024(world);
+            if !self.active {
+                return;
+            }
             self.finish_lifetime();
             return;
         }
