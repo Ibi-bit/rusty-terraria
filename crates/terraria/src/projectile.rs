@@ -2065,6 +2065,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Nebula Bolt (type 573, aiStyle 102).
+    #[must_use]
+    pub fn nebula_bolt(position: Vec2, velocity: Vec2, ai0: f32, rng: UnifiedRandom) -> Self {
+        let stats = data::projectile(573).expect("projectile 573 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: Some(rng),
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Nail Friendly (type 514, aiStyle 93).
     #[must_use]
     pub fn nail_friendly(position: Vec2, velocity: Vec2) -> Self {
@@ -2177,11 +2205,12 @@ impl ProjectileBody {
         }
     }
 
-    /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 110, 118, 122
-    /// or 83), with `Main.npc` available through the world.
+    /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 102, 110, 118,
+    /// 122 or 83), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
         if self.ai_style != 81
             && self.ai_style != 93
+            && self.ai_style != 102
             && self.ai_style != 110
             && self.ai_style != 118
             && self.ai_style != 122
@@ -2308,6 +2337,27 @@ impl ProjectileBody {
             }
             if self.ai_style == 81 {
                 self.step_ai_081(world);
+            } else if self.ai_style == 102 {
+                self.step_ai_102(world);
+                // Default `HandleMovement` for a tile-colliding, dry projectile.
+                if self.tile_collide {
+                    let last_velocity = self.velocity;
+                    self.velocity = tile_collision(
+                        &world.tiles,
+                        self.position,
+                        self.velocity,
+                        self.width,
+                        self.height,
+                    );
+                    if self.velocity != last_velocity {
+                        self.position.x += self.velocity.x;
+                        self.position.y += self.velocity.y;
+                        self.active = false;
+                        self.position.x += self.velocity.x;
+                        self.position.y += self.velocity.y;
+                        return;
+                    }
+                }
             } else if self.ai_style == 122 {
                 self.step_ai_122(world);
             } else if self.ai_style == 83 {
@@ -2597,6 +2647,78 @@ impl ProjectileBody {
             self.position.x + self.width as f32 * 0.5,
             self.position.y + self.height as f32 * 0.5,
         )
+    }
+
+    /// `aiStyle == 102` for the type 573 Nebula Bolt. The bolt waits 90 ticks
+    /// for its parent NPC (type 424, slot `ai[1]`), then launches at the
+    /// parent's target or the closest player and flies straight.
+    fn step_ai_102(&mut self, world: &mut World) {
+        let num820 = 424;
+        let num821 = 90.0f32;
+        let num824 = 20.0f32;
+
+        self.ai0 += 1.0;
+        if self.ai0 < num821 {
+            let num826 = self.ai1 as i32;
+            let parent = world
+                .npcs
+                .get(num826 as usize)
+                .is_some_and(|npc| npc.active && npc.npc_type == num820);
+            if !parent {
+                self.ai0 = num821;
+            }
+            if let Some(rng) = self.rng.as_mut() {
+                let _ = rng.next_below(2);
+            }
+            self.alpha = 255;
+        }
+
+        if self.ai0 == num821 {
+            let mut flag52 = true;
+            let mut num831 = -1;
+            let num832 = self.ai1 as i32;
+            match world.npcs.get(num832 as usize) {
+                Some(npc) if npc.active && npc.npc_type == num820 => {
+                    num831 = npc.target;
+                }
+                _ => flag52 = false,
+            }
+            if !flag52 {
+                num831 = 0;
+            }
+            let _ = num831;
+            let player_center = Vec2::new(
+                world.player_position.x + (world.player_width / 2) as f32,
+                world.player_position.y + (world.player_height / 2) as f32,
+            );
+            let center = self.center();
+            let mut value14 = Vec2::new(player_center.x - center.x, player_center.y - center.y);
+            let rng = self.rng.as_mut().expect("aiStyle 102 carries its RNG");
+            value14.x += rng.next_range(-50, 51) as f32;
+            value14.y += rng.next_range(-50, 51) as f32;
+            value14.x *= rng.next_range(80, 121) as f32 * 0.01;
+            value14.y *= rng.next_range(80, 121) as f32 * 0.01;
+            let mut vector107 = normalize(value14);
+            if vector107.x.is_nan() || vector107.y.is_nan() {
+                vector107 = Vec2::new(0.0, 1.0);
+            }
+            self.velocity = Vec2::new(vector107.x * num824, vector107.y * num824);
+        }
+
+        if self.ai0 < num821 {
+            return;
+        }
+
+        let rotation = f64::from(self.velocity.y).atan2(f64::from(self.velocity.x)) as f32;
+        self.rotation = angle_lerp(
+            self.rotation,
+            rotation + std::f32::consts::PI / 2.0,
+            0.4,
+        );
+        if let Some(rng) = self.rng.as_mut() {
+            let _ = rng.next_below(4);
+        }
+        self.alpha = 0;
     }
 
     /// `aiStyle == 110` for the type 584 Nurse Syringe Heal: home on the town
