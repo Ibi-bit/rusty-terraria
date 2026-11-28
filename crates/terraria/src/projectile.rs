@@ -2065,6 +2065,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Super Star (type 728, aiStyle 151).
+    #[must_use]
+    pub fn super_star(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(728).expect("projectile 728 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 110, 122 or 83),
     /// with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -3139,6 +3167,11 @@ impl ProjectileBody {
 
         if self.ai_style == 149 {
             self.step_ai_149(world);
+            return;
+        }
+
+        if self.ai_style == 151 {
+            self.step_ai_151_physics(world);
             return;
         }
 
@@ -5247,6 +5280,11 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 151 {
+            self.step_ai_151_physics(world);
+            return;
+        }
+
         if self.ai_style == 173 {
             self.step_ai_173();
             // `tileCollide` is false, so `UpdatePosition` just advances.
@@ -6072,6 +6110,48 @@ impl ProjectileBody {
             // Rotation is not dumped, so the accumulated spin is not modelled.
         }
         self.finish_lifetime();
+    }
+
+    /// `AI_151_SuperStar` plus the default `HandleMovement` for the Super
+    /// Star. The AI only fades `alpha`, plays a sound and spawns gore/dust;
+    /// the rotation update is visual and `direction` is not tracked.
+    fn step_ai_151_physics(&mut self, world: &TileGrid) {
+        let updates = self.extra_updates;
+        for _ in 0..=updates {
+            if !self.active {
+                break;
+            }
+            let right = (world.width * 16) as f32;
+            let bottom = (world.height * 16) as f32;
+            if self.position.x <= 0.0
+                || self.position.x + self.width as f32 >= right
+                || self.position.y <= 0.0
+                || self.position.y + self.height as f32 >= bottom
+            {
+                self.active = false;
+                return;
+            }
+
+            self.alpha -= 10;
+            if self.alpha < 100 {
+                self.alpha = 100;
+            }
+
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            if self.velocity != last_velocity {
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.active = false;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+        }
     }
 
     /// `BallCollision.Step` with `GolfHelper.PhysicsProperties` (gravity 0.3,
