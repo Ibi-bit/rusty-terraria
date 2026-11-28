@@ -611,6 +611,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Dd2 Win (type 713, `aiStyle 146`).
+    #[must_use]
+    pub fn dd2_win(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(713).expect("projectile 713 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Bomb (type 28, `aiStyle 16`).
     #[must_use]
     pub fn bomb(position: Vec2, velocity: Vec2) -> Self {
@@ -1604,6 +1632,15 @@ impl ProjectileBody {
 
         if self.ai_style == 37 {
             self.step_ai_037(world);
+            return;
+        }
+
+        if self.ai_style == 146 {
+            // `AI_146_DD2Victory` is empty; `tileCollide` is false, so
+            // `UpdatePosition` advances the velocity unchanged.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
@@ -3254,6 +3291,15 @@ impl ProjectileBody {
 
         if self.ai_style == 37 {
             self.step_ai_037(world);
+            return;
+        }
+
+        if self.ai_style == 146 {
+            // `AI_146_DD2Victory` is empty; `tileCollide` is false, so
+            // `UpdatePosition` advances the velocity unchanged.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
