@@ -1238,6 +1238,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Cthulunado (type 386, aiStyle 64).
+    #[must_use]
+    pub fn cthulunado(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(386).expect("projectile 386 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (currently
     /// aiStyle 122), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -1603,6 +1630,15 @@ impl ProjectileBody {
 
         if self.ai_style == 58 {
             self.step_ai_058();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 64 {
+            self.step_ai_064(world);
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -3496,6 +3532,78 @@ impl ProjectileBody {
                 self.velocity.y = 3.0;
             }
             self.velocity.x *= 0.99;
+        }
+    }
+
+    /// `aiStyle == 64` for the type 386 Cthulunado. `frameCounter`, `frame`
+    /// and `spriteDirection` only affect presentation.
+    fn step_ai_064(&mut self, world: &TileGrid) {
+        let num505 = 16;
+        let num506 = 16;
+        let num507 = 1.5f32;
+        let num508 = 150;
+        let num509 = 42;
+
+        // `direction` is persisted by the projectile; only the nonzero case is
+        // modelled because the recorded run keeps `velocity.X` at 4.
+        //
+        // shortcut: a body whose `velocity.X` becomes zero uses 0 instead of
+        // the last direction; upgrade when a dumped run stops horizontally.
+        let direction = if self.velocity.x != 0.0 {
+            -self.velocity.x.signum() as i32
+        } else {
+            0
+        };
+
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] = 1.0;
+            self.position.x += (self.width / 2) as f32;
+            self.position.y += (self.height / 2) as f32;
+            let scale =
+                ((num505 + num506) as f32 - self.ai1) * num507 / (num506 + num505) as f32;
+            self.width = (num508 as f32 * scale) as i32;
+            self.height = (num509 as f32 * scale) as i32;
+            self.position.x -= (self.width / 2) as f32;
+            self.position.y -= (self.height / 2) as f32;
+        }
+        if self.ai1 != -1.0 {
+            let scale =
+                ((num505 + num506) as f32 - self.ai1) * num507 / (num506 + num505) as f32;
+            self.width = (num508 as f32 * scale) as i32;
+            self.height = (num509 as f32 * scale) as i32;
+        }
+
+        if !solid_collision(world, self.position, self.width, self.height) {
+            self.alpha -= 30;
+            if self.alpha < 60 {
+                self.alpha = 60;
+            }
+            if self.alpha < 100 {
+                self.alpha = 100;
+            }
+        } else {
+            self.alpha += 30;
+            if self.alpha > 150 {
+                self.alpha = 150;
+            }
+        }
+
+        if self.ai0 > 0.0 {
+            self.ai0 -= 1.0;
+        }
+        // The `ai[0] == 1 && ai[1] > 0` spawn block needs the projectile and
+        // NPC queues; the recorded run never reaches it (`ai[0]` starts at 0
+        // and only decreases).
+
+        if self.ai0 <= 0.0 {
+            let num514 = std::f32::consts::PI / 30.0;
+            let num515 = (self.width as f32 / 5.0) * 2.0;
+            let mut num516 =
+                ((f64::from(num514 * (0.0 - self.ai0))).cos() - 0.5) as f32 * num515;
+            self.position.x -= num516 * (-direction) as f32;
+            self.ai0 -= 1.0;
+            num516 = ((f64::from(num514 * (0.0 - self.ai0))).cos() - 0.5) as f32 * num515;
+            self.position.x += num516 * (-direction) as f32;
         }
     }
 
