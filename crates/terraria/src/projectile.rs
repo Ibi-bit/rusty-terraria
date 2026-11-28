@@ -825,6 +825,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 291 Inferno Hostile Bolt (aiStyle 50).
+    #[must_use]
+    pub fn inferno_hostile_bolt(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(291).expect("projectile 291 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
@@ -1057,6 +1084,11 @@ impl ProjectileBody {
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
             self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 50 {
+            self.step_ai_050();
             return;
         }
 
@@ -2388,6 +2420,41 @@ impl ProjectileBody {
             return;
         }
         self.ai1 = 1.0;
+    }
+
+    /// `aiStyle == 50` for the type 291 Inferno Hostile Bolt.
+    fn step_ai_050(&mut self) {
+        // `localAI[0]` only guards `SoundEngine.PlaySound(Item20)`.
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] = 1.0;
+        }
+
+        let target = Vec2::new(self.ai0, self.ai1);
+        if target != Vec2::ZERO {
+            let center = Vec2::new(
+                self.position.x + self.width as f32 / 2.0,
+                self.position.y + self.height as f32 / 2.0,
+            );
+            let offset = Vec2::new(target.x - center.x, target.y - center.y);
+            if offset.x * self.velocity.x + offset.y * self.velocity.y <= 0.0 {
+                self.velocity = Vec2::ZERO;
+                // `Main.myPlayer` is player 0.
+                if self.owner == 0 {
+                    self.active = false;
+                    self.time_left = 0;
+                }
+            }
+        }
+
+        // shortcut: the ten-dust burst is presentation only; the recorded
+        // projectile state does not depend on `Main.rand`. Upgrade when dust
+        // needs replaying.
+
+        // `tileCollide` is false, so `HandleMovement` leaves the velocity
+        // alone and `UpdatePosition` advances once.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
     }
 
     /// The `aiStyle == 30` else branch shared by type 131 and other plain
