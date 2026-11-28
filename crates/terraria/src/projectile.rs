@@ -1920,6 +1920,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Phantasmal Eye (type 452, aiStyle 82).
+    #[must_use]
+    pub fn phantasmal_eye(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(452).expect("projectile 452 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Enchanted Beam (type 173, aiStyle 27).
     #[must_use]
     pub fn enchanted_beam(position: Vec2, velocity: Vec2) -> Self {
@@ -2245,6 +2273,7 @@ impl ProjectileBody {
             && self.ai_style != 122
             && self.ai_style != 83
             && self.ai_style != 47
+            && self.ai_style != 82
         {
             self.step(&world.tiles);
             return;
@@ -2389,6 +2418,8 @@ impl ProjectileBody {
                 }
             } else if self.ai_style == 122 {
                 self.step_ai_122(world);
+            } else if self.ai_style == 82 {
+                self.step_ai_082(world);
             } else if self.ai_style == 83 {
                 self.step_ai_083(world);
             } else {
@@ -2621,6 +2652,95 @@ impl ProjectileBody {
 
     /// `aiStyle == 83` for the type 454 Phantasmal Sphere: fade in, follow
     /// NPC slot `ai[1]` for 30 ticks, then coast outward.
+    /// `aiStyle == 82` for the Phantasmal Eye (type 452): rise in a 45-tick
+    /// phase, drift for 90 more, then home on the nearest player.
+    fn step_ai_082(&mut self, world: &World) {
+        self.alpha -= 40;
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+
+        if self.ai0 == 0.0 {
+            self.local_ai[0] += 1.0;
+            if self.local_ai[0] >= 45.0 {
+                self.local_ai[0] = 0.0;
+                self.ai0 = 1.0;
+                self.ai1 = -self.ai1;
+            }
+            self.phantasmal_eye_glide();
+        } else if self.ai0 == 1.0 {
+            self.local_ai[0] += 1.0;
+            if self.local_ai[0] >= 90.0 {
+                self.local_ai[0] = 0.0;
+                self.ai0 = 2.0;
+                // `Player.FindClosest`; the oracle has one player.
+                self.ai1 = 0.0;
+            }
+            self.phantasmal_eye_glide();
+        } else if self.ai0 == 2.0 {
+            self.ai2 += 1.0;
+            let player_center = Vec2::new(
+                world.player_position.x + (world.player_width / 2) as f32,
+                world.player_position.y + (world.player_height / 2) as f32,
+            );
+            let center = self.center();
+            let mut value7 = Vec2::new(player_center.x - center.x, player_center.y - center.y);
+            if vec_length(value7) < 30.0 {
+                self.active = false;
+                return;
+            }
+            value7 = normalize(value7);
+            value7 = Vec2::new(value7.x * 14.0, value7.y * 14.0);
+            value7 = lerp(self.velocity, value7, 0.6);
+            if value7.y < 6.0 {
+                value7.y = 6.0;
+            }
+            let mut num683 = 0.4f32;
+            let num684 = 90.0f32;
+            num683 *= remap_clamped(self.ai2, 0.0, num684, 1.0, 0.0);
+            if self.velocity.x < value7.x {
+                self.velocity.x += num683;
+                if self.velocity.x < 0.0 && value7.x > 0.0 {
+                    self.velocity.x += num683;
+                }
+            } else if self.velocity.x > value7.x {
+                self.velocity.x -= num683;
+                if self.velocity.x > 0.0 && value7.x < 0.0 {
+                    self.velocity.x -= num683;
+                }
+            }
+            if self.velocity.y < value7.y {
+                self.velocity.y += num683;
+                if self.velocity.y < 0.0 && value7.y > 0.0 {
+                    self.velocity.y += num683;
+                }
+            } else if self.velocity.y > value7.y {
+                self.velocity.y -= num683;
+                if self.velocity.y > 0.0 && value7.y < 0.0 {
+                    self.velocity.y -= num683;
+                }
+            }
+        }
+
+        let rotation = f64::from(self.velocity.y).atan2(f64::from(self.velocity.x)) as f32;
+        self.rotation = rotation + std::f32::consts::PI / 2.0;
+    }
+
+    /// The shared phase-0/phase-1 steering of `aiStyle 82`.
+    fn phantasmal_eye_glide(&mut self) {
+        let cos = f64::from(self.ai1).cos() as f32;
+        let sin = f64::from(self.ai1).sin() as f32;
+        self.velocity.x = self.velocity.x * cos - self.velocity.y * sin;
+        self.velocity.x = self.velocity.x.clamp(-6.0, 6.0);
+        self.velocity.y -= 0.08;
+        if self.velocity.y > 0.0 {
+            self.velocity.y -= 0.2;
+        }
+        if self.velocity.y < -7.0 {
+            self.velocity.y = -7.0;
+        }
+    }
+
     fn step_ai_083(&mut self, world: &World) {
         self.alpha -= 6;
         if self.alpha < 0 {
