@@ -804,6 +804,36 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 658 Sandnado Hostile Mark
+    /// (aiStyle 128).
+    #[must_use]
+    pub fn sandnado_hostile_mark(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(658).expect("projectile 658 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Bomb (type 28, `aiStyle 16`).
     #[must_use]
     pub fn bomb(position: Vec2, velocity: Vec2) -> Self {
@@ -2349,6 +2379,18 @@ impl ProjectileBody {
 
         if self.ai_style == 127 {
             self.step_ai_127(world);
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 128 {
+            self.step_ai_128();
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -4310,6 +4352,18 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 128 {
+            self.step_ai_128();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
         if self.ai_style == 130 {
             self.step_ai_130(world);
             return;
@@ -4977,6 +5031,30 @@ impl ProjectileBody {
             vector153.x - self.width as f32 / 2.0,
             vector153.y - self.height as f32 / 2.0,
         );
+    }
+
+    /// `aiStyle == 128` for the type 658 Sandnado Hostile Mark: snap to its
+    /// tile centre on the first tick, then count up to 120 and die.
+    ///
+    /// shortcut: sound, rotation, alpha, scale, lighting, dust and the
+    /// type-657 spawn at `localAI[1] == 60` are not modelled; none feed the
+    /// recorded position, velocity or lifetime, and the dump stops at tick 100.
+    fn step_ai_128(&mut self) {
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] = 0.8;
+            let center_x = self.position.x + self.width as f32 / 2.0;
+            let center_y = self.position.y + self.height as f32 / 2.0;
+            // `Center.ToTileCoordinates()` truncates toward zero.
+            let point_x = (center_x / 16.0) as i32;
+            let point_y = (center_y / 16.0) as i32;
+            self.position.x = point_x as f32 * 16.0 + 8.0 - self.width as f32 / 2.0;
+            self.position.y = point_y as f32 * 16.0 + 8.0 - self.height as f32 / 2.0;
+        }
+        self.velocity = Vec2::ZERO;
+        self.local_ai[1] += 1.0;
+        if self.local_ai[1] >= 120.0 {
+            self.active = false;
+        }
     }
 
     /// `AI_149_GolfBall`: hand the body to the golf-ball collision stepper.
