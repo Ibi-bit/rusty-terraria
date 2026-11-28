@@ -1011,6 +1011,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 465 Cultist Boss Lightning Orb
+    /// (aiStyle 88).
+    #[must_use]
+    pub fn cultist_boss_lightning_orb(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(465).expect("projectile 465 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
     pub fn step(&mut self, world: &TileGrid) {
         if !self.active {
@@ -1278,6 +1306,11 @@ impl ProjectileBody {
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
             self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 88 {
+            self.step_ai_088();
             return;
         }
 
@@ -2939,6 +2972,11 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 88 {
+            self.step_ai_088();
+            return;
+        }
+
         if self.ai_style == 55 {
                     self.step_ai_055();
                     return;
@@ -3133,6 +3171,42 @@ impl ProjectileBody {
         }
         // The dust trail uses `ai[0]` as a dust type and only affects
         // presentation, so it is not modelled.
+    }
+
+    fn step_ai_088(&mut self) {
+        // Type-465 branch only; the type-466/580 branches of `aiStyle 88` are
+        // not modelled.
+        if self.local_ai[1] == 0.0 {
+            self.local_ai[1] = 1.0;
+        }
+
+        if self.ai0 < 180.0 {
+            self.alpha -= 5;
+            if self.alpha < 0 {
+                self.alpha = 0;
+            }
+        } else {
+            self.alpha += 5;
+            if self.alpha > 255 {
+                self.alpha = 255;
+                // `Kill()` zeroes the lifetime; `UpdatePosition` still applies
+                // the last velocity step because `tileCollide` is false.
+                self.active = false;
+                self.time_left = 0;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+        }
+        self.ai0 += 1.0;
+
+        // shortcut: the type-466 spawns need the player list and `Main.rand`,
+        // and the light/frame/dust updates are presentation only; none feed
+        // back into position, velocity or lifetime. Upgrade when a dump tracks
+        // the spawned orbs or the player/RNG stream.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
     }
 
     fn step_ai_094(&mut self) {
