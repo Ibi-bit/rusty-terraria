@@ -21,6 +21,7 @@
 //! not dumped, so it is not modelled.
 
 use crate::data;
+use crate::npc::World;
 use crate::utilities::UnifiedRandom;
 use crate::world::{tile_traits, TileGrid};
 
@@ -1039,6 +1040,39 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 629 Tower Damage Bolt (aiStyle
+    /// 122).
+    ///
+    /// `ai[0]` is the target `Main.npc` index; the oracle dumps do not record
+    /// `ai`, so the caller supplies it.
+    #[must_use]
+    pub fn tower_damage_bolt(position: Vec2, velocity: Vec2, ai0: f32) -> Self {
+        let stats = data::projectile(629).expect("projectile 629 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            // `SetDefaults` sets `extraUpdates = 2`.
+            extra_updates: 2,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the type 565 Brain Of Confusion (aiStyle 104).
     #[must_use]
     pub fn brain_of_confusion(position: Vec2, velocity: Vec2) -> Self {
@@ -1120,6 +1154,94 @@ impl ProjectileBody {
             control_use_item: false,
             owner: 255,
         }
+    }
+
+    /// One `Projectile.Update` tick for an NPC-tracking style (currently
+    /// aiStyle 122), with `Main.npc` available through the world.
+    pub fn step_with_npcs(&mut self, world: &mut World) {
+        if self.ai_style != 122 {
+            self.step(&world.tiles);
+            return;
+        }
+
+        let updates = self.extra_updates;
+        for _ in 0..=updates {
+            if !self.active {
+                break;
+            }
+            let right = (world.tiles.width * 16) as f32;
+            let bottom = (world.tiles.height * 16) as f32;
+            if self.position.x <= 0.0
+                || self.position.x + self.width as f32 >= right
+                || self.position.y <= 0.0
+                || self.position.y + self.height as f32 >= bottom
+            {
+                self.active = false;
+                return;
+            }
+            self.step_ai_122(world);
+            // `tileCollide` is false, so `UpdatePosition` advances directly.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+        }
+    }
+
+    /// `aiStyle == 122` for the type 629 Tower Damage Bolt: home on
+    /// `Main.npc[(int)ai[0]]` at five pixels per sub-update, or die when the
+    /// target is gone or overlapping.
+    fn step_ai_122(&mut self, world: &World) {
+        let target = self.ai0 as i32;
+        let invalid = target == -1
+            || world
+                .npcs
+                .get(target as usize)
+                .is_none_or(|npc| !npc.active);
+        if invalid {
+            // type 629 takes no `type == 631` branch.
+            self.active = false;
+            self.time_left = 0;
+            return;
+        }
+
+        let npc = &world.npcs[target as usize];
+        if self.hitbox_intersects(npc) {
+            self.active = false;
+            self.time_left = 0;
+            return;
+        }
+
+        // type == 629: `velocity = Normalize(npc.Center - Center) * 5f`.
+        // `Dust.QuickDust` is visual only and is not dumped.
+        let center = Vec2::new(
+            self.position.x + self.width as f32 * 0.5,
+            self.position.y + self.height as f32 * 0.5,
+        );
+        let target_center = Vec2::new(
+            npc.position.x + npc.width as f32 * 0.5,
+            npc.position.y + npc.height as f32 * 0.5,
+        );
+        let delta = Vec2::new(
+            target_center.x - center.x,
+            target_center.y - center.y,
+        );
+        let unit = normalize(delta);
+        self.velocity = Vec2::new(unit.x * 5.0, unit.y * 5.0);
+    }
+
+    /// `Projectile.Hitbox.Intersects(npc.Hitbox)`.
+    fn hitbox_intersects(&self, npc: &crate::npc::Npc) -> bool {
+        let left = self.position.x as i32;
+        let top = self.position.y as i32;
+        let npc_left = npc.position.x as i32;
+        let npc_top = npc.position.y as i32;
+        npc_left < left + self.width
+            && left < npc_left + npc.width
+            && npc_top < top + self.height
+            && top < npc_top + npc.height
     }
 
     /// One `Projectile.Update` tick: `AI_001`, movement, then lifetime.
