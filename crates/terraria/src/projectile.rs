@@ -631,6 +631,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 1114 Daybloom Staff Shot
+    /// (aiStyle 24).
+    #[must_use]
+    pub fn daybloom_staff_shot(position: Vec2, velocity: Vec2) -> Self {
+        Self {
+            position,
+            velocity,
+            width: 8,
+            height: 8,
+            time_left: 600,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 50,
+            ai_style: 24,
+            extra_updates: 0,
+            penetrate: 1,
+            tile_collide: true,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Dd2 Explosive Trap T2 (type 692,
     /// `aiStyle 138`).
     #[must_use]
@@ -1745,6 +1773,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 668 Dd2 Flame Burst Tower T3
+    /// Shot (aiStyle 131).
+    #[must_use]
+    pub fn dd2_flame_burst_tower_t3_shot(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(668).expect("projectile 668 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Dd2 Ballistra Tower T2 (type 678,
     /// aiStyle 134).
     #[must_use]
@@ -2036,6 +2093,90 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Magnet Sphere Ball (type 254, aiStyle 47).
+    #[must_use]
+    pub fn magnet_sphere_ball(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(254).expect("projectile 254 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the Super Star (type 728, aiStyle 151).
+    #[must_use]
+    pub fn super_star(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(728).expect("projectile 728 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the Houndius Shootius (type 966, aiStyle 53).
+    #[must_use]
+    pub fn houndius_shootius(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(966).expect("projectile 966 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 110, 118, 122
     /// or 83), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -2045,8 +2186,40 @@ impl ProjectileBody {
             && self.ai_style != 118
             && self.ai_style != 122
             && self.ai_style != 83
+            && self.ai_style != 47
         {
             self.step(&world.tiles);
+            return;
+        }
+
+        if self.ai_style == 47 {
+            let right = (world.tiles.width * 16) as f32;
+            let bottom = (world.tiles.height * 16) as f32;
+            if self.position.x <= 0.0
+                || self.position.x + self.width as f32 >= right
+                || self.position.y <= 0.0
+                || self.position.y + self.height as f32 >= bottom
+            {
+                self.active = false;
+                return;
+            }
+
+            self.step_ai_047();
+
+            // `HandleMovement`'s type-254 collision response mirrors the
+            // velocity component that hit, then `UpdatePosition` moves.
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(&world.tiles, self.position, self.velocity, self.width, self.height);
+            if self.velocity.x != last_velocity.x {
+                self.velocity.x = -last_velocity.x;
+            }
+            if self.velocity.y != last_velocity.y {
+                self.velocity.y = -last_velocity.y;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
@@ -2395,6 +2568,27 @@ impl ProjectileBody {
         }
 
         // The remaining branch only spawns cosmetic dust.
+    }
+
+    /// `AI_047_MagnetSphere` for the type 254 Magnet Sphere Ball: seed `ai[0]`
+    /// from the launch velocity, spin, then damp the ball down to speed 2.
+    fn step_ai_047(&mut self) {
+        if self.ai0 == 0.0 {
+            self.ai0 = self.velocity.x;
+            self.ai1 = self.velocity.y;
+        }
+        if self.velocity.x > 0.0 {
+            self.rotation += (self.velocity.y.abs() + self.velocity.x.abs()) * 0.001;
+        } else {
+            self.rotation -= (self.velocity.y.abs() + self.velocity.x.abs()) * 0.001;
+        }
+        // `frameCounter`/`frame` are sprite animation only.
+        if vec_length(self.velocity) > 2.0 {
+            self.velocity.x *= 0.98;
+            self.velocity.y *= 0.98;
+        }
+        // `AI_047_MagnetSphere_TryAttacking` returns before its NPC scan when
+        // `owner != Main.myPlayer`; the oracle spawns this ball ownerless.
     }
 
     /// `Projectile.Center`.
@@ -2918,6 +3112,15 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 24 {
+            self.step_ai_024(world);
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
         if self.ai_style == 27 {
             self.step_ai_027(world);
             return;
@@ -2957,6 +3160,11 @@ impl ProjectileBody {
 
         if self.ai_style == 50 {
             self.step_ai_050();
+            return;
+        }
+
+        if self.ai_style == 53 {
+            self.step_ai_053(world);
             return;
         }
 
@@ -3211,8 +3419,18 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 131 {
+            self.step_ai_131();
+            return;
+        }
+
         if self.ai_style == 149 {
             self.step_ai_149(world);
+            return;
+        }
+
+        if self.ai_style == 151 {
+            self.step_ai_151_physics(world);
             return;
         }
 
@@ -3853,6 +4071,41 @@ impl ProjectileBody {
             self.active = false;
             self.time_left = 0;
         }
+    }
+
+    /// `aiStyle == 24` for the type 1114 Daybloom Staff Shot.
+    fn step_ai_024(&mut self, world: &TileGrid) {
+        self.rotation += self.velocity.x * 0.2;
+        self.ai1 += 1.0;
+        self.velocity.x *= 0.985;
+        self.velocity.y *= 0.985;
+        if self.ai1 > 130.0 {
+            let mut scale = 1.2f32;
+            let ticks = (self.ai1 - 130.0) as i32;
+            for _ in 0..ticks {
+                scale -= 0.05;
+                if f64::from(scale) <= 0.2 {
+                    self.active = false;
+                    break;
+                }
+            }
+        }
+
+        let last_velocity = self.velocity;
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let (position, velocity) =
+            slope_collision(world, self.position, self.velocity, self.width, self.height);
+        self.position = position;
+        self.velocity = velocity;
+        if self.velocity != last_velocity {
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.active = false;
+        }
+
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
     }
 
     fn step_ai_021(&mut self, world: &TileGrid) {
@@ -4626,6 +4879,30 @@ impl ProjectileBody {
         self.finish_lifetime();
     }
 
+    /// `aiStyle == 131` for the type 668 Dd2 Flame Burst Tower T3 Shot.
+    ///
+    /// shortcut: the tracked sound handle and the three-dust burst are
+    /// presentation only; the recorded shot flies a straight line and never
+    /// touches a tile, so `HandleMovement`'s collision path is not modelled.
+    /// Upgrade when a dump has this style hitting a tile.
+    fn step_ai_131(&mut self) {
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] = 1.0;
+            self.local_ai[1] = 0.0;
+        }
+        if self.alpha > 0 {
+            self.alpha -= 25;
+            if self.alpha < 0 {
+                self.alpha = 0;
+            }
+        }
+        self.rotation = self.velocity.y.atan2(self.velocity.x) + std::f32::consts::FRAC_PI_2;
+
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
+    }
+
     /// `aiStyle == 132` for the type 672 Dd2 Elder Wins. The shader and dust
     /// bursts are presentation only; only the state-1/2 velocity writes and
     /// the final `Kill` feed back into the simulation.
@@ -4831,6 +5108,40 @@ impl ProjectileBody {
 
         // `tileCollide` is false, so `HandleMovement` leaves the velocity
         // alone and `UpdatePosition` advances once.
+        self.position.x += self.velocity.x;
+        self.position.y += self.velocity.y;
+        self.finish_lifetime();
+    }
+
+    /// `aiStyle == 53` for the type 966 Houndius Shootius. `AI_053_FrostHydra`
+    /// initialises its frame once, then the non-carried sentry falls with
+    /// gravity. Type 966 has no collision response in `HandleMovement`, so the
+    /// resolved tile/slope velocity is left intact for `UpdatePosition`.
+    fn step_ai_053(&mut self, world: &TileGrid) {
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[1] = 1.0;
+            self.local_ai[0] = 1.0;
+            self.ai0 = 120.0;
+            self.ai1 = -1.0;
+        }
+
+        self.velocity.x = 0.0;
+        self.velocity.y += 0.2;
+        if self.velocity.y > 16.0 {
+            self.velocity.y = 16.0;
+        }
+
+        if self.ai0 > 0.0 {
+            self.ai0 -= 1.0;
+        }
+
+        self.velocity =
+            tile_collision(world, self.position, self.velocity, self.width, self.height);
+        let (position, velocity) =
+            slope_collision(world, self.position, self.velocity, self.width, self.height);
+        self.position = position;
+        self.velocity = velocity;
+
         self.position.x += self.velocity.x;
         self.position.y += self.velocity.y;
         self.finish_lifetime();
@@ -5129,6 +5440,15 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 24 {
+            self.step_ai_024(world);
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
         if self.ai_style == 27 {
             self.step_ai_027(world);
             return;
@@ -5287,8 +5607,18 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 131 {
+            self.step_ai_131();
+            return;
+        }
+
         if self.ai_style == 149 {
             self.step_ai_149(world);
+            return;
+        }
+
+        if self.ai_style == 151 {
+            self.step_ai_151_physics(world);
             return;
         }
 
@@ -6117,6 +6447,48 @@ impl ProjectileBody {
             // Rotation is not dumped, so the accumulated spin is not modelled.
         }
         self.finish_lifetime();
+    }
+
+    /// `AI_151_SuperStar` plus the default `HandleMovement` for the Super
+    /// Star. The AI only fades `alpha`, plays a sound and spawns gore/dust;
+    /// the rotation update is visual and `direction` is not tracked.
+    fn step_ai_151_physics(&mut self, world: &TileGrid) {
+        let updates = self.extra_updates;
+        for _ in 0..=updates {
+            if !self.active {
+                break;
+            }
+            let right = (world.width * 16) as f32;
+            let bottom = (world.height * 16) as f32;
+            if self.position.x <= 0.0
+                || self.position.x + self.width as f32 >= right
+                || self.position.y <= 0.0
+                || self.position.y + self.height as f32 >= bottom
+            {
+                self.active = false;
+                return;
+            }
+
+            self.alpha -= 10;
+            if self.alpha < 100 {
+                self.alpha = 100;
+            }
+
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            if self.velocity != last_velocity {
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.active = false;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+        }
     }
 
     /// `BallCollision.Step` with `GolfHelper.PhysicsProperties` (gravity 0.3,
