@@ -631,6 +631,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Flaming Scythe (type 329, aiStyle 56).
+    #[must_use]
+    pub fn flaming_scythe(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(329).expect("projectile 329 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the type 1114 Daybloom Staff Shot
     /// (aiStyle 24).
     #[must_use]
@@ -3493,6 +3521,14 @@ impl ProjectileBody {
                     self.step_ai_055();
                     return;
                 }
+        if self.ai_style == 56 {
+            self.step_ai_056();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
         if self.ai_style == 33 {
                     self.step_ai_033(world);
                     return;
@@ -5700,6 +5736,14 @@ impl ProjectileBody {
                     self.step_ai_055();
                     return;
                 }
+        if self.ai_style == 56 {
+            self.step_ai_056();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
         if self.ai_style == 33 {
                     self.step_ai_033(world);
                     return;
@@ -6555,6 +6599,21 @@ impl ProjectileBody {
                 self.time_left = 0;
             }
         }
+    }
+
+    fn step_ai_056(&mut self) {
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] = 1.0;
+            self.rotation = self.ai0;
+            // `spriteDirection = -(int)ai[1]` only affects presentation.
+        }
+        if self.velocity.x.abs() + self.velocity.y.abs() < 16.0 {
+            self.velocity.x *= 1.05;
+            self.velocity.y *= 1.05;
+        }
+        let direction = if self.velocity.x < 0.0 { -1 } else { 1 };
+        self.rotation +=
+            (self.velocity.x.abs() + self.velocity.y.abs()) * 0.025 * direction as f32;
     }
 
     fn step_ai_055(&mut self) {
