@@ -60,6 +60,8 @@ pub struct ProjectileBody {
     extra_updates: i32,
     /// `Projectile.tileCollide`.
     tile_collide: bool,
+    /// `Projectile.rotation`; aiStyle 116 rebuilds its velocity from it.
+    rotation: f32,
     /// Center of `Main.player[owner]`, used by the returning hatchet. The
     /// oracle spawns it ownerless (owner 255), whose player is at the origin.
     owner_center: Vec2,
@@ -99,6 +101,7 @@ impl ProjectileBody {
             tile_collide: true,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -126,6 +129,7 @@ impl ProjectileBody {
             tile_collide: true,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -154,6 +158,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -182,6 +187,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -214,6 +220,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             // The oracle projectile is owned by `Main.myPlayer` (0).
@@ -242,6 +249,7 @@ impl ProjectileBody {
             tile_collide: true,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -272,6 +280,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner,
@@ -303,6 +312,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -330,6 +340,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -361,6 +372,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -391,6 +403,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -426,6 +439,7 @@ impl ProjectileBody {
             extra_updates: 0,
             penetrate: stats.penetrate,
             tile_collide: stats.tile_collide,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -457,6 +471,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -483,6 +498,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -515,6 +531,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -547,6 +564,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -578,6 +596,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -605,6 +624,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -633,6 +653,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -661,9 +682,41 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
+        }
+    }
+
+    /// `Projectile.SetDefaults` for the type 607 Solar Flare Ray (aiStyle 116).
+    #[must_use]
+    pub fn solar_flare_ray(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(607).expect("projectile 607 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            // Owner 255 is the default player at the origin, whose center is
+            // `(20 / 2, 42 / 2)`.
+            owner_center: Vec2::new(10.0, 21.0),
+            control_use_item: false,
+            owner: 255,
         }
     }
 
@@ -688,6 +741,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -715,6 +769,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -742,6 +797,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -769,6 +825,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -799,6 +856,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -824,6 +882,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -851,6 +910,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             // `Main.player[255]`: `new Player()` at the origin, 20x42.
             owner_center: Vec2::new(10.0, 21.0),
             control_use_item: false,
@@ -880,6 +940,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -905,6 +966,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -932,6 +994,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -957,6 +1020,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -985,6 +1049,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -1010,6 +1075,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -1039,6 +1105,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -1066,6 +1133,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -1093,7 +1161,8 @@ impl ProjectileBody {
                 tile_collide: stats.tile_collide,
                 local_ai: [0.0; 3],
                 rng: None,
-                owner_center: Vec2::ZERO,
+                rotation: 0.0,
+            owner_center: Vec2::ZERO,
                 owner: 255,
                 control_use_item: false,
             }
@@ -1118,7 +1187,8 @@ impl ProjectileBody {
                 tile_collide: stats.tile_collide,
                 local_ai: [0.0; 3],
                 rng: None,
-                owner_center: Vec2::ZERO,
+                rotation: 0.0,
+            owner_center: Vec2::ZERO,
                 control_use_item: false,
                 owner: 255,
             }
@@ -1143,6 +1213,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -1171,6 +1242,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -1198,6 +1270,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1226,6 +1299,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -1259,6 +1333,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1287,6 +1362,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1314,6 +1390,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1342,6 +1419,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1369,6 +1447,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1397,6 +1476,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1425,6 +1505,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1453,6 +1534,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1481,6 +1563,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1509,6 +1592,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1536,6 +1620,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             owner: 255,
             control_use_item: false,
@@ -1564,6 +1649,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1592,6 +1678,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1620,6 +1707,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -1648,6 +1736,7 @@ impl ProjectileBody {
             tile_collide: stats.tile_collide,
             local_ai: [0.0; 3],
             rng: None,
+            rotation: 0.0,
             owner_center: Vec2::ZERO,
             control_use_item: false,
             owner: 255,
@@ -2111,6 +2200,15 @@ impl ProjectileBody {
 
         if self.ai_style == 112 {
             self.step_ai_112();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 116 {
+            self.step_ai_116();
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
@@ -4486,6 +4584,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `aiStyle == 116` for the type 607 Solar Flare Ray.
+    ///
+    /// `owner` is 255, the default player at the origin: its center is
+    /// `(10, 21)`, its velocity and `miscCounter` are zero, and `setSolar` is
+    /// false.
+    ///
+    /// shortcut: only that ownerless dummy player is modelled; upgrade when a
+    /// recorded flare ray is owned by a live player.
+    fn step_ai_116(&mut self) {
+        if self.local_ai[0] == 0.0 {
+            self.rotation = self.ai1;
+            self.local_ai[0] = 1.0;
+        }
+        let angle = 0.0 / 300.0 * (std::f32::consts::PI * 4.0) + self.ai1;
+        let angle = wrap_angle(angle);
+        self.rotation = angle_lerp(self.rotation, angle, 0.05);
+        self.alpha -= 15;
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+        let direction = rotation_vector(self.rotation);
+        self.velocity = Vec2::new(direction.x * 100.0, direction.y * 100.0);
+        self.position = Vec2::new(
+            self.owner_center.x - self.velocity.x - self.width as f32 / 2.0,
+            self.owner_center.y - self.velocity.y - self.height as f32 / 2.0,
+        );
+    }
+
     /// `aiStyle == 97` for the type 525 Flying Piggy Bank. `frameCounter`,
     /// `frame`, `direction` and `spriteDirection` only affect presentation.
     fn step_ai_097(&mut self) {
@@ -5729,6 +5855,53 @@ fn normalize(vector: Vec2) -> Vec2 {
 }
 
 /// `Utils.Remap` with its default `clamped = true`.
+/// `MathHelper.WrapAngle`.
+fn wrap_angle(mut angle: f32) -> f32 {
+    let two_pi = std::f32::consts::PI * 2.0;
+    angle -= (angle / two_pi).round() * two_pi;
+    if angle <= -std::f32::consts::PI {
+        angle += two_pi;
+    } else if angle > std::f32::consts::PI {
+        angle -= two_pi;
+    }
+    angle
+}
+
+fn lerp_scalar(value1: f32, value2: f32, amount: f32) -> f32 {
+    value1 + (value2 - value1) * amount
+}
+
+/// `MathHelper.AngleLerp` (`Utils.AngleLerp`).
+fn angle_lerp(cur_angle: f32, target_angle: f32, amount: f32) -> f32 {
+    let angle;
+    if target_angle < cur_angle {
+        let num = target_angle + std::f32::consts::PI * 2.0;
+        angle = if num - cur_angle > cur_angle - target_angle {
+            lerp_scalar(cur_angle, target_angle, amount)
+        } else {
+            lerp_scalar(cur_angle, num, amount)
+        };
+    } else if target_angle > cur_angle {
+        let num = target_angle - std::f32::consts::PI * 2.0;
+        angle = if target_angle - cur_angle > cur_angle - num {
+            lerp_scalar(cur_angle, num, amount)
+        } else {
+            lerp_scalar(cur_angle, target_angle, amount)
+        };
+    } else {
+        return cur_angle;
+    }
+    wrap_angle(angle)
+}
+
+/// `Vector2.ToRotationVector2`.
+fn rotation_vector(rotation: f32) -> Vec2 {
+    Vec2::new(
+        f64::from(rotation).cos() as f32,
+        f64::from(rotation).sin() as f32,
+    )
+}
+
 fn remap_clamped(value: f32, from_min: f32, from_max: f32, to_min: f32, to_max: f32) -> f32 {
     let t = if value < from_min {
         0.0
