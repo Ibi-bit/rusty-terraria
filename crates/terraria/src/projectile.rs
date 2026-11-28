@@ -1744,6 +1744,37 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Influx Waver (type 451, aiStyle 81).
+    ///
+    /// `SetDefaults` sets `alpha = 255`; the AI fades it toward the value that
+    /// controls its recolour, but the dumped state only carries the body.
+    #[must_use]
+    pub fn influx_waver(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(451).expect("projectile 451 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Phantasmal Sphere (type 454,
     /// aiStyle 83).
     #[must_use]
@@ -1773,10 +1804,10 @@ impl ProjectileBody {
         }
     }
 
-    /// One `Projectile.Update` tick for an NPC-tracking style (aiStyle 122 or
-    /// 83), with `Main.npc` available through the world.
+    /// One `Projectile.Update` tick for an NPC-tracking style (aiStyle 81,
+    /// 122 or 83), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
-        if self.ai_style != 122 && self.ai_style != 83 {
+        if self.ai_style != 81 && self.ai_style != 122 && self.ai_style != 83 {
             self.step(&world.tiles);
             return;
         }
@@ -1796,12 +1827,23 @@ impl ProjectileBody {
                 self.active = false;
                 return;
             }
-            if self.ai_style == 122 {
+            if self.ai_style == 81 {
+                self.step_ai_081(world);
+            } else if self.ai_style == 122 {
                 self.step_ai_122(world);
             } else {
                 self.step_ai_083(world);
             }
-            // `tileCollide` is false, so `UpdatePosition` advances directly.
+            if self.ai_style == 81 && self.tile_collide {
+                self.velocity = tile_collision(
+                    &world.tiles,
+                    self.position,
+                    self.velocity,
+                    self.width,
+                    self.height,
+                );
+            }
+            // `UpdatePosition` advances by the resolved velocity.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
             if !self.active {
@@ -1809,6 +1851,164 @@ impl ProjectileBody {
             }
             self.finish_lifetime();
         }
+    }
+
+    /// `aiStyle == 81` for the Influx Waver (type 451): fade in and out,
+    /// then chase the nearest NPC in three `penetrate`-sized phases.
+    fn step_ai_081(&mut self, world: &mut World) {
+        let num644 = self.penetrate;
+        let num646 = (vec_length(self.velocity) / 11.0).max(1.0);
+
+        if self.ai0 == -1.0 {
+            self.tile_collide = true;
+            self.local_ai[0] += 1.0;
+            // The dust spawn at `localAI[0] > 7` is presentation only.
+            let num651 = 0.01 * num646;
+            let num652 = (5.0 * num646) as i32;
+            let num653 = 75;
+            let num654 = 7.min((7.0 / num646) as i32);
+            if self.local_ai[0] > num654 as f32 && self.local_ai[1] == 0.0 {
+                // `scale -= num651` feeds only the sprite.
+                let _ = num651;
+                self.alpha += num652;
+                if self.alpha > num653 {
+                    self.alpha = num653;
+                    self.ai0 = 0.0;
+                }
+            }
+        } else if self.ai0 == 0.0 {
+            self.tile_collide = true;
+            self.local_ai[0] += 1.0;
+            // The dust spawn at `localAI[0] > 7` is presentation only.
+            let num659 = 0.01;
+            let num660 = 5;
+            let num661 = 75;
+            let num662 = 0;
+            let num663 = 7.min((7.0 * num646) as i32);
+            if self.local_ai[0] > num663 as f32 {
+                if self.local_ai[1] == 0.0 {
+                    // `scale -= num659` feeds only the sprite.
+                    let _ = num659;
+                    self.alpha += num660;
+                    if self.alpha > num661 {
+                        self.alpha = num661;
+                        self.local_ai[1] = 1.0;
+                    }
+                } else if self.local_ai[1] == 1.0 {
+                    // `scale += num659` feeds only the sprite.
+                    self.alpha -= num660;
+                    if self.alpha <= num662 {
+                        self.alpha = num662;
+                        self.local_ai[1] = 0.0;
+                    }
+                }
+            }
+        } else if self.ai0 >= 1.0 && self.ai0 < (1 + num644) as f32 {
+            self.tile_collide = false;
+            let num664 = (15.0 * num646) as i32;
+            let num665 = 0.98 / num646;
+            self.alpha += num664;
+            self.velocity.x *= num665;
+            self.velocity.y *= num665;
+            self.local_ai[0] = 0.0;
+            let mut num666 = -1;
+            let center = self.center();
+            let mut vector54 = center;
+            let mut num667 = 250.0;
+            for (index, npc) in world.npcs.iter().enumerate() {
+                if npc.active && npc.life > 0 {
+                    let center10 = Vec2::new(
+                        npc.position.x + npc.width as f32 * 0.5,
+                        npc.position.y + npc.height as f32 * 0.5,
+                    );
+                    let num669 =
+                        vec_length(Vec2::new(center10.x - center.x, center10.y - center.y));
+                    if num669 < num667 {
+                        num667 = num669;
+                        vector54 = center10;
+                        num666 = index as i32;
+                    }
+                }
+            }
+            if self.alpha >= 255 {
+                self.alpha = 255;
+                if self.ai0 == 1.0 {
+                    self.active = false;
+                    self.time_left = 0;
+                    return;
+                }
+                if num666 >= 0 {
+                    self.ai0 += num644 as f32;
+                    let angle = world.rng.next_double() as f32 * (std::f32::consts::PI * 2.0);
+                    let offset = Vec2::new(angle.cos() * 100.0, angle.sin() * 100.0);
+                    self.position = Vec2::new(
+                        vector54.x + offset.x - self.width as f32 / 2.0,
+                        vector54.y + offset.y - self.height as f32 / 2.0,
+                    );
+                    let center = self.center();
+                    let direction = Vec2::new(vector54.x - center.x, vector54.y - center.y);
+                    let unit = normalize(direction);
+                    self.velocity = Vec2::new(unit.x * 15.0, unit.y * 15.0);
+                } else {
+                    self.active = false;
+                    self.time_left = 0;
+                }
+            }
+            if self.active && num666 >= 0 {
+                let npc = &world.npcs[num666 as usize];
+                self.position.x += npc.velocity.x;
+                self.position.y += npc.velocity.y;
+            }
+            // The `Main.rand.Next(3)` dust is presentation only.
+        } else if self.ai0 >= (1 + num644) as f32 && self.ai0 < (1 + num644 * 2) as f32 {
+            // `scale = 0.9f` feeds only the sprite.
+            self.tile_collide = false;
+            self.ai1 += 1.0;
+            if self.ai1 >= 15.0 {
+                self.alpha += 51;
+                self.velocity.x *= 0.8;
+                self.velocity.y *= 0.8;
+                if self.alpha >= 255 {
+                    self.active = false;
+                    self.time_left = 0;
+                }
+            } else {
+                self.alpha -= 125;
+                if self.alpha < 0 {
+                    self.alpha = 0;
+                }
+                self.velocity.x *= 0.98;
+                self.velocity.y *= 0.98;
+            }
+            self.local_ai[0] += 1.0;
+            let center = self.center();
+            let mut num674 = -1;
+            let mut center12 = center;
+            let mut num675 = 250.0;
+            for (index, npc) in world.npcs.iter().enumerate() {
+                if npc.active && npc.life > 0 {
+                    let center13 = Vec2::new(
+                        npc.position.x + npc.width as f32 * 0.5,
+                        npc.position.y + npc.height as f32 * 0.5,
+                    );
+                    let num677 =
+                        vec_length(Vec2::new(center13.x - center.x, center13.y - center.y));
+                    if num677 < num675 {
+                        num675 = num677;
+                        center12 = center13;
+                        num674 = index as i32;
+                    }
+                }
+            }
+            let _ = center12;
+            if num674 >= 0 {
+                let npc = &world.npcs[num674 as usize];
+                self.position.x += npc.velocity.x;
+                self.position.y += npc.velocity.y;
+            }
+            // The dust spawn is presentation only.
+        }
+        // `Lighting.AddLight` is presentation only.
     }
 
     /// `aiStyle == 122` for the type 629 Tower Damage Bolt: home on
@@ -1881,6 +2081,14 @@ impl ProjectileBody {
         }
 
         // The remaining branch only spawns cosmetic dust.
+    }
+
+    /// `Projectile.Center`.
+    fn center(&self) -> Vec2 {
+        Vec2::new(
+            self.position.x + self.width as f32 * 0.5,
+            self.position.y + self.height as f32 * 0.5,
+        )
     }
 
     /// `Projectile.Hitbox.Intersects(npc.Hitbox)`.
