@@ -750,6 +750,31 @@ impl ProjectileBody {
 
     /// `Projectile.SetDefaults` for the Rune Blast (type 129, aiStyle 28).
     #[must_use]
+    pub fn flare(position: Vec2, velocity: Vec2) -> Self {
+            let stats = data::projectile(163).expect("projectile 163 is in the oracle table");
+            Self {
+                position,
+                velocity,
+                width: stats.width,
+                height: stats.height,
+                time_left: stats.time_left,
+                active: true,
+                ai0: 0.0,
+                ai1: 0.0,
+                ai2: 0.0,
+                alpha: 255,
+                ai_style: stats.ai_style,
+                extra_updates: 0,
+                penetrate: stats.penetrate,
+                tile_collide: stats.tile_collide,
+                local_ai: [0.0; 3],
+                rng: None,
+                owner_center: Vec2::ZERO,
+                control_use_item: false,
+                owner: 255,
+            }
+        }
+
     pub fn rune_blast(position: Vec2, velocity: Vec2) -> Self {
         let stats = data::projectile(129).expect("projectile 129 is in the oracle table");
         Self {
@@ -1010,6 +1035,10 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 33 {
+                    self.step_ai_033(world);
+                    return;
+                }
         if self.ai_style == 30 {
             self.step_ai_030();
             return;
@@ -2334,6 +2363,51 @@ impl ProjectileBody {
 
     /// The `aiStyle == 30` else branch shared by type 131 and other plain
     /// projectiles: damp the velocity, fade out, and die once fully opaque.
+    fn step_ai_033(&mut self, world: &TileGrid) {
+            if self.alpha > 0 {
+                self.alpha -= 50;
+                if self.alpha < 0 {
+                    self.alpha = 0;
+                }
+            }
+            // The 4 px/s normalisation of `ai[0..2]` only feeds the dust spawns,
+            // which are not modelled.
+            if self.local_ai[0] == 0.0 {
+                self.ai0 = self.velocity.x;
+                self.ai1 = self.velocity.y;
+                self.local_ai[1] += 1.0;
+                if self.local_ai[1] >= 30.0 {
+                    self.velocity.y += 0.09;
+                    self.local_ai[1] = 30.0;
+                }
+            } else {
+                if !solid_collision(world, self.position, self.width, self.height) {
+                    self.local_ai[0] = 0.0;
+                    self.local_ai[1] = 30.0;
+                }
+            }
+            if self.velocity.y > 16.0 {
+                self.velocity.y = 16.0;
+            }
+    
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            if self.velocity != last_velocity {
+                // HandleMovement's fallback moves into the tile and kills; the
+                // following UpdatePosition adds the resolved velocity once more.
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.active = false;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+        }
+
     fn step_ai_030(&mut self) {
         self.velocity.x *= 0.8;
         self.velocity.y *= 0.8;
