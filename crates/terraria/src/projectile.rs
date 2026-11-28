@@ -890,6 +890,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Sharknado Bolt (type 385, aiStyle 65).
+    #[must_use]
+    pub fn sharknado_bolt(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(385).expect("projectile 385 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Bomb (type 28, `aiStyle 16`).
     #[must_use]
     pub fn bomb(position: Vec2, velocity: Vec2) -> Self {
@@ -3519,6 +3548,30 @@ impl ProjectileBody {
             // `tileCollide` is false, so `UpdatePosition` just advances.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 65 {
+            self.step_ai_065(None);
+            // `tileCollide` is true: HandleMovement resolves the step, then
+            // UpdatePosition advances by the resolved velocity.
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(world, self.position, self.velocity, self.width, self.height);
+            if self.velocity != last_velocity {
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                self.active = false;
+                self.position.x += self.velocity.x;
+                self.position.y += self.velocity.y;
+                return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
             self.finish_lifetime();
             return;
         }
@@ -6235,6 +6288,68 @@ impl ProjectileBody {
             num516 = ((f64::from(num514 * (0.0 - self.ai0))).cos() - 0.5) as f32 * num515;
             self.position.x += num516 * (-direction) as f32;
         }
+    }
+
+    /// `aiStyle == 65` for the type 385 Sharknado Bolt.
+    fn step_ai_065(&mut self, player_center: Option<Vec2>) {
+        let center = Vec2::new(
+            self.position.x + self.width as f32 * 0.5,
+            self.position.y + self.height as f32 * 0.5,
+        );
+
+        if self.ai1 > 0.0 {
+            let player_index = self.ai1 as i32 - 1;
+            if player_index < 255 {
+                self.local_ai[0] += 1.0;
+                if self.local_ai[0] > 10.0 {
+                    // The dust ring only feeds `Main.dust`; `frame` only feeds
+                    // the sprite.
+                    self.alpha -= 5;
+                    if self.alpha < 100 {
+                        self.alpha = 100;
+                    }
+                    self.rotation += self.velocity.x * 0.1;
+                }
+                if let Some(player) = player_center {
+                    let offset =
+                        Vec2::new(player.x - center.x, player.y - center.y);
+                    let mut speed = 4.0f32;
+                    if self.ai2 == 1.0 {
+                        speed += 12.0;
+                    }
+                    speed += self.local_ai[0] / 20.0;
+                    let length =
+                        f64::from(offset.x * offset.x + offset.y * offset.y).sqrt() as f32;
+                    self.velocity = Vec2::new(
+                        offset.x / length * speed,
+                        offset.y / length * speed,
+                    );
+                    if length < 50.0 {
+                        // `Kill()`; `Update` still runs the movement below.
+                        self.active = false;
+                        self.time_left = 0;
+                    }
+                }
+            }
+        } else {
+            let num522 = std::f32::consts::PI / 15.0;
+            let num523 = 4.0f32;
+            let mut num524 = (f64::from(num522 * self.ai0).cos() - 0.5) as f32 * num523;
+            self.velocity.y -= num524;
+            self.ai0 += 1.0;
+            num524 = (f64::from(num522 * self.ai0).cos() - 0.5) as f32 * num523;
+            self.velocity.y += num524;
+            self.local_ai[0] += 1.0;
+            if self.local_ai[0] > 10.0 {
+                self.alpha -= 5;
+                if self.alpha < 100 {
+                    self.alpha = 100;
+                }
+                self.rotation += self.velocity.x * 0.1;
+            }
+        }
+
+        // `wet` is false in the dry recorded run.
     }
 
     fn step_ai_104(&mut self) {
