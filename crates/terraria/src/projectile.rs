@@ -693,6 +693,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 657 Sandnado Hostile (aiStyle 127).
+    #[must_use]
+    pub fn sandnado_hostile(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(657).expect("projectile 657 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Bomb (type 28, `aiStyle 16`).
     #[must_use]
     pub fn bomb(position: Vec2, velocity: Vec2) -> Self {
@@ -1828,6 +1855,18 @@ impl ProjectileBody {
             // `UpdatePosition` advances the velocity unchanged.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 127 {
+            self.step_ai_127(world);
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
             self.finish_lifetime();
             return;
         }
@@ -3544,6 +3583,18 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 127 {
+            self.step_ai_127(world);
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            if !self.active {
+                return;
+            }
+            self.finish_lifetime();
+            return;
+        }
+
         if self.ai_style == 149 {
             self.step_ai_149(world);
             return;
@@ -4092,6 +4143,47 @@ impl ProjectileBody {
         if self.alpha > 200 {
             self.active = false;
         }
+    }
+
+    /// `aiStyle == 127` for the type 657 Sandnado Hostile: inflate to the
+    /// open vertical span of its tile column, then die after 300 ticks.
+    ///
+    /// shortcut: sound and dust are cosmetic; the recorded run is under the
+    /// 180-tick dust threshold only because the dump stops at tick 101, and
+    /// dust never feeds back into projectile state. Upgrade if a dump records
+    /// dust-driven RNG that changes another entity in the same tick.
+    fn step_ai_127(&mut self, world: &TileGrid) {
+        let num994 = 300.0;
+        self.ai0 += 1.0;
+        if self.ai0 >= num994 {
+            self.active = false;
+            self.time_left = 0;
+            return;
+        }
+
+        let center = Vec2::new(
+            self.position.x + self.width as f32 / 2.0,
+            self.position.y + self.height as f32 / 2.0,
+        );
+        let point_x = (center.x as i32) >> 4;
+        let point_y = (center.y as i32) >> 4;
+        let (mut top_y, mut bottom_y) = expand_vertically(world, point_x, point_y, 15, 15);
+        top_y += 1;
+        bottom_y -= 1;
+        let value20 = Vec2::new(point_x as f32 * 16.0 + 8.0, top_y as f32 * 16.0 + 8.0);
+        let value21 = Vec2::new(point_x as f32 * 16.0 + 8.0, bottom_y as f32 * 16.0 + 8.0);
+        let vector153 = Vec2::new(
+            value20.x + (value21.x - value20.x) * 0.5,
+            value20.y + (value21.y - value20.y) * 0.5,
+        );
+        let mut vector154 = Vec2::new(0.0, value21.y - value20.y);
+        vector154.x = vector154.y * 0.2;
+        self.width = (vector154.x * 0.65) as i32;
+        self.height = vector154.y as i32;
+        self.position = Vec2::new(
+            vector153.x - self.width as f32 / 2.0,
+            vector153.y - self.height as f32 / 2.0,
+        );
     }
 
     /// `AI_149_GolfBall`: hand the body to the golf-ball collision stepper.
@@ -5281,6 +5373,55 @@ fn slope_collision(
     }
 
     (adjusted, result)
+}
+
+/// `WorldGen.SolidTile3`: active solid without a solid top.
+fn solid_tile3(tiles: &TileGrid, x: i32, y: i32) -> bool {
+    if !tiles.in_world(x, y, 1) {
+        return false;
+    }
+    tiles.get(x, y).is_some_and(|tile| {
+        tile.active
+            && tile_traits::is_solid(tile.tile_type)
+            && !tile_traits::SOLID_TOP
+                .get(tile.tile_type as usize)
+                .copied()
+                .unwrap_or(false)
+    })
+}
+
+/// `Collision.ExpandVertically`, returning `(top_y, bottom_y)`.
+fn expand_vertically(
+    tiles: &TileGrid,
+    start_x: i32,
+    start_y: i32,
+    max_expand_up: i32,
+    max_expand_down: i32,
+) -> (i32, i32) {
+    let mut top_y = start_y;
+    let mut bottom_y = start_y;
+    if !tiles.in_world(start_x, start_y, 10) {
+        return (top_y, bottom_y);
+    }
+    for _ in 0..max_expand_up {
+        if top_y <= 0 || top_y < 10 {
+            break;
+        }
+        if tiles.get(start_x, top_y).is_none() || solid_tile3(tiles, start_x, top_y) {
+            break;
+        }
+        top_y -= 1;
+    }
+    for _ in 0..max_expand_down {
+        if bottom_y >= tiles.height - 10 {
+            break;
+        }
+        if tiles.get(start_x, bottom_y).is_none() || solid_tile3(tiles, start_x, bottom_y) {
+            break;
+        }
+        bottom_y += 1;
+    }
+    (top_y, bottom_y)
 }
 
 #[cfg(test)]
