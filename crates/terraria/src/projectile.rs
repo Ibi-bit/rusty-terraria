@@ -1265,6 +1265,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the type 590 Truffle Spore (aiStyle 112).
+    #[must_use]
+    pub fn truffle_spore(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(590).expect("projectile 590 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            // `SetDefaults` sets `alpha = 255`.
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (currently
     /// aiStyle 122), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -1654,6 +1682,15 @@ impl ProjectileBody {
             if !self.active {
                 return;
             }
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 112 {
+            self.step_ai_112();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
             self.finish_lifetime();
             return;
         }
@@ -3625,6 +3662,30 @@ impl ProjectileBody {
         }
         self.velocity.y -= 0.03;
         self.velocity.x *= 0.97;
+    }
+
+    /// `aiStyle == 112` for the type 590 Truffle Spore. `frameCounter` and
+    /// `frame` only select the sprite frame.
+    fn step_ai_112(&mut self) {
+        if self.alpha > 0 {
+            self.alpha -= 15;
+        }
+        if self.alpha < 0 {
+            self.alpha = 0;
+        }
+        if self.alpha == 0 {
+            // `Lighting.AddLight` writes the lighting grid, which is not part
+            // of `ProjectileBody`.
+            //
+            // shortcut: the dim light glow is not modelled; upgrade when
+            // lighting feeds back into projectile state.
+        }
+        let phase = std::f32::consts::PI * 2.0 * self.ai0 / 180.0;
+        self.velocity = Vec2::new(0.0, (f64::from(phase)).sin() as f32 * 0.15);
+        self.ai0 += 1.0;
+        if self.ai0 >= 180.0 {
+            self.ai0 = 0.0;
+        }
     }
 
     /// `aiStyle == 97` for the type 525 Flying Piggy Bank. `frameCounter`,
