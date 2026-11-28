@@ -2037,11 +2037,76 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Magnet Sphere Ball (type 254, aiStyle 47).
+    #[must_use]
+    pub fn magnet_sphere_ball(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(254).expect("projectile 254 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 110, 122 or 83),
     /// with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
-        if self.ai_style != 81 && self.ai_style != 93 && self.ai_style != 110 && self.ai_style != 122 && self.ai_style != 83 {
+        if self.ai_style != 81
+            && self.ai_style != 93
+            && self.ai_style != 110
+            && self.ai_style != 122
+            && self.ai_style != 83
+            && self.ai_style != 47
+        {
             self.step(&world.tiles);
+            return;
+        }
+
+        if self.ai_style == 47 {
+            let right = (world.tiles.width * 16) as f32;
+            let bottom = (world.tiles.height * 16) as f32;
+            if self.position.x <= 0.0
+                || self.position.x + self.width as f32 >= right
+                || self.position.y <= 0.0
+                || self.position.y + self.height as f32 >= bottom
+            {
+                self.active = false;
+                return;
+            }
+
+            self.step_ai_047();
+
+            // `HandleMovement`'s type-254 collision response mirrors the
+            // velocity component that hit, then `UpdatePosition` moves.
+            let last_velocity = self.velocity;
+            self.velocity =
+                tile_collision(&world.tiles, self.position, self.velocity, self.width, self.height);
+            if self.velocity.x != last_velocity.x {
+                self.velocity.x = -last_velocity.x;
+            }
+            if self.velocity.y != last_velocity.y {
+                self.velocity.y = -last_velocity.y;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
@@ -2361,6 +2426,27 @@ impl ProjectileBody {
         }
 
         // The remaining branch only spawns cosmetic dust.
+    }
+
+    /// `AI_047_MagnetSphere` for the type 254 Magnet Sphere Ball: seed `ai[0]`
+    /// from the launch velocity, spin, then damp the ball down to speed 2.
+    fn step_ai_047(&mut self) {
+        if self.ai0 == 0.0 {
+            self.ai0 = self.velocity.x;
+            self.ai1 = self.velocity.y;
+        }
+        if self.velocity.x > 0.0 {
+            self.rotation += (self.velocity.y.abs() + self.velocity.x.abs()) * 0.001;
+        } else {
+            self.rotation -= (self.velocity.y.abs() + self.velocity.x.abs()) * 0.001;
+        }
+        // `frameCounter`/`frame` are sprite animation only.
+        if vec_length(self.velocity) > 2.0 {
+            self.velocity.x *= 0.98;
+            self.velocity.y *= 0.98;
+        }
+        // `AI_047_MagnetSphere_TryAttacking` returns before its NPC scan when
+        // `owner != Main.myPlayer`; the oracle spawns this ball ownerless.
     }
 
     /// `Projectile.Center`.
