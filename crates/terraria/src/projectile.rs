@@ -1431,6 +1431,34 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Hallow Boss Lasting Rainbow (type 872,
+    /// aiStyle 173).
+    #[must_use]
+    pub fn hallow_boss_lasting_rainbow(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(872).expect("projectile 872 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// One `Projectile.Update` tick for an NPC-tracking style (currently
     /// aiStyle 122), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -1957,6 +1985,15 @@ impl ProjectileBody {
 
         if self.ai_style == 149 {
             self.step_ai_149(world);
+            return;
+        }
+
+        if self.ai_style == 173 {
+            self.step_ai_173();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
@@ -3711,6 +3748,15 @@ impl ProjectileBody {
             return;
         }
 
+        if self.ai_style == 173 {
+            self.step_ai_173();
+            // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
         if self.ai_style == 145 {
             self.step_ai_145(world);
             // `tileCollide` is false, so `UpdatePosition` just advances.
@@ -4589,6 +4635,22 @@ impl ProjectileBody {
         self.ai0 += 1.0;
         if self.ai0 >= 1770.0 {
             self.active = false;
+        }
+    }
+
+    /// `AI_173_HallowBossRainbowTrail` for the Hallow Boss Lasting Rainbow:
+    /// rotate the velocity by `ai[0]` while it winds up to pi/360.
+    /// `Opacity` and `rotation` are not dumped, so they are not modelled.
+    fn step_ai_173(&mut self) {
+        let num = std::f32::consts::PI / 360.0;
+        let num2 = 30.0f32;
+        let (sin, cos) = self.ai0.sin_cos();
+        self.velocity = Vec2::new(
+            self.velocity.x * cos - self.velocity.y * sin,
+            self.velocity.x * sin + self.velocity.y * cos,
+        );
+        if self.ai0 < num {
+            self.ai0 += num / num2;
         }
     }
 
