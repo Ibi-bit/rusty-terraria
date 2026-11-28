@@ -667,6 +667,31 @@ impl ProjectileBody {
         }
     }
 
+    pub fn ice_block(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(80).expect("projectile 80 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for Purification Powder (type 10, aiStyle 6).
     #[must_use]
     pub fn purification_powder(position: Vec2, velocity: Vec2) -> Self {
@@ -932,6 +957,19 @@ impl ProjectileBody {
             if !self.active {
                 return;
             }
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 22 {
+            self.step_ai_022(world);
+            if !self.active {
+                return;
+            }
+            // `tileCollide` is false, so HandleMovement leaves the velocity
+            // alone; UpdatePosition then advances it.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
             self.finish_lifetime();
             return;
         }
@@ -1349,6 +1387,212 @@ impl ProjectileBody {
 
     /// `aiStyle == 21` for the type 76 Magic Dagger: trim the speed toward the
     /// style's cap, mirror any collision-resolved component, then move.
+    /// `aiStyle == 22` for the Ice Block (type 80): die on a solid tile,
+    /// shimmer or lava; otherwise travel straight until it can place tile 127.
+    /// Rotation, dust and the network paths are not modelled.
+    fn step_ai_022(&mut self, world: &TileGrid) {
+        if self.velocity.x == 0.0 && self.velocity.y == 0.0 {
+            self.alpha = 255;
+        }
+
+        if self.ai1 < 0.0 {
+            if self.time_left > 60 {
+                self.time_left = 60;
+            }
+            let start_x = ((self.position.x / 16.0) as i32 - 1).clamp(0, world.width);
+            let end_x =
+                (((self.position.x + self.width as f32) / 16.0) as i32 + 2).clamp(0, world.width);
+            let start_y = ((self.position.y / 16.0) as i32 - 1).clamp(0, world.height);
+            let end_y =
+                (((self.position.y + self.height as f32) / 16.0) as i32 + 2).clamp(0, world.height);
+            let check_x = self.position.x as i32 + 4;
+            let check_y = self.position.y as i32 + 4;
+            for x in start_x..end_x {
+                for y in start_y..end_y {
+                    let Some(tile) = world.get(x, y) else {
+                        continue;
+                    };
+                    if tile.active
+                        && tile.tile_type != 127
+                        && tile_traits::is_solid(tile.tile_type)
+                        && !tile_traits::SOLID_TOP
+                            .get(tile.tile_type as usize)
+                            .copied()
+                            .unwrap_or(false)
+                    {
+                        let tile_x = (x * 16) as f32;
+                        let tile_y = (y * 16) as f32;
+                        if (check_x + 8) as f32 > tile_x
+                            && (check_x as f32) < tile_x + 16.0
+                            && (check_y + 8) as f32 > tile_y
+                            && (check_y as f32) < tile_y + 16.0
+                        {
+                            self.active = false;
+                            self.time_left = 0;
+                            return;
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        if self.ai0 < 0.0 {
+            // The 10-dust burst at ai[0] == -1 and the 1-in-30 dust draw are
+            // presentation only.
+            let tile_x = (self.position.x / 16.0) as i32;
+            let tile_y = (self.position.y / 16.0) as i32;
+            let Some(tile) = world.get(tile_x, tile_y) else {
+                self.active = false;
+                self.time_left = 0;
+                return;
+            };
+            if !tile.active {
+                self.active = false;
+                self.time_left = 0;
+                return;
+            }
+            self.ai0 -= 1.0;
+            if self.ai0 <= -900.0 && self.owner == 0 && tile.active && tile.tile_type == 127 {
+                // KillTile/NetMessage are world and network side effects.
+                self.active = false;
+                self.time_left = 0;
+            }
+            return;
+        }
+
+        let start_x = ((self.position.x / 16.0) as i32 - 1).clamp(0, world.width);
+        let end_x =
+            (((self.position.x + self.width as f32) / 16.0) as i32 + 2).clamp(0, world.width);
+        let start_y = ((self.position.y / 16.0) as i32 - 1).clamp(0, world.height);
+        let end_y =
+            (((self.position.y + self.height as f32) / 16.0) as i32 + 2).clamp(0, world.height);
+        let check_x = self.position.x as i32 + 4;
+        let check_y = self.position.y as i32 + 4;
+        for x in start_x..end_x {
+            for y in start_y..end_y {
+                let Some(tile) = world.get(x, y) else {
+                    continue;
+                };
+                if tile.active
+                    && tile.tile_type != 127
+                    && tile_traits::is_solid(tile.tile_type)
+                    && !tile_traits::SOLID_TOP
+                        .get(tile.tile_type as usize)
+                        .copied()
+                        .unwrap_or(false)
+                {
+                    let tile_x = (x * 16) as f32;
+                    let tile_y = (y * 16) as f32;
+                    if (check_x + 8) as f32 > tile_x
+                        && (check_x as f32) < tile_x + 16.0
+                        && (check_y + 8) as f32 > tile_y
+                        && (check_y as f32) < tile_y + 16.0
+                    {
+                        self.active = false;
+                        self.time_left = 0;
+                        return;
+                    }
+                }
+            }
+        }
+
+        // shortcut: `lavaWet` comes from WetCollision, which this module does
+        // not model; the recorded path is dry. Upgrade when a lava dump exists.
+        let center_x = ((self.position.x + self.width as f32 / 2.0) / 16.0) as i32;
+        let center_y = ((self.position.y + self.height as f32 / 2.0) / 16.0) as i32;
+        if let Some(tile) = world.get(center_x, center_y) {
+            if tile.liquid > 0 && tile.liquid_type == 3 {
+                self.active = false;
+                self.time_left = 0;
+                return;
+            }
+        }
+        if !self.active {
+            return;
+        }
+
+        // Dust spawn only.
+
+        let mut tile_x = self.ai0 as i32;
+        let mut tile_y = self.ai1 as i32;
+        let solid_at = |x: i32, y: i32| {
+            world.get(x, y).is_some_and(|tile| {
+                tile.active
+                    && tile_traits::is_solid(tile.tile_type)
+                    && !tile_traits::SOLID_TOP
+                        .get(tile.tile_type as usize)
+                        .copied()
+                        .unwrap_or(false)
+                    && !world.half_brick(x, y)
+                    && world.slope(x, y) == 0
+                    && !world.in_active(x, y)
+            })
+        };
+        if world.get(tile_x, tile_y).is_some() && solid_at(tile_x, tile_y) {
+            let center_x = self.position.x + self.width as f32 / 2.0;
+            let center_y = self.position.y + self.height as f32 / 2.0;
+            if self.velocity.x.abs() > self.velocity.y.abs() {
+                if center_y < (tile_y * 16 + 8) as f32
+                    && world.get(tile_x, tile_y - 1).is_some()
+                    && !solid_at(tile_x, tile_y - 1)
+                {
+                    tile_y -= 1;
+                } else if world.get(tile_x, tile_y + 1).is_some() && !solid_at(tile_x, tile_y + 1) {
+                    tile_y += 1;
+                } else if world.get(tile_x, tile_y - 1).is_some() && !solid_at(tile_x, tile_y - 1) {
+                    tile_y -= 1;
+                } else if center_x < (tile_x * 16 + 8) as f32
+                    && world.get(tile_x - 1, tile_y).is_some()
+                    && !solid_at(tile_x - 1, tile_y)
+                {
+                    tile_x -= 1;
+                } else if world.get(tile_x + 1, tile_y).is_some() && !solid_at(tile_x + 1, tile_y) {
+                    tile_x += 1;
+                } else if world.get(tile_x - 1, tile_y).is_some() && !solid_at(tile_x - 1, tile_y) {
+                    tile_x -= 1;
+                }
+            } else if center_x < (tile_x * 16 + 8) as f32
+                && world.get(tile_x - 1, tile_y).is_some()
+                && !solid_at(tile_x - 1, tile_y)
+            {
+                tile_x -= 1;
+            } else if world.get(tile_x + 1, tile_y).is_some() && !solid_at(tile_x + 1, tile_y) {
+                tile_x += 1;
+            } else if world.get(tile_x - 1, tile_y).is_some() && !solid_at(tile_x - 1, tile_y) {
+                tile_x -= 1;
+            } else if center_y < (tile_y * 16 + 8) as f32
+                && world.get(tile_x, tile_y - 1).is_some()
+                && !solid_at(tile_x, tile_y - 1)
+            {
+                tile_y -= 1;
+            } else if world.get(tile_x, tile_y + 1).is_some() && !solid_at(tile_x, tile_y + 1) {
+                tile_y += 1;
+            } else if world.get(tile_x, tile_y - 1).is_some() && !solid_at(tile_x, tile_y - 1) {
+                tile_y -= 1;
+            }
+        }
+
+        if self.owner != 0 {
+            return;
+        }
+
+        // shortcut: the local-player PlaceTile branch needs `&mut TileGrid`;
+        // the recorded body's owner is 255, so it never runs here. Upgrade
+        // when a dump records an Ice Block placement.
+        let place_x = ((self.position.x + self.width as f32 / 2.0) / 16.0) as i32;
+        let place_y = ((self.position.y + self.height as f32 / 2.0) / 16.0) as i32;
+        let aligned = place_x == tile_x && place_y == tile_y
+            || (((self.velocity.x <= 0.0 && place_x <= tile_x)
+                || (self.velocity.x >= 0.0 && place_x >= tile_x))
+                && ((self.velocity.y <= 0.0 && place_y <= tile_y)
+                    || (self.velocity.y >= 0.0 && place_y >= tile_y)));
+        if aligned {
+            self.active = false;
+            self.time_left = 0;
+        }
+    }
+
     fn step_ai_021(&mut self, world: &TileGrid) {
         // `num161` comes from `ai[0]`; `ai[2]` is the per-tick speed loss.
         let length_squared = self.velocity.x * self.velocity.x + self.velocity.y * self.velocity.y;
