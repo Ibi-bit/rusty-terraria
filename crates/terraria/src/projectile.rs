@@ -745,6 +745,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for type 244 Blood Cloud Raining (aiStyle 45).
+    #[must_use]
+    pub fn blood_cloud_raining(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(244).expect("projectile 244 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 0,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     pub fn coin_portal(position: Vec2, velocity: Vec2) -> Self {
         let stats = data::projectile(518).expect("projectile 518 is in the oracle table");
         Self {
@@ -1268,6 +1295,19 @@ impl ProjectileBody {
         if self.ai_style == 28 {
             self.step_ai_028();
             // `tileCollide` is false, so `UpdatePosition` just advances.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 45 {
+            self.step_ai_045(world);
+            // `tileCollide` is false, so HandleMovement leaves the velocity
+            // alone; UpdatePosition then advances it unless the AI killed.
+            if !self.active {
+                return;
+            }
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
             self.finish_lifetime();
@@ -3341,6 +3381,43 @@ impl ProjectileBody {
         self.local_ai[0] += speed;
     }
 
+    /// `aiStyle == 45` for type 244 (Blood Cloud Raining): the type 238/244
+    /// branch. `frame`/`frameCounter` only pick the sprite sheet frame and
+    /// `rotation` is presentation, so none are modelled. The spawned type 245
+    /// cloud and the final projectile-queue trim do not feed back into this
+    /// body's position, velocity or lifetime.
+    fn step_ai_045(&mut self, world: &TileGrid) {
+        let mut flag21 = true;
+        let num334 = (self.position.x + self.width as f32 / 2.0) as i32;
+        let num335 = (self.position.y + self.height as f32) as i32;
+        if solid_tiles(world, Vec2::new(num334 as f32, num335 as f32), 2, 20) {
+            flag21 = false;
+        }
+
+        self.ai1 += 1.0;
+        if self.ai1 >= 18000.0 {
+            self.alpha += 5;
+            if self.alpha > 255 {
+                self.alpha = 255;
+                self.active = false;
+            }
+        } else if flag21 {
+            self.ai0 += 1.0;
+            if self.ai0 > 10.0 {
+                self.ai0 = 0.0;
+                // `NewProjectile` spawns type 245 for the local owner; the
+                // single-body model has no projectile queue to receive it.
+            }
+        }
+
+        self.local_ai[0] += 1.0;
+        if self.local_ai[0] >= 10.0 {
+            self.local_ai[0] = 0.0;
+            // The type-244/238 lifetime trim scans `Main.projectile`; that
+            // queue is not carried by this single-body model.
+        }
+    }
+
     /// `Update`'s tail: decrement `timeLeft` and kill at zero.
     fn finish_lifetime(&mut self) {
         self.time_left -= 1;
@@ -3375,6 +3452,38 @@ fn move_towards(current: Vec2, target: Vec2, max_amount: f32) -> Vec2 {
         current.x + step.x * max_amount,
         current.y + step.y * max_amount,
     )
+}
+
+/// `Collision.SolidTiles(Vector2, int, int)`: any active solid, non-top tile
+/// in the tile rectangle. Tiles outside the world count as solid.
+fn solid_tiles(world: &TileGrid, position: Vec2, width: i32, height: i32) -> bool {
+    let start_x = (position.x / 16.0) as i32;
+    let end_x = ((position.x + width as f32) / 16.0) as i32;
+    let start_y = (position.y / 16.0) as i32;
+    let end_y = ((position.y + height as f32) / 16.0) as i32;
+    if start_x < 0 || end_x >= world.width || start_y < 0 || end_y >= world.height - 40 {
+        return true;
+    }
+
+    for x in start_x..=end_x {
+        for y in start_y..=end_y {
+            let Some(tile) = world.get(x, y) else {
+                return false;
+            };
+            let tile_type = tile.tile_type as usize;
+            if tile.active
+                && !world.in_active(x, y)
+                && tile_traits::SOLID.get(tile_type).copied().unwrap_or(false)
+                && !tile_traits::SOLID_TOP
+                    .get(tile_type)
+                    .copied()
+                    .unwrap_or(false)
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// `Collision.SolidCollision` for `AI_037`: any active solid, non-top tile
