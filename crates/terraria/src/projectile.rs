@@ -2290,6 +2290,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for the Hallow Boss Death Aurora (type 874,
+    /// aiStyle 0).
+    #[must_use]
+    pub fn hallow_boss_death_aurora(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(874).expect("projectile 874 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            rotation: 0.0,
+            owner_center: Vec2::ZERO,
+            control_use_item: false,
+            owner: 255,
+        }
+    }
+
     /// `Projectile.Update` tick for NPC-tracking styles (81, 93, 102, 110, 118,
     /// 122 or 83), with `Main.npc` available through the world.
     pub fn step_with_npcs(&mut self, world: &mut World) {
@@ -3304,6 +3333,15 @@ impl ProjectileBody {
             || self.position.y + self.height as f32 >= bottom
         {
             self.active = false;
+            return;
+        }
+
+        if self.ai_style == 0 {
+            // No AI body; `tileCollide` is false and the projectile is dry,
+            // so `UpdatePosition` advances the velocity unchanged.
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
