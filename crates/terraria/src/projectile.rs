@@ -639,6 +639,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for Rainbow Back (type 251, aiStyle 46).
+    #[must_use]
+    pub fn rainbow_back(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(251).expect("projectile 251 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Bomb (type 28, `aiStyle 16`).
     #[must_use]
     pub fn bomb(position: Vec2, velocity: Vec2) -> Self {
@@ -1553,6 +1580,16 @@ impl ProjectileBody {
             if !self.active {
                 return;
             }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
+            return;
+        }
+
+        if self.ai_style == 46 {
+            self.step_ai_046(world);
+            // `tileCollide` is false, so `HandleMovement` leaves the velocity
+            // alone; `UpdatePosition` then advances it.
             self.position.x += self.velocity.x;
             self.position.y += self.velocity.y;
             self.finish_lifetime();
@@ -3928,6 +3965,39 @@ impl ProjectileBody {
         self.velocity = velocity;
         self.local_ai[0] = angular;
         result
+    }
+
+    /// `aiStyle == 46` for the type 251 Rainbow Back: die in shimmer, pin the
+    /// lifetime to 2400 on the first tick, then damp and fade.
+    fn step_ai_046(&mut self, world: &TileGrid) {
+        let center_x = self.position.x + self.width as f32 / 2.0;
+        let center_y = self.position.y + self.height as f32 / 2.0;
+        let tile_x = (center_x / 16.0) as i32;
+        let tile_y = (center_y / 16.0) as i32;
+        if world.in_world(tile_x, tile_y, 0)
+            && world
+                .get(tile_x, tile_y)
+                .is_some_and(|tile| tile.liquid > 0 && tile.liquid_type == 3)
+        {
+            self.active = false;
+            self.time_left = 0;
+        }
+
+        let num345 = 2400;
+        if self.local_ai[0] == 0.0 {
+            self.local_ai[0] = 1.0;
+            self.time_left = num345;
+        }
+        self.velocity.x *= 0.98;
+        self.velocity.y *= 0.98;
+        if self.time_left < 10 {
+            self.alpha = 255 - (255.0 * self.time_left as f32 / 10.0) as i32;
+        } else if self.time_left > num345 - 10 {
+            let num348 = num345 - self.time_left;
+            self.alpha = 255 - (255.0 * num348 as f32 / 10.0) as i32;
+        } else {
+            self.alpha = 0;
+        }
     }
 
     /// `aiStyle == 45` for type 244 (Blood Cloud Raining): the type 238/244
