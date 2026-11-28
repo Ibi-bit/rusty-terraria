@@ -666,6 +666,33 @@ impl ProjectileBody {
         }
     }
 
+    /// `Projectile.SetDefaults` for Dd2 Elder Wins (type 672, `aiStyle 132`).
+    #[must_use]
+    pub fn dd2_elder_wins(position: Vec2, velocity: Vec2) -> Self {
+        let stats = data::projectile(672).expect("projectile 672 is in the oracle table");
+        Self {
+            position,
+            velocity,
+            width: stats.width,
+            height: stats.height,
+            time_left: stats.time_left,
+            active: true,
+            ai0: 0.0,
+            ai1: 0.0,
+            ai2: 0.0,
+            alpha: 255,
+            ai_style: stats.ai_style,
+            extra_updates: 0,
+            penetrate: stats.penetrate,
+            tile_collide: stats.tile_collide,
+            local_ai: [0.0; 3],
+            rng: None,
+            owner_center: Vec2::ZERO,
+            owner: 255,
+            control_use_item: false,
+        }
+    }
+
     /// `Projectile.SetDefaults` for the Bomb (type 28, `aiStyle 16`).
     #[must_use]
     pub fn bomb(position: Vec2, velocity: Vec2) -> Self {
@@ -1766,6 +1793,18 @@ impl ProjectileBody {
 
         if self.ai_style == 32 {
             self.step_ai_032(world);
+            return;
+        }
+
+        if self.ai_style == 132 {
+            self.step_ai_132();
+            // `tileCollide` is false, so UpdatePosition just advances.
+            if !self.active {
+                return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
@@ -3086,6 +3125,35 @@ impl ProjectileBody {
         }
     }
 
+    /// `aiStyle == 132` for the type 672 Dd2 Elder Wins. The shader and dust
+    /// bursts are presentation only; only the state-1/2 velocity writes and
+    /// the final `Kill` feed back into the simulation.
+    fn step_ai_132(&mut self) {
+        if self.local_ai[1] == 0.0 {
+            if self.local_ai[0] == 120.0 {
+                self.local_ai[0] = 0.0;
+                self.local_ai[1] += 1.0;
+            }
+        } else if self.local_ai[1] == 1.0 {
+            let num1019 = f32::min(1.0, self.local_ai[0] / 150.0);
+            self.velocity.y = num1019 * -0.25;
+            if self.local_ai[0] == 300.0 {
+                self.local_ai[0] = 0.0;
+                self.local_ai[1] += 1.0;
+            }
+        } else if self.local_ai[1] == 2.0 {
+            self.velocity.y -= 1.0;
+            if self.local_ai[0] == 60.0 {
+                self.local_ai[0] = 0.0;
+                self.local_ai[1] += 1.0;
+            }
+        } else if self.local_ai[1] == 3.0 {
+            self.active = false;
+            self.time_left = 0;
+        }
+        self.local_ai[0] += 1.0;
+    }
+
     /// `aiStyle == 28` for the type 129 Rune Blast. Its dust and sound do not
     /// feed back into position, velocity or lifetime.
     fn step_ai_028(&mut self) {
@@ -3437,6 +3505,18 @@ impl ProjectileBody {
 
         if self.ai_style == 32 {
             self.step_ai_032(world);
+            return;
+        }
+
+        if self.ai_style == 132 {
+            self.step_ai_132();
+            // `tileCollide` is false, so UpdatePosition just advances.
+            if !self.active {
+                return;
+            }
+            self.position.x += self.velocity.x;
+            self.position.y += self.velocity.y;
+            self.finish_lifetime();
             return;
         }
 
