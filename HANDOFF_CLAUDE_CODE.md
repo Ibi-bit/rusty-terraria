@@ -27,6 +27,26 @@ Terraria source, game assets, or recorded oracle dumps. Those live only in
 Do not touch these user work-in-progress files:
 `.githooks/pre-commit`, `.opencode/plugins/`, `scripts/token-stats.py`.
 
+## Orchestrator
+
+Use **one Claude Code session, started in the repository root, on Sonnet**:
+
+```sh
+cd /home/leonp/rusty-terraria
+claude --model sonnet
+```
+
+That session is the orchestrator. It owns the queue, creates worktrees, runs
+recorded tests, calls `scripts/land.sh`, and decides when to escalate. Do not
+run two orchestrators and do not make a free OpenCode worker the orchestrator.
+
+The orchestrator should keep its own edits small: dispatch work, review diffs,
+resolve merges. It can run one Opus investigator subagent for a hard blocker,
+several Sonnet porters in parallel worktrees, and Haiku for docs. If the
+orchestrator itself is spending most of its time on a hard parity problem,
+restart that session with `claude --model opus` for the duration of the
+investigation, then return to Sonnet.
+
 ## Claude Code model routing
 
 Use Claude Code aliases, not hard-coded version strings, so the current model
