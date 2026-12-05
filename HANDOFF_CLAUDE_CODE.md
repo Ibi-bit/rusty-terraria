@@ -1,0 +1,143 @@
+# Hand-off: Claude Code
+
+This is the continuation brief for the Terraria C# → Rust port. Read this
+first, then `PLAN.md`, `docs/PORTING_PLAYBOOK.md`, `docs/WORLDGEN.md` and
+`docs/HARNESS.md`.
+
+The repository is private and derivative. It must never contain decompiled
+Terraria source, game assets, or recorded oracle dumps. Those live only in
+`~/terraria-oracle`, `/tmp/sv-rng`, `/tmp/patchcheck-objects` and `/tmp`.
+
+## Current state (2026-12)
+
+- Main is clean and pushed. Run `git log --oneline -1`.
+- Worldgen: **104 of 107 passes** oracle-verified.
+  - Missing: Dungeon (32), SettleLiquidsPart2 (98), FinalCleanup (105).
+  - LihzahrdAltar (101) is a no-op for this seed and is unported.
+  - Repro/blocker notes are in `repros/worldgen-dungeon.md`,
+    `repros/worldgen-settle2.md`, `repros/worldgen-final-cleanup.md`.
+- NPC AI: 89 styles, all styles with `lifeMax >= 100` covered.
+- Projectile AI: 82 styles, each with a 101-tick oracle replay.
+- Runtime: viewer loads local textures, player movement/mining/placement and
+  one Blue Slime NPC. Lighting, liquids, item use, inventory, UI, save/load,
+  audio and full rendering are still absent.
+- `ORACLE_TILES=/tmp/oracle-tiles.bin cargo test -q --workspace` must pass
+  before any merge.
+
+Do not touch these user work-in-progress files:
+`.githooks/pre-commit`, `.opencode/plugins/`, `scripts/token-stats.py`.
+
+## Best free model
+
+Use:
+
+```sh
+opencode/deepseek-v4.1-flash-free
+```
+
+This was verified against the installed CLI (`FREE_OK`), and it is the
+strongest coding model in the free list. Fallbacks, in order:
+
+```sh
+opencode/nemotron-3.5-lightning-free
+opencode/mimo-v2.6-flash-free
+```
+
+Do **not** fall back to a paid `opencode-go/*` model automatically. The paid
+Go allowance is a separate budget.
+
+## Run one package task
+
+The free model is only suitable for pack-sized work: one constructor, one
+`step_ai_*`, one dispatch and one replay test. Do not give it the Dungeon,
+`TileFrame`, `AddWater`, lighting or other shared-system work.
+
+```sh
+python3 scripts/task_pack.py projectile 405
+git worktree add -q worktrees/free-proj405 -b port/free-proj405
+cd worktrees/free-proj405
+../../scripts/free-run.sh proj405 "$(cat /tmp/task-packs/projectile-405/prompt.md)
+
+Commit on port/free-proj405. Do not push."
+
+ORACLE_TILES=/tmp/oracle-tiles.bin cargo test -q --test projectile_style70
+cd ../..
+scripts/land.sh port/free-proj405 --env "ORACLE_TILES=/tmp/oracle-tiles.bin"
+```
+
+`scripts/free-run.sh` retries on quota/rate-limit errors, sleeping until the
+next Go reset from `scripts/next-reset.py`. It exits non-zero on ordinary
+failures so the caller can triage.
+
+## Exhaust the free allowance, then resume
+
+Run the queue until the free model refuses. `free-run.sh` does not stop at the
+70% paid threshold; that guard applies only to paid models.
+
+Manual loop shape:
+
+```sh
+for name in proj405 proj526 docs-worldgen-67-106; do
+  # create the worktree and prompt as above
+  scripts/free-run.sh "$name" "$prompt" || exit 1
+  scripts/land.sh "port/free-$name" --env "ORACLE_TILES=/tmp/oracle-tiles.bin" || exit 1
+done
+```
+
+When the model returns a quota error, `free-run.sh` reads the next reset:
+
+```sh
+python3 scripts/next-reset.py
+python3 scripts/usage_guard.py --json
+```
+
+The free-model quota may not appear in the Go meter. If `next-reset.py` has no
+future time, `free-run.sh` sleeps one hour and retries. Keep the process alive
+under `setsid`/`nohup` so it resumes after the reset without a human.
+
+## Next queue
+
+1. Projectile style 70, type 405 (drift, active at tick 100).
+   `python3 scripts/task_pack.py projectile 405`
+2. Projectile style 98, type 526 (left, active at tick 100).
+   `python3 scripts/task_pack.py projectile 526`
+3. Documentation only: add worldgen snapshot rows 67–106 to
+   `docs/WORLDGEN.md`, using the hashes from the `/tmp/wg*-v2-a.log` files.
+   Use the free model, one file.
+4. Any further projectile style from `/tmp/proj-more3.tsv` that stays active at
+   tick 100. Pack first, one worktree per task.
+
+Hard tasks for a paid model or a human, not the free tier:
+
+- Dungeon: shared `PlaceTile`/`TileObjectData`/`WorldUtils.Gen` and dungeon
+  layout providers.
+- SettleLiquidsPart2: `Liquid.AddWater` transient `KillTile` flow and exact
+  liquid state ordering.
+- FinalCleanup: a complete `WorldGen.TileFrame` port before the pass can match.
+
+## Merge rules
+
+- One worktree and branch per task.
+- The worker commits; the supervisor runs the recorded test and `land.sh`.
+- A branch is done only when its oracle replay passes.
+- Land serially; `land.sh` leaves a conflicting branch in place for review.
+- Never merge a branch whose test skipped because its snapshot was missing.
+  Check that `/tmp/wg*-v2-a.trtl` / `/tmp/proj*-a` exists and the test ran.
+
+## Useful commands
+
+```sh
+# usage and reset
+python3 scripts/usage_guard.py --json
+python3 scripts/next-reset.py
+
+# oracle tests
+ORACLE_TILES=/tmp/oracle-tiles.bin cargo test -q --workspace
+ORACLE_WORLDGEN=/tmp/wg106-v2-a.trtl \
+ORACLE_WORLDGEN_BASE=/tmp/wg105-v2-a.trtl \
+ORACLE_WORLDGEN_RNG=/tmp/wg105-a.rng \
+ORACLE_WORLDGEN_SEED=1144809147 cargo test -q --test worldgen_final_cleanup
+
+# viewer
+./scripts/view-world.sh /tmp/wg29-a.trtl
+```
