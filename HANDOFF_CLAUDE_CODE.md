@@ -151,6 +151,19 @@ The free-model quota may not appear in the Go meter. If `next-reset.py` has no
 future time, `free-run.sh` sleeps one hour and retries. Keep the process alive
 under `setsid`/`nohup` so it resumes after the reset without a human.
 
+### Will it restart?
+
+- `scripts/free-run.sh`: **yes**, while that process stays alive. On a quota
+  error it reads the next reset, sleeps, and retries the same task.
+- Claude Code orchestrator: **no**. Once the session ends or the Claude budget
+  is exhausted, nothing relaunches it. Run it under `tmux`/`systemd` and start
+  a fresh `claude --model sonnet` after `scripts/next-reset.py` says usage is
+  back. Do not loop an interactive session blindly; that would reopen it every
+  time you quit.
+
+The free-model wrapper is the only piece that self-resumes. If you need the
+whole pipeline unattended, supervise the orchestrator separately.
+
 ## Next queue
 
 1. Projectile style 70, type 405 (drift, active at tick 100).
