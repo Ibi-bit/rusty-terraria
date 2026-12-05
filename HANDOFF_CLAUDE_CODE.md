@@ -27,6 +27,42 @@ Terraria source, game assets, or recorded oracle dumps. Those live only in
 Do not touch these user work-in-progress files:
 `.githooks/pre-commit`, `.opencode/plugins/`, `scripts/token-stats.py`.
 
+## Claude Code model routing
+
+Use Claude Code aliases, not hard-coded version strings, so the current model
+is picked up automatically:
+
+| Work | Model | Why |
+|---|---|---|
+| Default: porting, debugging, tests, orchestration | `sonnet` | Best balance for normal code changes |
+| Hard parity: Dungeon, `TileFrame`, `AddWater`, lighting/liquids, architecture, nasty merge surgery | `opus` | Deep reasoning, worth the cost for blockers |
+| Docs, task packs, renames, log triage, mechanical edits | `haiku` | Fast and cheap; no parity judgement |
+| Pack-sized AI ports when Claude budget is tight | free OpenCode model below | Zero-cost bulk work |
+
+Start a session with the model explicitly:
+
+```sh
+claude --model sonnet   # normal work
+claude --model opus     # hard blocker / architecture
+claude --model haiku    # docs and mechanical work
+```
+
+Switch inside a session with `/model opus`, `/model sonnet` or `/model haiku`.
+
+Escalation rule: start on Sonnet. Move a task to Opus only when a recorded test
+fails twice with a cause that is not obvious from the diff, or when the task
+touches one of the shared systems listed above. Never let Haiku or a free model
+make parity-critical decisions.
+
+For parallel work, use one Opus investigator/triage session and several Sonnet
+porters in separate worktrees. Do not run Opus on every branch; that burns the
+budget without improving mechanical ports.
+
+If your Claude Code version supports per-subagent models, set the frontmatter
+field to the alias (`model: opus`, `model: sonnet`, `model: haiku`, or
+`model: inherit`). Otherwise run that subagent as a separate `claude --model ...`
+process. Load the model list with `/model` if an alias is unavailable.
+
 ## Best free model
 
 Use:
@@ -107,7 +143,7 @@ under `setsid`/`nohup` so it resumes after the reset without a human.
 4. Any further projectile style from `/tmp/proj-more3.tsv` that stays active at
    tick 100. Pack first, one worktree per task.
 
-Hard tasks for a paid model or a human, not the free tier:
+Hard tasks for Claude Opus or a human, not the free tier:
 
 - Dungeon: shared `PlaceTile`/`TileObjectData`/`WorldUtils.Gen` and dungeon
   layout providers.
